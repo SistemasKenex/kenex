@@ -1,0 +1,68 @@
+'use client';
+import { supabase } from '../supabase/client';
+import type { Page } from '../hooks';
+import type { ConversationListItem, LostReasonRow, Pipeline, PipelineStage, StageCountRow, StageFunnelRow, Vertical } from '../types';
+import type { BrandFilter } from '../session';
+
+export interface StageWithPipeline extends PipelineStage {
+  pipeline: Pick<Pipeline, 'id' | 'country' | 'vertical' | 'name'>;
+}
+
+/** All active stages of the country's pipelines, ordered by vertical and position. */
+export async function fetchStages(country: string): Promise<StageWithPipeline[]> {
+  const { data, error } = await supabase()
+    .from('pipeline_stages')
+    .select('*, pipeline:pipelines!inner(id, country, vertical, name)')
+    .eq('pipeline.country', country)
+    .eq('pipeline.active', true)
+    .eq('active', true)
+    .order('position');
+  if (error) throw error;
+  return (data ?? []) as StageWithPipeline[];
+}
+
+/** Admin/supervisor rename (pipeline_stages.name is editable; the AI uses `key`). */
+export async function renameStage(stageId: string, name: string): Promise<void> {
+  const { error } = await supabase().from('pipeline_stages').update({ name }).eq('id', stageId);
+  if (error) throw error;
+}
+
+export async function fetchStageCounts(country: string, brand: BrandFilter, vertical: Vertical | null): Promise<StageCountRow[]> {
+  const { data, error } = await supabase().rpc('admin_stage_counts', {
+    p_country: country,
+    p_brand: brand === 'all' ? undefined : brand,
+    p_vertical: vertical ?? undefined,
+  });
+  if (error) throw error;
+  return (data ?? []) as StageCountRow[];
+}
+
+export interface CardCursor {
+  ts: string;
+  id: string;
+}
+const CARD_PAGE = 8;
+/** Open stages: unresolved conversations. Terminal stages (won/lost/closed): entered in the last 30 days (same rule as admin_stage_counts). */
+export async function fetchStageCards(country: string, brand: BrandFilter, stage: Pick<PipelineStage, 'id' | 'kind'>, cursor: CardCursor | null): Promise<Page<ConversationListItem, CardCursor>> {
+  let q = supabase().from('conversations').select('*, contact:contacts(id, name, phone_e164)').eq('country', country).eq('stage_id', stage.id);
+  q = stage.kind === 'open' ? q.neq('status', 'resolved') : q.gte('stage_entered_at', new Date(Date.now() - 30 * 86400000).toISOString());
+  if (brand !== 'all') q = q.eq('brand', brand);
+  if (cursor) q = q.or(`stage_entered_at.gt."${cursor.ts}",and(stage_entered_at.eq."${cursor.ts}",id.gt.${cursor.id})`);
+  const { data, error } = await q.order('stage_entered_at', { ascending: true, nullsFirst: false }).order('id').limit(CARD_PAGE);
+  if (error) throw error;
+  const rows = (data ?? []) as ConversationListItem[];
+  const last = rows[rows.length - 1];
+  return { rows, next: rows.length === CARD_PAGE && last?.stage_entered_at ? { ts: last.stage_entered_at, id: last.id } : null };
+}
+
+export interface FunnelData {
+  stages: StageFunnelRow[];
+  lost: LostReasonRow[];
+}
+export async function fetchFunnel(country: string, brand: BrandFilter, vertical: Vertical, fromIso: string, toIso: string): Promise<FunnelData> {
+  const args = { p_country: country, p_brand: (brand === 'all' ? null : brand) as string /* null = both brands */, p_vertical: vertical, p_from: fromIso, p_to: toIso };
+  const [f, l] = await Promise.all([supabase().rpc('admin_stage_funnel', args), supabase().rpc('admin_lost_reasons', args)]);
+  if (f.error) throw f.error;
+  if (l.error) throw l.error;
+  return { stages: (f.data ?? []) as StageFunnelRow[], lost: (l.data ?? []) as LostReasonRow[] };
+}

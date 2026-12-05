@@ -1,0 +1,202 @@
+'use client';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon, type IconName } from './Icon';
+import { avColor, initials } from '@/lib/format';
+import { brandLabel, CHANNEL_CLASS, CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL } from '@/lib/labels';
+import type { ChannelKind, Vertical } from '@/lib/types';
+
+export function Avatar({ name, size, ai }: { name?: string | null; size?: 'xs' | 'sm' | 'lg'; ai?: boolean }) {
+  if (ai)
+    return (
+      <span className={['av', size, 'ia'].filter(Boolean).join(' ')} aria-hidden="true">
+        <Icon name="spark" size="xs" />
+      </span>
+    );
+  return (
+    <span className={['av', size].filter(Boolean).join(' ')} style={{ background: avColor(name) }} aria-hidden="true">
+      {initials(name)}
+    </span>
+  );
+}
+
+export function Chan({ kind, title = true }: { kind: ChannelKind; title?: boolean }) {
+  const c = CHANNEL_CLASS[kind] ?? 'web';
+  return (
+    <span className={`chan ${c}`} title={title ? CHANNEL_LABEL[kind] : undefined} role="img" aria-label={CHANNEL_LABEL[kind]}>
+      <Icon name={c} />
+    </span>
+  );
+}
+
+export function Vert({ v, dotOnly }: { v: Vertical | null | undefined; dotOnly?: boolean }) {
+  if (!v || !VERTICAL_CLASS[v]) return null;
+  return (
+    <span className={`vert ${VERTICAL_CLASS[v]}`} style={dotOnly ? { gap: 0 } : undefined}>
+      <i />
+      {dotOnly ? null : VERTICAL_LABEL[v]}
+    </span>
+  );
+}
+
+export function BrandTag({ brand }: { brand: string | null | undefined }) {
+  if (!brand) return null;
+  return <span className="brandtag">{brandLabel(brand)}</span>;
+}
+
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      className="toggle"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      style={disabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+      onClick={() => !disabled && onChange(!checked)}
+    />
+  );
+}
+
+// ---------- States ----------
+export function Loading({ label = 'Cargando…', inline }: { label?: string; inline?: boolean }) {
+  return (
+    <div className={inline ? 'st-loading inline' : 'st-loading'} role="status" aria-live="polite">
+      <span className="spinner" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  );
+}
+export function SkeletonRows({ n = 6, h = 56 }: { n?: number; h?: number }) {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: n }).map((_, i) => (
+        <div key={i} className="skel-row" style={{ height: h }}>
+          <span className="skel skel-av" />
+          <span style={{ flex: 1 }}>
+            <span className="skel" style={{ width: '55%' }} />
+            <span className="skel" style={{ width: '85%', marginTop: 8 }} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+export function Empty({ icon = 'inbox', title, children, action }: { icon?: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="st-empty">
+      <span className="st-ico">
+        <Icon name={icon} size="lg" />
+      </span>
+      <p className="st-t">{title}</p>
+      {children ? <p className="st-d">{children}</p> : null}
+      {action}
+    </div>
+  );
+}
+export function ErrorState({ error, onRetry, compact }: { error: string; onRetry?: () => void; compact?: boolean }) {
+  return (
+    <div className={compact ? 'st-error compact' : 'st-error'} role="alert">
+      <Icon name="alert" size="sm" />
+      <span style={{ flex: 1, minWidth: 0 }}>{error}</span>
+      {onRetry ? (
+        <button type="button" className="btn xs" onClick={onRetry}>
+          <Icon name="refresh" size="xs" />
+          Reintentar
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------- Toasts ----------
+type Toast = { id: number; msg: string; kind: 'ok' | 'err' };
+const ToastCtx = createContext<(msg: string, kind?: 'ok' | 'err') => void>(() => {});
+export function useToast() {
+  return useContext(ToastCtx);
+}
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<Toast[]>([]);
+  const seq = useRef(0);
+  const push = useCallback((msg: string, kind: 'ok' | 'err' = 'ok') => {
+    const id = ++seq.current;
+    setItems((x) => [...x, { id, msg, kind }]);
+    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), kind === 'err' ? 6000 : 3000);
+  }, []);
+  return (
+    <ToastCtx.Provider value={push}>
+      {children}
+      <div id="toasts" aria-live="polite">
+        {items.map((t) => (
+          <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`}>
+            <Icon name={t.kind === 'err' ? 'alert' : 'check'} size="sm" />
+            <span>{t.msg}</span>
+          </div>
+        ))}
+      </div>
+    </ToastCtx.Provider>
+  );
+}
+
+// ---------- Modal ----------
+export function Modal({ title, onClose, children, width }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={width ? { width } : undefined}>
+        <div className="mh">
+          <h3>{title}</h3>
+          <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar">
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="mb">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Popover menu anchored to a button ----------
+export function Menu({ button, children, align = 'left', label }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; label: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', h);
+    document.addEventListener('keydown', k);
+    return () => {
+      document.removeEventListener('mousedown', h);
+      document.removeEventListener('keydown', k);
+    };
+  }, [open]);
+  return (
+    <span ref={ref} style={{ position: 'relative', display: 'inline-flex' }}>
+      <span onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={label} style={{ display: 'inline-flex' }}>
+        {button}
+      </span>
+      {open ? (
+        <div className="pop" role="menu" style={{ top: 'calc(100% + 6px)', [align]: 0 }}>
+          {children(() => setOpen(false))}
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+/** Small "Load more" footer for keyset lists. */
+export function LoadMore({ hasMore, loading, onMore }: { hasMore: boolean; loading: boolean; onMore: () => void }) {
+  if (!hasMore) return null;
+  return (
+    <div style={{ padding: 14, textAlign: 'center' }}>
+      <button type="button" className="btn sm ghost" onClick={onMore} disabled={loading}>
+        {loading ? 'Cargando…' : 'Cargar más'}
+      </button>
+    </div>
+  );
+}

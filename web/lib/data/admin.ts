@@ -1,0 +1,246 @@
+'use client';
+import type { Json as DbJson, TablesInsert } from '../database.types';
+import { supabase } from '../supabase/client';
+import type { Page } from '../hooks';
+import type {
+  AiMode,
+  AiRun,
+  AssignmentEvent,
+  CatalogProductWithVariants,
+  ChatLink,
+  CommerceConnection,
+  Inbox,
+  Json,
+  Membership,
+  NextEligibleRow,
+  Profile,
+  Queue,
+  QueueMember,
+  Role,
+  SearchResult,
+  Setting,
+  ToolCall,
+  UserPresence,
+} from '../types';
+import type { BrandFilter } from '../session';
+
+// ---------- Inboxes ----------
+export async function fetchInboxes(country: string): Promise<Inbox[]> {
+  const { data, error } = await supabase().from('inboxes').select('*').eq('country', country).order('name');
+  if (error) throw error;
+  return (data ?? []) as Inbox[];
+}
+export async function setInboxAiMode(id: string, mode: AiMode): Promise<void> {
+  const { error } = await supabase().from('inboxes').update({ ai_mode: mode }).eq('id', id);
+  if (error) throw error;
+}
+
+// ---------- Chat links ----------
+export interface LinkCursor {
+  ts: string;
+  id: string;
+}
+const LINK_PAGE = 30;
+export async function fetchChatLinks(country: string, brand: BrandFilter, cursor: LinkCursor | null): Promise<Page<ChatLink, LinkCursor>> {
+  let q = supabase().from('chat_links').select('*').eq('country', country);
+  if (brand !== 'all') q = q.eq('brand', brand);
+  if (cursor) q = q.or(`created_at.lt."${cursor.ts}",and(created_at.eq."${cursor.ts}",id.lt.${cursor.id})`);
+  const { data, error } = await q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(LINK_PAGE);
+  if (error) throw error;
+  const rows = (data ?? []) as ChatLink[];
+  const last = rows[rows.length - 1];
+  return { rows, next: rows.length === LINK_PAGE && last ? { ts: last.created_at, id: last.id } : null };
+}
+export interface NewChatLink {
+  inbox_id: string;
+  country: string;
+  brand: string | null;
+  slug: string;
+  title: string;
+  welcome_text: string;
+  source: string;
+  utm: Json;
+  prechat: Json;
+  active: boolean;
+  created_by: string | null;
+}
+export async function createChatLink(input: NewChatLink): Promise<ChatLink> {
+  const { data, error } = await supabase().from('chat_links').insert(input as unknown as TablesInsert<'chat_links'>).select('*').single();
+  if (error) throw error;
+  return data as ChatLink;
+}
+export async function setChatLinkActive(id: string, active: boolean): Promise<void> {
+  const { error } = await supabase().from('chat_links').update({ active }).eq('id', id);
+  if (error) throw error;
+}
+
+// ---------- Agent ----------
+export async function fetchSettings(keys: string[]): Promise<Setting[]> {
+  const { data, error } = await supabase().from('settings').select('*').in('key', keys);
+  if (error) throw error;
+  return (data ?? []) as Setting[];
+}
+export async function upsertSetting(key: string, value: Json): Promise<void> {
+  const { error } = await supabase().from('settings').upsert({ key, value: (value ?? null) as NonNullable<DbJson> });
+  if (error) throw error;
+}
+export async function setCountryAi(code: string, enabled: boolean): Promise<void> {
+  const { error } = await supabase().from('countries').update({ ai_enabled: enabled }).eq('code', code);
+  if (error) throw error;
+}
+export interface RunCursor {
+  ts: string;
+  id: string;
+}
+const RUN_PAGE = 30;
+export async function fetchAiRuns(country: string, brand: BrandFilter, outcome: string | null, cursor: RunCursor | null): Promise<Page<AiRun, RunCursor>> {
+  // ai_runs is partitioned by month: always bound created_at (last 30 days) so the planner prunes partitions.
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  let q = supabase().from('ai_runs').select('*').eq('country', country).gte('created_at', since);
+  if (brand !== 'all') q = q.eq('brand', brand);
+  if (outcome) q = q.eq('outcome', outcome);
+  if (cursor) q = q.or(`created_at.lt."${cursor.ts}",and(created_at.eq."${cursor.ts}",id.lt.${cursor.id})`);
+  const { data, error } = await q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(RUN_PAGE);
+  if (error) throw error;
+  const rows = (data ?? []) as AiRun[];
+  const last = rows[rows.length - 1];
+  return { rows, next: rows.length === RUN_PAGE && last ? { ts: last.created_at, id: last.id } : null };
+}
+export async function fetchToolCalls(run: Pick<AiRun, 'id' | 'created_at'>): Promise<ToolCall[]> {
+  const t = new Date(run.created_at).getTime();
+  const { data, error } = await supabase()
+    .from('tool_calls')
+    .select('*')
+    .eq('ai_run_id', run.id)
+    .gte('created_at', new Date(t - 600000).toISOString())
+    .lte('created_at', new Date(t + 600000).toISOString())
+    .order('created_at');
+  if (error) throw error;
+  return (data ?? []) as ToolCall[];
+}
+
+// ---------- Catalog ----------
+export async function fetchShopifyConnections(country: string): Promise<CommerceConnection[]> {
+  const { data, error } = await supabase().from('commerce_connections').select('*').eq('country', country).eq('kind', 'shopify').order('name');
+  if (error) throw error;
+  return (data ?? []) as CommerceConnection[];
+}
+export interface ProductCursor {
+  title: string;
+  id: string;
+}
+const PRODUCT_PAGE = 24;
+export async function fetchProducts(conn: Pick<CommerceConnection, 'id' | 'country' | 'brand'>, q: string, onlyAvailable: boolean, cursor: ProductCursor | null): Promise<Page<CatalogProductWithVariants, ProductCursor>> {
+  const sel = onlyAvailable
+    ? '*, variants:catalog_variants!inner(id, sku, color_es, price_usd, compare_at_usd, available, low_stock, image_url)'
+    : '*, variants:catalog_variants(id, sku, color_es, price_usd, compare_at_usd, available, low_stock, image_url)';
+  let query = supabase().from('catalog_products').select(sel).eq('connection_id', conn.id);
+  if (onlyAvailable) query = query.eq('variants.available', true);
+  const term = q.trim();
+  if (term) {
+    // Text search goes through RPC `search` (search_tsv: model codes with/without dashes, SKU, accent-insensitive), ranked, one page.
+    const r = await globalSearch(conn.country, term, 48, { types: ['products'], ...(conn.brand ? { brand: conn.brand } : {}) });
+    const ids = r.products.map((p) => p.id);
+    if (!ids.length) return { rows: [], next: null };
+    const { data, error } = await query.in('id', ids);
+    if (error) throw error;
+    const order = new Map(ids.map((id, i) => [id, i]));
+    const rows = ((data ?? []) as unknown as CatalogProductWithVariants[]).sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0));
+    return { rows, next: null };
+  }
+  if (cursor) {
+    const t = cursor.title.replace(/"/g, '');
+    query = query.or(`title.gt."${t}",and(title.eq."${t}",id.gt.${cursor.id})`);
+  }
+  const { data, error } = await query.order('title').order('id').limit(PRODUCT_PAGE);
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as CatalogProductWithVariants[];
+  const last = rows[rows.length - 1];
+  return { rows, next: rows.length === PRODUCT_PAGE && last ? { title: last.title, id: last.id } : null };
+}
+export async function fetchProductsByRefs(country: string, refs: string[]): Promise<CatalogProductWithVariants[]> {
+  if (!refs.length) return [];
+  const list = refs.map((r) => `"${r.replace(/"/g, '')}"`).join(',');
+  const { data, error } = await supabase()
+    .from('catalog_products')
+    .select('*, variants:catalog_variants(id, sku, color_es, price_usd, compare_at_usd, available, low_stock, image_url)')
+    .eq('country', country)
+    .or(`handle.in.(${list}),product_gid.in.(${list})`)
+    .limit(6);
+  if (error) throw error;
+  return (data ?? []) as CatalogProductWithVariants[];
+}
+export async function resyncCatalog(connectionId: string): Promise<void> {
+  const { error } = await supabase().functions.invoke('catalog-sync', { body: { connection_id: connectionId } });
+  if (error) throw error;
+}
+
+// ---------- Team / round robin ----------
+export async function fetchQueues(country: string): Promise<Queue[]> {
+  const { data, error } = await supabase().from('queues').select('*').eq('country', country).eq('active', true).order('name');
+  if (error) throw error;
+  return (data ?? []) as Queue[];
+}
+export async function fetchNextEligible(queueId: string, n = 3): Promise<NextEligibleRow[]> {
+  const { data, error } = await supabase().rpc('next_eligible', { p_queue_id: queueId, p_n: n });
+  if (error) throw error;
+  return (data ?? []) as NextEligibleRow[];
+}
+export interface TeamMember {
+  profile: Profile;
+  memberships: Membership[];
+  presence: UserPresence | null;
+  queues: QueueMember[];
+  load: number;
+}
+/** Team of a country: memberships (country or global) + profiles + presence + queue membership + current load. */
+export async function fetchTeam(country: string): Promise<TeamMember[]> {
+  const sb = supabase();
+  const ms = await sb.from('memberships').select('*').or(`country.eq.${country},country.is.null`).eq('active', true);
+  if (ms.error) throw ms.error;
+  const memberships = (ms.data ?? []) as Membership[];
+  const ids = [...new Set(memberships.map((m) => m.user_id))];
+  if (!ids.length) return [];
+  const [p, pr, qm, ld] = await Promise.all([
+    sb.from('profiles').select('*').in('id', ids),
+    sb.from('user_presence').select('*').in('user_id', ids),
+    sb.from('queue_members').select('*').in('user_id', ids),
+    sb.rpc('admin_team_load', { p_country: country }),
+  ]);
+  if (p.error) throw p.error;
+  const loads = new Map<string, number>(((ld.data ?? []) as { user_id: string; open_count: number }[]).map((r) => [r.user_id, r.open_count]));
+  return ((p.data ?? []) as Profile[])
+    .map((profile) => ({
+      profile,
+      memberships: memberships.filter((m) => m.user_id === profile.id),
+      presence: ((pr.data ?? []) as UserPresence[]).find((x) => x.user_id === profile.id) ?? null,
+      queues: ((qm.data ?? []) as QueueMember[]).filter((x) => x.user_id === profile.id),
+      load: loads.get(profile.id) ?? 0,
+    }))
+    .sort((a, b) => (a.profile.full_name ?? '').localeCompare(b.profile.full_name ?? ''));
+}
+export async function fetchAssignmentEvents(country: string, limit = 30): Promise<AssignmentEvent[]> {
+  const { data, error } = await supabase().from('assignment_events').select('*').eq('country', country).order('created_at', { ascending: false }).limit(limit);
+  if (error) throw error;
+  return (data ?? []) as AssignmentEvent[];
+}
+export async function updateMembership(id: string, patch: Partial<Pick<Membership, 'role' | 'max_concurrent' | 'active' | 'country'>>): Promise<void> {
+  const { error } = await supabase().from('memberships').update(patch).eq('id', id);
+  if (error) throw error;
+}
+export async function setQueueMember(queueId: string, userId: string, existing: QueueMember | undefined, active: boolean): Promise<void> {
+  const sb = supabase();
+  const r = existing
+    ? await sb.from('queue_members').update({ active }).eq('id', existing.id)
+    : await sb.from('queue_members').insert({ queue_id: queueId, user_id: userId, active });
+  if (r.error) throw r.error;
+}
+export const ROLE_ORDER: Role[] = ['admin', 'supervisor', 'agent', 'campaigns'];
+
+// ---------- Global search (RPC search → jsonb grouped, 0012) ----------
+export async function globalSearch(country: string, q: string, limit = 10, filters: Record<string, unknown> = {}): Promise<SearchResult> {
+  const { data, error } = await supabase().rpc('search', { p_q: q, p_filters: { country, ...filters }, p_limit: limit });
+  if (error) throw error;
+  const r = (data ?? {}) as Partial<SearchResult>;
+  return { query: r.query ?? q, contacts: r.contacts ?? [], conversations: r.conversations ?? [], messages: r.messages ?? [], products: r.products ?? [] };
+}

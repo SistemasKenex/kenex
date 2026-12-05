@@ -1,0 +1,259 @@
+// Deterministic verifiers (PLAN §1.4, §5.1.5). Every price, tracking code, status, date and link in the
+// reply must come from this turn's tool results ("evidence"); no discount codes; no full personal data;
+// length per channel; no internal leakage. They flag; the engine asks for one rewrite, then blocks.
+
+import { foldForSearch } from "../text.ts";
+import type { Channel } from "./types.ts";
+
+export const CHANNEL_MAX_CHARS: Record<Channel, number> = {
+  whatsapp: 900, // WA allows 4,096; long texts read badly on a phone
+  instagram: 900, // IG DM hard limit is 1,000
+  webchat: 1200,
+};
+
+export interface VerifyContext {
+  channel: Channel;
+  evidence: string[]; // JSON strings of tool results
+  customerText: string; // what the customer wrote this turn and in recent history (order refs they typed are fine)
+  now: Date;
+  timezone: string;
+  forbiddenTokens?: string[];
+  allowedLinks?: string[]; // extra allowlist (store home pages)
+  toolsUsed?: number; // tool calls made this turn
+}
+
+const MONTHS: Record<string, number> = {
+  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8,
+  septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+};
+
+/** "1.234,56" / "1,234.56" / "159" / "159,00" → 1234.56 / 159. */
+export function parseAmount(raw: string): number | null {
+  let s = raw.trim();
+  if (!/\d/.test(s)) return null;
+  const lastDot = s.lastIndexOf(".");
+  const lastComma = s.lastIndexOf(",");
+  if (lastDot >= 0 && lastComma >= 0) {
+    s = lastComma > lastDot ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  } else if (lastComma >= 0) {
+    s = /,\d{1,2}$/.test(s) ? s.replace(",", ".") : s.replace(/,/g, "");
+  } else if (lastDot >= 0 && !/\.\d{1,2}$/.test(s)) {
+    s = s.replace(/\./g, ""); // "148.879" thousands
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Money mentions in text: "$159", "159$", "US$ 63", "63 USD", "Bs. 148.879,94", "35 dólares". */
+export function extractAmounts(text: string): number[] {
+  const out: number[] = [];
+  const re = /(?:US\$|\$|USD|Bs\.?|Bs\.S\.?)\s?(\d[\d.,]*\d|\d)|(\d[\d.,]*\d|\d)\s?(?:\$|USD|d[oó]lares|Bs\.?|bol[ií]vares)/gi;
+  for (const m of text.matchAll(re)) {
+    const n = parseAmount(m[1] ?? m[2]);
+    if (n !== null) out.push(n);
+  }
+  return out;
+}
+
+function evidenceNumbers(evidence: string): Set<string> {
+  const set = new Set<string>();
+  for (const m of evidence.matchAll(/-?\d+(?:\.\d+)?/g)) {
+    const n = Number(m[0]);
+    if (Number.isFinite(n)) set.add(n.toFixed(2));
+  }
+  // Numbers inside KB prose like "$5" or "Bs. 1.234,56"
+  for (const n of extractAmounts(evidence)) set.add(n.toFixed(2));
+  return set;
+}
+
+/** Calendar dates mentioned in text → "MM-DD" keys. */
+export function extractDates(text: string): string[] {
+  const out: string[] = [];
+  const f = foldForSearch(text);
+  for (const m of f.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) out.push(`${m[2]}-${m[3]}`);
+  for (const m of f.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g)) {
+    const d = Number(m[1]);
+    const mo = Number(m[2]);
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) out.push(`${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+  }
+  for (const m of f.matchAll(/\b(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/g)) {
+    out.push(`${String(MONTHS[m[2]]).padStart(2, "0")}-${String(Number(m[1])).padStart(2, "0")}`);
+  }
+  return out;
+}
+
+function localDayKey(d: Date, tz: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, month: "2-digit", day: "2-digit" }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("month")}-${get("day")}`;
+}
+
+const STATUS_CLAIM =
+  /\b(pedido|paquete|orden|compra|env[ií]o|equipo|reloj)\b[^.?!\n]{0,40}\b(entregad[oa]|enviad[oa]|despachad[oa]|facturad[oa]|en ruta|devuelt[oa]|cancelad[oa]|recibid[oa])\b/gi;
+const DELIVERY_PROMISE =
+  /\b(llega|llegar[aá]|llegue|recibir[aá]s?|recibes|te llega|entregamos|entrega)\b[^.?!\n]{0,40}\b(ma[nñ]ana|pasado ma[nñ]ana|\d+\s*(?:a|-)\s*\d+\s*(?:d[ií]as|horas|h)|\d+\s*(?:d[ií]as|horas|h))\b/gi;
+const INTERNAL_LEAK =
+  /(gid:\/\/|tool_use|tool_result|\bherramienta\b|system prompt|instrucciones del sistema|\bjson\b|product_id|variant_id|partner_id|\bodoo\b|\bshopify\b|catalog_search|kb_search|request_identity|handoff_to_human)/i;
+
+/** Admissions of fault / siding with a complaint (Gabriel, 5-dic-2026). Venezuelan Spanish, usted and tú. */
+export const FAULT_ADMISSION = new RegExp(
+  [
+    "\\b(usted |tu |ud\\.? )?tiene(s)? (toda la )?raz[oó]n\\b",
+    "\\ble (doy|damos) la raz[oó]n\\b",
+    "\\b(fue|es|ha sido) (un |una )?(error|falla|culpa) (nuestr[oa]|de nosotros|de la empresa|del equipo)\\b",
+    "\\b(nuestr[oa]|nuestra) (culpa|error|falla)\\b",
+    "\\bnos equivocamos\\b",
+    "\\bes (totalmente |completamente )?inaceptable\\b",
+    "\\b(lamentamos|lamento|sentimos|siento) (mucho )?(el|este|ese|su) (mal servicio|retraso|inconveniente|error|mala experiencia)\\b",
+    "\\b(le |te )?(pedimos|pido|ofrecemos|ofrezco) (sinceras |nuestras )?disculpas\\b",
+    "\\bdisculpe(n)? (las|la) molestias?\\b",
+    "\\b(esto |eso )?no (debi[oó]|deber[ií]a haber) (pasar|ocurrir|suceder)\\b",
+    "\\b(mal servicio|p[eé]simo servicio)\\b",
+    "\\b(le|te) (vamos a |vamos )?(compensar|reembolsar|devolver (el|su|tu) dinero)\\b",
+  ].join("|"),
+  "i",
+);
+
+const PROMISED_LOOKUP =
+  /\b(perm[ií]t[ae]me|d[eé]j[ae]me|voy a|vamos a|un momento|ya mismo|enseguida)\b[^.?!\n]{0,20}\b(buscar|revisar|consultar|verificar|confirmar|chequear|averiguar)/i;
+
+export interface VerifyResult {
+  ok: boolean;
+  flags: string[];
+  details: string[]; // human-readable (Spanish) for the rewrite instruction
+}
+
+export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
+  const flags = new Set<string>();
+  const details: string[] = [];
+  const evidence = ctx.evidence.join("\n");
+  const evidenceFold = foldForSearch(evidence);
+  const evNums = evidenceNumbers(evidence);
+  const customerFold = foldForSearch(ctx.customerText);
+
+  if (!text.trim()) {
+    flags.add("empty");
+    details.push("La respuesta está vacía.");
+  }
+
+  // 1. Money
+  for (const n of extractAmounts(text)) {
+    if (!evNums.has(n.toFixed(2))) {
+      flags.add("unbacked_price");
+      details.push(`El monto ${n} no sale de ninguna herramienta de este turno.`);
+    }
+  }
+
+  // 2. Links
+  const allowedLinks = new Set([...(ctx.allowedLinks ?? [])]);
+  for (const m of text.matchAll(/https?:\/\/[^\s)>\]"'*]+/gi)) {
+    const url = m[0].replace(/[.,;:!?]+$/, "");
+    if (!evidence.includes(url) && !allowedLinks.has(url)) {
+      flags.add("unbacked_link");
+      details.push(`El link ${url.slice(0, 60)} no lo devolvió una herramienta; usa solo links de las herramientas.`);
+    }
+  }
+  const textNoUrls = text.replace(/https?:\/\/\S+/gi, " ");
+
+  // 3. Emails (never)
+  for (const m of textNoUrls.matchAll(/[\w.+-]+@[\w-]+\.[\w.-]+/g)) {
+    if (!evidence.includes(m[0])) {
+      flags.add("pii_email");
+      details.push("No escribas correos electrónicos.");
+    }
+  }
+
+  // 4. Codes, tracking numbers, phones, documents: any long token with digits must be backed by evidence.
+  for (const m of textNoUrls.matchAll(/(?<![\w.,])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9][A-Za-z0-9-]{6,}[A-Za-z0-9](?![\w])/g)) {
+    const tok = m[0];
+    const fold = foldForSearch(tok);
+    if (/^\d{1,3}(?:[.,]\d{3})+$/.test(tok)) continue; // thousands-separated amount
+    if (evidenceFold.includes(fold) || customerFold.includes(fold)) continue;
+    const digits = tok.replace(/\D/g, "");
+    if (/^\d+$/.test(tok) && (digits.length === 7 || digits.length === 8)) {
+      flags.add("pii_document");
+      details.push("No escribas números de cédula.");
+    } else if (/^\d+$/.test(tok) && digits.length >= 10 && digits.length <= 12) {
+      flags.add("pii_phone");
+      details.push("No escribas números de teléfono que no estén en la base de conocimiento.");
+    } else {
+      flags.add("unbacked_code");
+      details.push(`El código ${tok} no sale de ninguna herramienta de este turno.`);
+    }
+  }
+  // Phones written with separators: 0414-123.45.67, +58 414 1234567
+  for (const m of textNoUrls.matchAll(/(?:\+?58[\s-]?)?\(?0?4\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}\b/g)) {
+    const digits = m[0].replace(/\D/g, "").slice(-10);
+    if (!evidence.replace(/\D/g, " ").includes(digits) && !evidenceFold.replace(/\D/g, "").includes(digits)) {
+      flags.add("pii_phone");
+      details.push("No escribas números de teléfono que no estén en la base de conocimiento.");
+    }
+  }
+
+  // 5. Dates (today is always fine)
+  const today = localDayKey(ctx.now, ctx.timezone);
+  const evDates = new Set([...extractDates(evidence), today]);
+  for (const d of extractDates(textNoUrls)) {
+    if (!evDates.has(d) && !extractDates(ctx.customerText).includes(d)) {
+      flags.add("unbacked_date");
+      details.push(`La fecha ${d} no sale de ninguna herramienta de este turno.`);
+    }
+  }
+
+  // 6. Status claims and delivery promises
+  for (const m of text.matchAll(STATUS_CLAIM)) {
+    const status = foldForSearch(m[2]).replace(/a$/, "o");
+    const stem = status.slice(0, -1);
+    if (!evidenceFold.includes(stem)) {
+      flags.add("unbacked_status");
+      details.push(`Dices que está "${m[2]}", pero ninguna herramienta lo indica.`);
+    }
+  }
+  for (const m of text.matchAll(DELIVERY_PROMISE)) {
+    const nums = (m[2].match(/\d+/g) ?? []);
+    const backed = nums.length ? nums.every((n) => new RegExp(`\\b${n}\\b`).test(evidenceFold)) : /manana/.test(evidenceFold);
+    if (!backed) {
+      flags.add("unbacked_delivery_time");
+      details.push("No prometas tiempos de entrega que no estén en la base de conocimiento.");
+    }
+  }
+
+  // 7. Discount codes
+  if (/\b(c[oó]digo|cup[oó]n)\b/i.test(text) && /\b[A-Z][A-Z0-9]{2,}[-_]?[A-Z0-9]{2,}\b/.test(text.replace(/\b(SC[UA]\d+|S\d{5,6}|USD|MRW|ZOOM|IP\d\d|AMOLED|GPS)\b/g, ""))) {
+    flags.add("discount_code");
+    details.push("Nunca menciones códigos de descuento.");
+  }
+  for (const tok of ctx.forbiddenTokens ?? []) {
+    if (tok && foldForSearch(text).includes(foldForSearch(tok))) {
+      flags.add("discount_code");
+      details.push("Nunca menciones códigos de descuento.");
+    }
+  }
+
+  // 8. Internal leakage
+  if (INTERNAL_LEAK.test(text)) {
+    flags.add("internal_leak");
+    details.push("No menciones sistemas internos, herramientas ni identificadores técnicos.");
+  }
+
+  // 8a. Announcing a lookup without doing it ("permítame buscar…" and the turn ends)
+  if ((ctx.toolsUsed ?? 1) === 0 && PROMISED_LOOKUP.test(text)) {
+    flags.add("promised_without_tool");
+    details.push("Dijiste que ibas a buscar o revisar algo, pero no llamaste ninguna herramienta. Llámala ahora y responde con el resultado.");
+  }
+
+  // 8b. Admission of fault in complaints
+  if (FAULT_ADMISSION.test(text)) {
+    flags.add("fault_admission");
+    details.push("No le des la razón al cliente ni admitas culpa, errores o fallas de la empresa, ni ofrezcas disculpas por fallas; valida la solicitud (\"Estamos aquí para ayudarte\", \"Ya estoy revisando tu caso\") y di el siguiente paso.");
+  }
+
+  // 9. Length
+  const max = CHANNEL_MAX_CHARS[ctx.channel];
+  if (text.length > max) {
+    flags.add("too_long");
+    details.push(`La respuesta tiene ${text.length} caracteres; el máximo en este canal es ${max}. Resume.`);
+  }
+
+  return { ok: flags.size === 0, flags: [...flags], details: [...new Set(details)].slice(0, 8) };
+}

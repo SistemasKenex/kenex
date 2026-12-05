@@ -1,0 +1,82 @@
+// Phase-B ports backed by Postgres (Supabase): catalog mirror, kb_search RPC + kb_assets, fx from context.
+import type { Brand, CatalogFilters, CatalogItem } from "../catalog.ts";
+import { familySiblings, searchCatalog } from "../catalog.ts";
+import { loadCatalog } from "../catalog_db.ts";
+import { type LiveVariant, liveCheckVariant, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES, type StoreConfig } from "../shopify.ts";
+import { serviceClient } from "../supa.ts";
+import type { CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
+
+const shopifyClients = new Map<string, ShopifyReadOnlyClient>();
+function shopifyFor(store: StoreConfig): ShopifyReadOnlyClient | null {
+  if (!shopifyClients.has(store.envPrefix)) {
+    try {
+      shopifyClients.set(store.envPrefix, new ShopifyReadOnlyClient(shopifyCredentialsFromEnv(store.envPrefix)));
+    } catch {
+      return null;
+    }
+  }
+  return shopifyClients.get(store.envPrefix)!;
+}
+
+export class DbCatalogPort implements CatalogPort {
+  readonly store: StoreConfig;
+  constructor(private country: string, private brand: Brand) {
+    const s = STORES[`${country}:${brand}`];
+    if (!s) throw new Error(`no store config for ${country}:${brand}`);
+    this.store = s;
+  }
+  private items() {
+    return loadCatalog(this.country, this.brand);
+  }
+  async search(filters: CatalogFilters): Promise<CatalogItem[]> {
+    return searchCatalog(await this.items(), filters);
+  }
+  async product(productId: string): Promise<CatalogItem | null> {
+    return (await this.items()).find((i) => i.productGid === productId) ?? null;
+  }
+  async siblings(productId: string): Promise<CatalogItem[]> {
+    const items = await this.items();
+    const item = items.find((i) => i.productGid === productId);
+    return item ? familySiblings(items, item) : [];
+  }
+  async liveCheck(variantGid: string): Promise<LiveVariant | null> {
+    const c = shopifyFor(this.store);
+    if (!c) return null;
+    return await liveCheckVariant(c, this.store, variantGid);
+  }
+}
+
+export class DbKbPort implements KbPort {
+  async search(query: string, opts: { country: string; brand: Brand; vertical?: Vertical | null; limit?: number }): Promise<KbHit[]> {
+    const db = serviceClient();
+    // No vertical filter: the model's vertical guess must not hide the right section.
+    const { data, error } = await db.rpc("kb_search", { p_country: opts.country, p_brand: opts.brand, p_query: query, p_vertical: null, p_limit: opts.limit ?? 4 });
+    if (error) throw new Error(`kb_search: ${error.message}`);
+    const rows = (data ?? []) as any[];
+    if (!rows.length) return [];
+    const { data: assets } = await db.from("kb_assets").select("id,kind,title,section_id").in("section_id", rows.map((r) => r.id));
+    return rows.map((r) => ({
+      id: r.id,
+      documentTitle: r.document_title,
+      heading: r.audience === "interno" ? `${r.heading} (INTERNO: no citar al cliente)` : r.heading,
+      body: r.body_md,
+      assets: (assets ?? []).filter((a: any) => a.section_id === r.id).map((a: any) => ({ id: a.id, kind: a.kind, title: a.title ?? "Recurso" })),
+    }));
+  }
+}
+
+export class CtxFxPort implements FxPort {
+  constructor(private fx: { rate: number; valid_on: string; source: string } | null) {}
+  rate() {
+    return Promise.resolve(this.fx ? { rate: Number(this.fx.rate), validOn: this.fx.valid_on, source: this.fx.source } : null);
+  }
+}
+
+/** Signed URL for a KB asset (bucket kb-assets is private). */
+export async function kbAssetUrl(assetId: string): Promise<{ url: string; caption: string | null; kind: string; title: string | null } | null> {
+  const db = serviceClient();
+  const { data: a } = await db.from("kb_assets").select("storage_path,send_caption,kind,title").eq("id", assetId).maybeSingle();
+  if (!a) return null;
+  const { data: s } = await db.storage.from("kb-assets").createSignedUrl(a.storage_path, 7 * 24 * 3600);
+  return s?.signedUrl ? { url: s.signedUrl, caption: a.send_caption, kind: a.kind, title: a.title } : null;
+}

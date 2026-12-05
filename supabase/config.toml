@@ -1,0 +1,31 @@
+# Kenex · Supabase CLI config (minimal).
+# Remote project: pfmorgdfdalskqetysax (us-east-1, Postgres 17).
+# Migrations are applied with `python -I scripts/migrate.py` (see docs/SCHEMA.md).
+project_id = "kenex"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 17
+
+[realtime]
+enabled = true
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false

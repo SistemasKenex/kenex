@@ -1,0 +1,667 @@
+'use client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../Icon';
+import { Avatar, BrandTag, Chan, Empty, ErrorState, Loading, Menu, Modal, Vert, useToast } from '../ui';
+import { useSession } from '@/lib/session';
+import { useAsync, useKeyset, useNow } from '@/lib/hooks';
+import { useNames } from '@/lib/data/profiles';
+import { fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type StageWithPipeline } from '@/lib/data/stages';
+import { moveStage } from '@/lib/data/conversations';
+import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
+import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT } from '@/lib/labels';
+import { canEdit } from '@/lib/nav';
+import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
+
+const NAME_MAX = 40;
+
+export function EtapasView() {
+  const s = useSession();
+  const [view, setView] = useState<'tablero' | 'embudo'>('tablero');
+  const [vertical, setVertical] = useState<Vertical>('ventas');
+  const stages = useAsync(() => fetchStages(s.country), [s.country], []);
+  const vstages = useMemo(() => (stages.data ?? []).filter((x) => x.pipeline.vertical === vertical).sort((a, b) => a.position - b.position), [stages.data, vertical]);
+
+  return (
+    <div className="page" style={{ maxWidth: 'none' }}>
+      <div className="ph-title">
+        <div>
+          <h2>Etapas</h2>
+          <p>
+            {s.role === 'agent'
+              ? 'Tus conversaciones y las sin asignar de tus colas, por etapa del negocio.'
+              : 'En qué punto del negocio está cada conversación. La etapa es distinta del estado (abierta, pendiente, pospuesta, resuelta).'}
+          </p>
+        </div>
+        <div className="seg" role="group" aria-label="Vista">
+          <button aria-pressed={view === 'tablero'} onClick={() => setView('tablero')}>
+            <Icon name="kanban" size="sm" />
+            Tablero
+          </button>
+          {s.role !== 'agent' ? (
+            <button aria-pressed={view === 'embudo'} onClick={() => setView('embudo')}>
+              <Icon name="funnel" size="sm" />
+              Embudo
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <div className="row wrap" style={{ gap: 10, marginBottom: 16 }}>
+        <div className="seg" role="group" aria-label="Vertical">
+          {VERTICALS.map((v) => (
+            <button key={v} aria-pressed={vertical === v} onClick={() => setVertical(v)}>
+              <Vert v={v} dotOnly />
+              {VERTICAL_SHORT[v]}
+            </button>
+          ))}
+        </div>
+        <span className={`chip ${s.brand !== 'all' ? 'on' : ''}`}>
+          <span>Marca:</span>
+          <b>{s.brand === 'all' ? 'Todas' : s.brand === 'cubitt' ? 'Cubitt' : 'Casio'}</b>
+        </span>
+      </div>
+      {stages.error ? <ErrorState error={`No se pudieron cargar las etapas: ${stages.error}`} onRetry={stages.reload} /> : null}
+      {stages.loading ? <Loading label="Cargando etapas…" /> : null}
+      {!stages.loading && !stages.error && !vstages.length ? (
+        <div className="card">
+          <Empty icon="funnel" title={`Sin etapas configuradas para ${VERTICAL_LABEL[vertical]}`}>
+            Las etapas se siembran por país (PLAN §3.4b). Cuando el esquema esté aplicado aparecerán aquí.
+          </Empty>
+        </div>
+      ) : null}
+      {vstages.length ? (
+        view === 'tablero' ? (
+          <Board vertical={vertical} stages={vstages} onRenamed={stages.reload} />
+        ) : (
+          <Funnel vertical={vertical} />
+        )
+      ) : null}
+    </div>
+  );
+}
+
+// ======================= TABLERO =======================
+function Board({ vertical, stages, onRenamed }: { vertical: Vertical; stages: StageWithPipeline[]; onRenamed: () => void }) {
+  const s = useSession();
+  const toast = useToast();
+  const editable = canEdit(s.role);
+  const counts = useAsync(() => fetchStageCounts(s.country, s.brand, vertical), [s.country, s.brand, vertical], []);
+  const countBy = useMemo(() => new Map((counts.data ?? []).map((r: StageCountRow) => [r.stage_id, r])), [counts.data]);
+  const [ver, setVer] = useState<Record<string, number>>({});
+  const [pending, setPending] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
+  const [reason, setReason] = useState(LOST_REASONS[0]);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState<string | null>(null);
+  const drag = useRef<{ conv: ConversationListItem; from: StageWithPipeline } | null>(null);
+
+  const bump = (...ids: string[]) => setVer((v) => ({ ...v, ...Object.fromEntries(ids.map((id) => [id, (v[id] ?? 0) + 1])) }));
+  const request = (conv: ConversationListItem, from: StageWithPipeline, to: StageWithPipeline) => {
+    if (from.id === to.id) return;
+    if (to.kind === 'lost') setPending({ conv, from, to });
+    else doMove(conv, from, to, null);
+  };
+  const doMove = async (conv: ConversationListItem, from: StageWithPipeline, to: StageWithPipeline, why: string | null) => {
+    setBusy(true);
+    try {
+      await moveStage(conv.id, to.key, why);
+      toast(`Movida a «${to.name}» · registrado`);
+      bump(from.id, to.id);
+      counts.reload();
+      setPending(null);
+    } catch (e) {
+      toast(`No se pudo mover: ${errMsg(e)}`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const total = (counts.data ?? []).reduce((a, r) => a + Number(r.open_count), 0);
+  const open = stages.filter((x) => x.kind === 'open');
+
+  return (
+    <>
+      <div className="between" style={{ marginBottom: 10 }}>
+        <div className="row" style={{ gap: 10 }}>
+          <Vert v={vertical} dotOnly />
+          <b style={{ fontSize: 15 }}>{VERTICAL_LABEL[vertical]}</b>
+          <span className="faint tnum">
+            {fmt(open.reduce((a, st) => a + Number(countBy.get(st.id)?.open_count ?? 0), 0))} abiertas · {fmt(total)} con las terminadas en 30 días
+          </span>
+        </div>
+        <span className="faint" style={{ fontSize: 12 }}>
+          <Icon name="hand" size="xs" /> Arrastra una tarjeta para cambiar su etapa · también con el botón ⋯
+        </span>
+      </div>
+      {counts.error ? <ErrorState error={`Conteos no disponibles: ${counts.error}`} onRetry={counts.reload} compact /> : null}
+      {editable ? (
+        <div className="bhelp" role="note">
+          <Icon name="edit" size="xs" />
+          <span>Pasa el mouse por el título de una columna y toca el lápiz para renombrarla. La IA y las reglas usan la clave interna de la etapa: cambiar el nombre no rompe nada.</span>
+        </div>
+      ) : null}
+      <div className="board" style={{ ['--cols' as string]: open.length, ['--tcols' as string]: stages.length - open.length }}>
+        {stages.map((st) => (
+          <Column
+            key={st.id}
+            stage={st}
+            siblings={stages}
+            count={countBy.get(st.id)}
+            version={ver[st.id] ?? 0}
+            editable={editable}
+            isOver={over === st.id}
+            onRenamed={onRenamed}
+            onDragOver={(e) => {
+              if (!drag.current) return;
+              e.preventDefault();
+              setOver(st.id);
+            }}
+            onDragLeave={() => setOver((o) => (o === st.id ? null : o))}
+            onDrop={(e) => {
+              e.preventDefault();
+              setOver(null);
+              const d = drag.current;
+              drag.current = null;
+              if (d) request(d.conv, d.from, st);
+            }}
+            onDragStart={(conv) => (drag.current = { conv, from: st })}
+            onMoveTo={(conv, to) => request(conv, st, to)}
+          />
+        ))}
+      </div>
+      {pending ? (
+        <Modal title="Cambiar etapa" onClose={() => setPending(null)}>
+          <p style={{ margin: '0 0 12px', lineHeight: 1.7 }}>
+            Mover <b>{pending.conv.contact?.name ?? `#${pending.conv.number}`}</b> de <span className="pill">{pending.from.name}</span> a{' '}
+            <span className="pill bad">{pending.to.name}</span>
+          </p>
+          <div className="fld">
+            <label htmlFor="lostr">Motivo de pérdida</label>
+            <select id="lostr" className="sel" value={reason} onChange={(e) => setReason(e.target.value)}>
+              {LOST_REASONS.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+          </div>
+          <p className="faint" style={{ fontSize: 12, margin: '0 0 16px' }}>
+            Queda en el historial con tu nombre y la hora. La IA verá la nueva etapa en su próximo turno.
+          </p>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setPending(null)}>
+              Cancelar
+            </button>
+            <button className="btn pri" disabled={busy} onClick={() => doMove(pending.conv, pending.from, pending.to, reason)}>
+              <Icon name="check" size="sm" />
+              Mover
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+function Column(props: {
+  stage: StageWithPipeline;
+  siblings: StageWithPipeline[];
+  count: StageCountRow | undefined;
+  version: number;
+  editable: boolean;
+  isOver: boolean;
+  onRenamed: () => void;
+  onDragOver: (e: React.DragEvent) => void;
+  onDragLeave: () => void;
+  onDrop: (e: React.DragEvent) => void;
+  onDragStart: (c: ConversationListItem) => void;
+  onMoveTo: (c: ConversationListItem, to: StageWithPipeline) => void;
+}) {
+  const { stage: st, siblings, count, version, editable } = props;
+  const s = useSession();
+  const toast = useToast();
+  const router = useRouter();
+  const now = useNow(60000);
+  const cards = useKeyset<ConversationListItem, CardCursor>((cur) => fetchStageCards(s.country, s.brand, st, cur), [s.country, s.brand, st.id, st.kind, version]);
+  const names = useNames(cards.items.map((c) => c.assignee_user_id), s.country);
+  const [edit, setEdit] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const inp = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (edit !== null) inp.current?.focus();
+  }, [edit !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const n = Number(count?.open_count ?? 0);
+  const term = st.kind !== 'open';
+  const nameErr = (() => {
+    if (edit === null) return '';
+    const t = edit.trim();
+    if (!t) return 'El nombre no puede quedar vacío.';
+    if (t.length > NAME_MAX) return `Máximo ${NAME_MAX} caracteres (tiene ${t.length}).`;
+    const dup = siblings.find((x) => x.id !== st.id && norm(x.name) === norm(t));
+    if (dup) return `Ya hay una etapa «${dup.name}» en ${VERTICAL_LABEL[st.pipeline.vertical]}.`;
+    return '';
+  })();
+  const save = async () => {
+    if (edit === null) return;
+    const t = edit.trim();
+    if (nameErr) return;
+    if (t === st.name) return setEdit(null);
+    setSaving(true);
+    try {
+      await renameStage(st.id, t);
+      toast(`Etapa renombrada: «${st.name}» → «${t}»`);
+      setEdit(null);
+      props.onRenamed();
+    } catch (e) {
+      toast(`No se pudo renombrar: ${errMsg(e)}`, 'err');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const oldest = count?.oldest_entered_at ? minutesSince(count.oldest_entered_at, now || undefined) : null;
+
+  return (
+    <section
+      className={`bcol ${term ? 'term' : ''} ${st.kind === 'lost' ? 'lost' : ''} ${props.isOver ? 'over' : ''}`}
+      aria-label={`${st.name}: ${n}`}
+      onDragOver={props.onDragOver}
+      onDragLeave={props.onDragLeave}
+      onDrop={props.onDrop}
+    >
+      <header className="bh">
+        {edit !== null ? (
+          <>
+            <div className="bname edit" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+              <input
+                ref={inp}
+                className={`stren-in ${nameErr ? 'bad' : ''}`}
+                type="text"
+                value={edit}
+                maxLength={NAME_MAX + 10}
+                onChange={(e) => setEdit(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') save();
+                  if (e.key === 'Escape') setEdit(null);
+                }}
+                aria-label={`Nuevo nombre de la etapa ${st.name}`}
+                aria-describedby={`stren-${st.id}`}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={saving}
+              />
+              <button className="bren" style={{ opacity: 1 }} onClick={save} aria-label="Guardar nombre" title="Guardar (Enter)" disabled={saving || !!nameErr}>
+                <Icon name="check" size="xs" />
+              </button>
+              <button className="bren" style={{ opacity: 1 }} onClick={() => setEdit(null)} aria-label="Cancelar" title="Cancelar (Esc)">
+                <Icon name="x" size="xs" />
+              </button>
+            </div>
+            <div className="bren-meta">
+              <span id={`stren-${st.id}`} className="err" role="alert">
+                {nameErr}
+              </span>
+              <span className={`tnum ${edit.trim().length > NAME_MAX ? 'bad' : ''}`}>
+                {edit.trim().length}/{NAME_MAX}
+              </span>
+            </div>
+            <div className="bren-meta" style={{ marginTop: 1 }}>
+              <span>
+                Enter guarda · Esc cancela · clave interna <code>{st.key}</code>
+              </span>
+            </div>
+          </>
+        ) : (
+          <div className="between" style={{ alignItems: 'flex-start' }}>
+            <span className="bname" style={{ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0 }}>
+              <b title={st.name} className="ell">
+                {st.name}
+              </b>
+              {editable ? (
+                <button className="bren" onClick={() => setEdit(st.name)} aria-label={`Editar el nombre de la etapa ${st.name}`} title="Editar nombre">
+                  <Icon name="edit" size="xs" />
+                </button>
+              ) : null}
+              <Link className="bren" href={`/inbox?vertical=${st.pipeline.vertical}&stage=${st.id}`} aria-label={`Ver ${st.name} en el Inbox`} title="Ver en el Inbox">
+                <Icon name="inbox" size="xs" />
+              </Link>
+            </span>
+            <span className={`pill ${st.kind === 'lost' ? 'bad' : term ? 'ok' : ''} tnum`} style={{ flex: 'none' }}>
+              {fmt(n)}
+            </span>
+          </div>
+        )}
+        <div className="bsub">
+          {term ? (
+            <span>Últimos 30 días</span>
+          ) : oldest != null ? (
+            <span title="Tiempo de la conversación más antigua en la etapa">
+              <Icon name="clock" size="xs" /> más antigua {waitTxt(oldest)}
+            </span>
+          ) : (
+            <span>Sin conversaciones</span>
+          )}
+          {count?.ai_count ? <span> · {fmt(Number(count.ai_count))} con IA</span> : null}
+        </div>
+      </header>
+      <div className="bcards">
+        {cards.error ? <ErrorState compact error={cards.error} onRetry={cards.reload} /> : null}
+        {cards.loading ? <Loading inline label="Cargando…" /> : null}
+        {!cards.loading && !cards.error && !cards.items.length ? (
+          <div className="faint" style={{ fontSize: 12, textAlign: 'center', padding: '16px 4px' }}>
+            Sin tarjetas
+          </div>
+        ) : null}
+        {cards.items.map((c) => {
+          const age = minutesSince(c.stage_entered_at, now || undefined);
+          const nm = c.contact?.name || c.contact?.phone_e164 || `#${c.number}`;
+          const owner = names(c.assignee_user_id);
+          return (
+            <article
+              key={c.id}
+              className="kcard"
+              draggable
+              tabIndex={0}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', c.id);
+                (e.currentTarget as HTMLElement).classList.add('dragging');
+                props.onDragStart(c);
+              }}
+              onDragEnd={(e) => (e.currentTarget as HTMLElement).classList.remove('dragging')}
+              onClick={() => router.push(`/inbox?c=${c.id}`)}
+              onKeyDown={(e) => e.key === 'Enter' && router.push(`/inbox?c=${c.id}`)}
+              aria-label={`${nm} · ${c.intent ?? ''}`}
+            >
+              <div className="kc1">
+                <Chan kind={c.channel_kind} />
+                <b className="ell">{nm}</b>
+                <BrandTag brand={c.brand} />
+                <span onClick={(e) => e.stopPropagation()}>
+                  <Menu
+                    label={`Mover ${nm} a otra etapa`}
+                    align="right"
+                    button={
+                      <button className="kmove" aria-label={`Mover ${nm} a otra etapa`}>
+                        <Icon name="more" size="sm" />
+                      </button>
+                    }
+                  >
+                    {(close) => (
+                      <>
+                        <div className="pg">Mover a</div>
+                        {siblings
+                          .filter((x) => x.id !== st.id)
+                          .map((x) => (
+                            <button
+                              key={x.id}
+                              className="po"
+                              onClick={() => {
+                                close();
+                                props.onMoveTo(c, x);
+                              }}
+                            >
+                              {x.name}
+                            </button>
+                          ))}
+                      </>
+                    )}
+                  </Menu>
+                </span>
+              </div>
+              <div className="kc2">
+                <span className="ell">{c.intent ?? c.summary ?? `Conversación #${c.number}`}</span>
+              </div>
+              <div className="kc3">
+                <span className={`age a${ageBucket(age)}`} title="Tiempo en la etapa">
+                  <Icon name="clock" size="xs" />
+                  {waitTxt(age)}
+                </span>
+                <span className="sp" />
+                {c.handled_by === 'ai' ? (
+                  <span className="iabadge">
+                    <Icon name="spark" />
+                    IA
+                  </span>
+                ) : c.assignee_user_id ? (
+                  <span title={owner ?? ''}>
+                    <Avatar name={owner ?? '?'} size="xs" />
+                  </span>
+                ) : (
+                  <span className="pill line" style={{ height: 18, fontSize: 10.5 }}>
+                    Sin asignar
+                  </span>
+                )}
+              </div>
+            </article>
+          );
+        })}
+        {cards.hasMore ? (
+          <button className="btn sm ghost" style={{ width: '100%', justifyContent: 'center' }} onClick={cards.loadMore} disabled={cards.loadingMore}>
+            {cards.loadingMore ? 'Cargando…' : n > cards.items.length ? `Ver ${fmt(Math.min(8, n - cards.items.length))} más de ${fmt(n - cards.items.length)}` : 'Ver más'}
+          </button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+// ======================= EMBUDO =======================
+function FunnelSvg({ data, compact }: { data: [string, number][]; compact?: boolean }) {
+  const W = compact ? 560 : 760,
+    H = compact ? 150 : 250,
+    n = data.length,
+    cw = W / Math.max(1, n),
+    top = compact ? 34 : 52,
+    bh = H - top - (compact ? 22 : 40),
+    bw = cw * (compact ? 0.5 : 0.44);
+  const max = Math.max(1, data[0]?.[1] ?? 1);
+  const cy = top + bh / 2;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Embudo: ${data.map(([l, v]) => `${l} ${fmt(v)}`).join(', ')}`}>
+      {data.map(([l, v], i) => {
+        const h = Math.max(4, (v / max) * bh),
+          x = i * cw + (cw - bw) / 2,
+          y = cy - h / 2;
+        const next = data[i + 1];
+        const h2 = next ? Math.max(4, (next[1] / max) * bh) : 0;
+        const x2 = (i + 1) * cw + (cw - bw) / 2;
+        return (
+          <g key={l + i}>
+            {next ? (
+              <>
+                <polygon points={`${x + bw},${y} ${x2},${cy - h2 / 2} ${x2},${cy + h2 / 2} ${x + bw},${y + h}`} fill="var(--s1)" opacity=".14" />
+                <text x={(x + bw + x2) / 2} y={cy + 4} textAnchor="middle" style={{ fontSize: compact ? 10 : 11, fontWeight: 700, fill: 'var(--text)' }}>
+                  {v ? `${fmt((next[1] / v) * 100, 1)} %` : '—'}
+                </text>
+              </>
+            ) : null}
+            <rect x={x} y={y} width={bw} height={h} rx={4} fill="var(--s1)">
+              <title>{`${l}: ${fmt(v)} conversaciones · ${fmt((v / max) * 100, 1)} % del total`}</title>
+            </rect>
+            <text x={i * cw + cw / 2} y={compact ? 12 : 16} textAnchor="middle" style={{ fontSize: compact ? 10.5 : 12, fontWeight: 600, fill: 'var(--text)' }}>
+              {compact && l.length > 16 ? l.slice(0, 15) + '…' : l}
+            </text>
+            <text x={i * cw + cw / 2} y={compact ? 26 : 38} textAnchor="middle" style={{ fontSize: compact ? 12 : 17, fontWeight: 700, fill: 'var(--text)' }}>
+              {fmt(v)}
+            </text>
+            {!compact ? (
+              <text x={i * cw + cw / 2} y={H - 12} textAnchor="middle">
+                {fmt((v / max) * 100, 1)} % del total
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function Funnel({ vertical }: { vertical: Vertical }) {
+  const s = useSession();
+  const [days, setDays] = useState(30);
+  const [table, setTable] = useState(false);
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    const to = new Date();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the period is computed from the clock after mount
+    setRange({ from: new Date(to.getTime() - days * 86400000).toISOString(), to: to.toISOString() });
+  }, [days]);
+  const data = useAsync(() => fetchFunnel(s.country, s.brand, vertical, range!.from, range!.to), [s.country, s.brand, vertical, range?.from], null, !!range);
+  const rows = (data.data?.stages ?? []).filter((r) => r.kind !== 'lost');
+  const lostRow = (data.data?.stages ?? []).find((r) => r.kind === 'lost');
+  const series: [string, number][] = rows.map((r) => [r.stage_name, Number(r.reached)]);
+  const won = rows.filter((r) => r.kind === 'won' || r.kind === 'closed');
+  const wonAi = won.reduce((a, r) => a + Number(r.reached_by_ai), 0);
+  const wonUser = won.reduce((a, r) => a + Number(r.reached_by_user), 0);
+  const wonRule = won.reduce((a, r) => a + Number(r.reached_by_rule), 0);
+  const totalLost = (data.data?.lost ?? []).reduce((a, r) => a + Number(r.n), 0);
+  const maxLost = Math.max(1, ...(data.data?.lost ?? []).map((r) => Number(r.n)));
+  const first = series[0]?.[1] ?? 0;
+  const wonN = won.reduce((a, r) => Math.max(a, Number(r.reached)), 0);
+
+  return (
+    <>
+      <div className="row" style={{ gap: 10, marginBottom: 12 }}>
+        <div className="seg" role="group" aria-label="Periodo">
+          {[7, 30, 90].map((d) => (
+            <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}>
+              {d} días
+            </button>
+          ))}
+        </div>
+        <span className="faint" style={{ fontSize: 12 }}>
+          Conversaciones de {VERTICAL_LABEL[vertical]} creadas en el periodo, por la etapa más avanzada que alcanzaron.
+        </span>
+      </div>
+      {data.error ? <ErrorState error={`No se pudo calcular el embudo: ${data.error}`} onRetry={data.reload} /> : null}
+      {data.loading ? <Loading label="Calculando embudo…" /> : null}
+      {!data.loading && !data.error && !first ? (
+        <div className="card">
+          <Empty icon="funnel" title="Sin conversaciones en este periodo">
+            El embudo se calcula desde el historial de etapas (stage_events). Aparecerá cuando haya conversaciones de {VERTICAL_LABEL[vertical]}.
+          </Empty>
+        </div>
+      ) : null}
+      {!data.loading && first ? (
+        <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1.75fr) minmax(0,1fr)', alignItems: 'start' }}>
+          <section className="card pad chart">
+            <div className="between" style={{ marginBottom: 6 }}>
+              <div>
+                <h3>
+                  Embudo de {VERTICAL_LABEL[vertical]} · últimos {days} días
+                </h3>
+                <div className="faint" style={{ fontSize: 12 }}>
+                  Entre etapas, % de conversión
+                </div>
+              </div>
+              <button className="btn xs" onClick={() => setTable((t) => !t)}>
+                {table ? 'Ver gráfico' : 'Ver tabla'}
+              </button>
+            </div>
+            {table ? (
+              <table className="t" style={{ marginTop: 8 }}>
+                <thead>
+                  <tr>
+                    <th>Etapa</th>
+                    <th className="r">Conversaciones</th>
+                    <th className="r">% del total</th>
+                    <th className="r">Desde la anterior</th>
+                    <th className="r">Movió la IA</th>
+                    <th className="r">Movió una regla</th>
+                    <th className="r">Movió una persona</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r, i) => (
+                    <tr key={r.stage_id} style={{ cursor: 'default' }}>
+                      <td>{r.stage_name}</td>
+                      <td className="r tnum">{fmt(Number(r.reached))}</td>
+                      <td className="r tnum">{fmt((Number(r.reached) / first) * 100, 1)} %</td>
+                      <td className="r tnum">{i && Number(rows[i - 1].reached) ? `${fmt((Number(r.reached) / Number(rows[i - 1].reached)) * 100, 1)} %` : '—'}</td>
+                      <td className="r tnum">{fmt(Number(r.reached_by_ai))}</td>
+                      <td className="r tnum">{fmt(Number(r.reached_by_rule))}</td>
+                      <td className="r tnum">{fmt(Number(r.reached_by_user))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <FunnelSvg data={series} />
+            )}
+            <div className="row wrap" style={{ gap: 18, marginTop: 10, fontSize: 12.5 }}>
+              {won.length ? (
+                <span>
+                  <b className="tnum">{fmt((wonN / first) * 100, 1)} %</b> <span className="muted">conversión total</span>
+                </span>
+              ) : null}
+              {lostRow ? (
+                <span>
+                  <b className="tnum">{fmt(Number(lostRow.reached))}</b> <span className="muted">{lostRow.stage_name.toLowerCase()}</span>
+                </span>
+              ) : null}
+            </div>
+          </section>
+          <div className="stack">
+            <section className="card pad chart">
+              <h3>Motivos de pérdida</h3>
+              <div className="faint" style={{ fontSize: 12, marginBottom: 10 }}>
+                {fmt(totalLost)} conversaciones perdidas
+              </div>
+              {(data.data?.lost ?? []).length ? (
+                data.data!.lost.map((r) => (
+                  <div className="hbar" key={r.reason} title={`${r.reason}: ${fmt(Number(r.n))}`}>
+                    <span className="lb">{r.reason}</span>
+                    <span className="tr">
+                      <i style={{ width: `${(Number(r.n) / maxLost) * 100}%`, background: 'var(--s2)' }} />
+                    </span>
+                    <span className="vl">{fmt(Number(r.n))}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="faint" style={{ fontSize: 12.5 }}>
+                  Sin pérdidas registradas en el periodo.
+                </div>
+              )}
+            </section>
+            <section className="card pad chart">
+              <h3>IA vs. humano</h3>
+              <div className="faint" style={{ fontSize: 12, marginBottom: 10 }}>
+                Quién llevó la conversación al cierre ganado
+              </div>
+              <div className="legend" style={{ marginBottom: 8 }}>
+                <span>
+                  <i style={{ background: 'var(--s1)' }} />
+                  IA
+                </span>
+                <span>
+                  <i style={{ background: 'var(--s3)' }} />
+                  Regla
+                </span>
+                <span>
+                  <i style={{ background: 'var(--s2)' }} />
+                  Persona
+                </span>
+              </div>
+              {(
+                [
+                  ['IA', wonAi, 'var(--s1)'],
+                  ['Regla', wonRule, 'var(--s3)'],
+                  ['Persona', wonUser, 'var(--s2)'],
+                ] as [string, number, string][]
+              ).map(([l, v, c]) => (
+                <div className="hbar" style={{ gridTemplateColumns: '70px 1fr 56px' }} key={l}>
+                  <span className="lb">{l}</span>
+                  <span className="tr">
+                    <i style={{ width: `${(v / Math.max(1, wonAi + wonRule + wonUser)) * 100}%`, background: c }} />
+                  </span>
+                  <span className="vl">{fmt(v)}</span>
+                </div>
+              ))}
+              <p className="faint" style={{ fontSize: 11.5, margin: '8px 0 0' }}>
+                «Regla» incluye la detección de pedido en Shopify del mismo teléfono o correo en 7 días.
+              </p>
+            </section>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

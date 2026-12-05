@@ -1,0 +1,196 @@
+'use client';
+import Link from 'next/link';
+import { useMemo } from 'react';
+import { Icon } from '../Icon';
+import { Avatar, BrandTag, Empty, ErrorState, Loading, SkeletonRows, Vert } from '../ui';
+import { useSession } from '@/lib/session';
+import { useAsync, useNow } from '@/lib/hooks';
+import { useRealtime } from '@/lib/realtime';
+import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchTeam, type TeamMember } from '@/lib/data/admin';
+import { useNames } from '@/lib/data/profiles';
+import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
+import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
+import type { AssignmentEvent, Queue, Vertical } from '@/lib/types';
+
+const REASON_LABEL: Record<string, string> = {
+  ai_handoff: 'Traspaso de la IA',
+  new: 'Nueva',
+  returning: 'Cliente que vuelve',
+  reassign_idle: 'Reasignada por inactividad',
+  manual: 'Asignación manual',
+  shift_end: 'Fin de turno',
+  take: 'La tomó el asesor',
+};
+const RESULT_PILL: Record<string, string> = { assigned: 'ok', queued: 'warn', failed: 'bad' };
+const RESULT_LABEL: Record<string, string> = { assigned: 'Asignada', queued: 'En cola', failed: 'Falló' };
+
+export function presenceOf(m: TeamMember, now: number): 'online' | 'away' | 'offline' {
+  const p = m.presence;
+  if (!p || !p.last_seen_at) return 'offline';
+  if (now && minutesSince(p.last_seen_at, now) > 3) return 'offline';
+  return p.status;
+}
+export const PRESENCE_LABEL = { online: 'En línea', away: 'Ausente', offline: 'Desconectado' } as const;
+export const PRESENCE_PILL = { online: 'ok', away: 'warn', offline: '' } as const;
+
+export function EquipoView() {
+  const s = useSession();
+  const now = useNow(30000);
+  const queues = useAsync(() => fetchQueues(s.country), [s.country], []);
+  const team = useAsync(() => fetchTeam(s.country), [s.country], []);
+  const events = useAsync(() => fetchAssignmentEvents(s.country, 40), [s.country], []);
+  const rt = useRealtime<AssignmentEvent & Record<string, unknown>>('equipo-events', [{ table: 'assignment_events', event: 'INSERT', filter: `country=eq.${s.country}` }], (p) => {
+    const row = p.new as AssignmentEvent;
+    if (row?.id) events.setData((xs) => [row, ...(xs ?? []).filter((x) => x.id !== row.id)].slice(0, 60));
+    team.reload();
+  });
+  const names = useNames((events.data ?? []).flatMap((e) => [e.user_id, e.actor_id]), s.country);
+  const queueName = useMemo(() => new Map((queues.data ?? []).map((q) => [q.id, q.name])), [queues.data]);
+  const people = (team.data ?? []).filter((m) => m.memberships.some((x) => x.role !== 'campaigns'));
+  const online = people.filter((m) => presenceOf(m, now) === 'online').length;
+
+  return (
+    <div className="page" style={{ maxWidth: 'none' }}>
+      <div className="ph-title">
+        <div>
+          <h2>Equipo y reparto</h2>
+          <p>A quién le toca la próxima conversación de cada cola (round robin), quién está conectado y cada asignación en vivo.</p>
+        </div>
+        <span className={`pill ${rt === 'live' ? 'live' : ''}`}>
+          {rt === 'live' ? <span className="d" /> : null}
+          {rt === 'live' ? 'En vivo' : rt === 'error' ? 'Sin tiempo real' : 'Conectando…'}
+        </span>
+      </div>
+      <h3 style={{ fontSize: 14, margin: '0 0 8px' }}>Le toca · por cola</h3>
+      {queues.error ? <ErrorState error={`No se pudieron cargar las colas: ${queues.error}`} onRetry={queues.reload} /> : null}
+      {queues.loading ? <Loading inline /> : null}
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12, marginBottom: 20 }}>
+        {(queues.data ?? []).map((q) => (
+          <QueueCard key={q.id} q={q} version={(events.data ?? []).length} />
+        ))}
+      </div>
+      <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1.5fr) minmax(0,1fr)', gap: 16, alignItems: 'start' }}>
+        <section className="card">
+          <div className="card-h">
+            <h3 style={{ flex: 1 }}>Equipo en vivo</h3>
+            <span className="faint" style={{ fontSize: 12 }}>
+              {fmt(online)} de {fmt(people.length)} en línea
+            </span>
+          </div>
+          {team.error ? <ErrorState error={`No se pudo cargar el equipo: ${team.error}`} onRetry={team.reload} /> : null}
+          {team.loading && !team.data ? <SkeletonRows n={4} h={48} /> : null}
+          {!team.loading && !team.error && !people.length ? <Empty icon="users" title="Sin personas con rol en este país" /> : null}
+          {people.length ? (
+            <div className="tbl-wrap">
+              <table className="t">
+                <thead>
+                  <tr>
+                    <th>Persona</th>
+                    <th>Estado</th>
+                    <th style={{ textAlign: 'right' }}>Carga</th>
+                    <th>Colas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {people.map((m) => {
+                    const st = presenceOf(m, now);
+                    const cap = Math.max(...m.memberships.map((x) => x.max_concurrent ?? 0), 0);
+                    const role = m.memberships.map((x) => x.role).sort((a, b) => ['admin', 'supervisor', 'agent', 'campaigns'].indexOf(a) - ['admin', 'supervisor', 'agent', 'campaigns'].indexOf(b))[0];
+                    const qs = m.queues.filter((x) => x.active);
+                    return (
+                      <tr key={m.profile.id}>
+                        <td>
+                          <div className="row" style={{ gap: 8 }}>
+                            <Avatar name={m.profile.full_name ?? m.profile.email} size="sm" />
+                            <div>
+                              <b style={{ fontSize: 13 }}>{m.profile.full_name ?? m.profile.email}</b>
+                              <div>{role ? <span className={`pill ${ROLE_PILL[role]}`}>{ROLE_LABEL[role]}</span> : null}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span>
+                          {m.presence?.last_seen_at && st !== 'online' ? <div className="faint" style={{ fontSize: 11 }}>visto {shortTime(m.presence.last_seen_at)}</div> : null}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <b>{fmt(m.load)}</b>
+                          <span className="faint"> / {fmt(cap)}</span>
+                        </td>
+                        <td style={{ fontSize: 12 }}>{qs.length ? qs.map((x) => queueName.get(x.queue_id) ?? '—').join(', ') : <span className="faint">Ninguna</span>}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          <p className="faint" style={{ fontSize: 12, padding: '0 16px 12px', margin: 0 }}>
+            Para recibir conversaciones hace falta estar en línea, dentro de un turno cargado y por debajo del tope. Sin turnos cargados nadie es elegible.
+          </p>
+        </section>
+        <section className="card">
+          <div className="card-h">
+            <h3>Asignaciones</h3>
+          </div>
+          {events.error ? <ErrorState error={`No se pudieron cargar las asignaciones: ${events.error}`} onRetry={events.reload} /> : null}
+          {events.loading && !events.data ? <SkeletonRows n={5} h={40} /> : null}
+          {!events.loading && !events.error && !(events.data ?? []).length ? <Empty icon="swap" title="Sin asignaciones todavía" /> : null}
+          <div style={{ padding: '0 12px 12px' }}>
+            {(events.data ?? []).map((e) => (
+              <div key={e.id} style={{ padding: '8px 4px', borderTop: '1px solid var(--line-2)', fontSize: 12.5 }}>
+                <div className="between">
+                  <span>
+                    <span className={`pill ${RESULT_PILL[e.result] ?? ''}`}>{RESULT_LABEL[e.result] ?? e.result}</span> <b>{e.user_id ? (names(e.user_id) ?? 'Asesor') : 'Sin asignar'}</b>
+                  </span>
+                  <span className="faint">{shortTime(e.created_at)}</span>
+                </div>
+                <div className="faint" style={{ marginTop: 2 }}>
+                  {REASON_LABEL[e.reason] ?? e.reason} · {e.queue_id ? (queueName.get(e.queue_id) ?? 'cola') : 'sin cola'}
+                  {e.eligible_count != null ? ` · ${fmt(e.eligible_count)} elegibles` : ''} ·{' '}
+                  <Link href={`/inbox?c=${e.conversation_id}`} style={{ color: 'inherit' }}>
+                    ver conversación
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function QueueCard({ q, version }: { q: Queue; version: number }) {
+  const next = useAsync(() => fetchNextEligible(q.id, 3), [q.id, version], []);
+  const now = useNow(60000);
+  return (
+    <section className="card" style={{ padding: 12 }}>
+      <div className="between" style={{ marginBottom: 8, gap: 6 }}>
+        <b style={{ fontSize: 13 }}>{q.name}</b>
+        <span className="row" style={{ gap: 4 }}>
+          {q.brand ? <BrandTag brand={q.brand} /> : null}
+          {q.vertical ? <Vert v={q.vertical as Vertical} dotOnly /> : null}
+        </span>
+      </div>
+      {next.error ? <ErrorState compact error={next.error} onRetry={next.reload} /> : null}
+      {next.loading && !next.data ? <Loading inline /> : null}
+      {!next.loading && !next.error && !(next.data ?? []).length ? (
+        <p className="faint" style={{ fontSize: 12, margin: 0 }}>
+          <Icon name="alert" size="xs" /> Nadie elegible ahora: las nuevas quedan en cola.
+        </p>
+      ) : null}
+      {(next.data ?? []).map((r) => (
+        <div key={r.user_id} className="row" style={{ gap: 8, padding: '4px 0' }}>
+          <span className="pill" style={{ minWidth: 22, justifyContent: 'center' }}>
+            {r.pos}
+          </span>
+          <Avatar name={r.full_name} size="xs" />
+          <span style={{ flex: 1, fontSize: 12.5, fontWeight: r.pos === 1 ? 700 : 500 }}>{r.full_name ?? 'Asesor'}</span>
+          <span className="faint" style={{ fontSize: 11.5 }}>
+            {fmt(r.open_count)}/{fmt(r.max_concurrent)} · {r.last_assigned_at && now ? `hace ${waitTxt(minutesSince(r.last_assigned_at, now))}` : 'sin asignaciones'}
+          </span>
+        </div>
+      ))}
+    </section>
+  );
+}

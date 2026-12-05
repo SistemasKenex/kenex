@@ -1,0 +1,243 @@
+'use client';
+import type { TablesUpdate } from '../database.types';
+import { supabase } from '../supabase/client';
+import { uuid } from '../format';
+import type { Page } from '../hooks';
+import type {
+  ChannelKind,
+  CommerceOrder,
+  Contact,
+  ContactIdentity,
+  ContactMemory,
+  Conversation,
+  ConversationListItem,
+  ConversationStatus,
+  Handoff,
+  InboxCounts,
+  Media,
+  Message,
+  Vertical,
+} from '../types';
+import type { BrandFilter } from '../session';
+
+export type InboxTab = 'mine' | 'unassigned' | 'ai' | 'waiting' | 'all';
+export type StatusFilter = 'active' | ConversationStatus | 'any';
+export interface InboxFilters {
+  country: string;
+  brand: BrandFilter;
+  tab: InboxTab;
+  status: StatusFilter;
+  channel: ChannelKind | null;
+  vertical: Vertical | null;
+  stageId: string | null;
+  ids: string[] | null; // restrict to these ids (result of a text search)
+  userId: string | null;
+}
+export interface ConvCursor {
+  ts: string;
+  id: string;
+}
+
+export const ACTIVE_STATUSES: ConversationStatus[] = ['open', 'pending'];
+const PAGE = 30;
+const CONV_SELECT = '*, contact:contacts(id, name, phone_e164)';
+
+/** Keyset page of conversations ordered by last_message_at desc, id desc. RLS limits what the user sees. */
+export async function fetchConversations(f: InboxFilters, cursor: ConvCursor | null): Promise<Page<ConversationListItem, ConvCursor>> {
+  let q = supabase().from('conversations').select(CONV_SELECT).eq('country', f.country);
+  if (f.brand !== 'all') q = q.eq('brand', f.brand);
+  if (f.status === 'active') q = q.in('status', ACTIVE_STATUSES);
+  else if (f.status !== 'any') q = q.eq('status', f.status);
+  if (f.channel) q = q.eq('channel_kind', f.channel);
+  if (f.vertical) q = q.eq('vertical', f.vertical);
+  if (f.stageId) q = q.eq('stage_id', f.stageId);
+  if (f.ids) q = q.in('id', f.ids.length ? f.ids : ['00000000-0000-0000-0000-000000000000']);
+  switch (f.tab) {
+    case 'mine':
+      q = q.eq('assignee_user_id', f.userId ?? '00000000-0000-0000-0000-000000000000');
+      break;
+    case 'unassigned':
+      q = q.is('assignee_user_id', null).eq('handled_by', 'human');
+      break;
+    case 'ai':
+      q = q.eq('handled_by', 'ai');
+      break;
+    case 'waiting':
+      q = q.eq('handled_by', 'human').eq('status', 'pending');
+      break;
+  }
+  if (cursor) q = q.or(`last_message_at.lt."${cursor.ts}",and(last_message_at.eq."${cursor.ts}",id.lt.${cursor.id})`);
+  const { data, error } = await q
+    .order('last_message_at', { ascending: false, nullsFirst: false })
+    .order('id', { ascending: false })
+    .limit(PAGE);
+  if (error) throw error;
+  const rows = (data ?? []) as ConversationListItem[];
+  const last = rows[rows.length - 1];
+  return { rows, next: rows.length === PAGE && last?.last_message_at ? { ts: last.last_message_at, id: last.id } : null };
+}
+
+export async function fetchConversation(id: string): Promise<ConversationListItem | null> {
+  const { data, error } = await supabase().from('conversations').select(CONV_SELECT).eq('id', id).maybeSingle();
+  if (error) throw error;
+  return (data as ConversationListItem | null) ?? null;
+}
+
+/** Counters for the inbox tabs (RPC admin_inbox_counts, security invoker → respects RLS). */
+export async function fetchInboxCounts(f: Omit<InboxFilters, 'tab' | 'ids' | 'status'>): Promise<InboxCounts> {
+  const { data, error } = await supabase().rpc('admin_inbox_counts', {
+    p_country: f.country,
+    p_brand: f.brand === 'all' ? undefined : f.brand,
+    p_channel: f.channel ?? undefined,
+    p_vertical: f.vertical ?? undefined,
+    p_stage_id: f.stageId ?? undefined,
+  });
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as Partial<InboxCounts> | null;
+  return { mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0, ai: row?.ai ?? 0, waiting: row?.waiting ?? 0, all: row?.all ?? 0 };
+}
+
+// ---------- Messages ----------
+export interface MsgCursor {
+  ts: string;
+  id: string;
+}
+const MSG_PAGE = 40;
+/** Older-first page (returned in chronological order). cursor = oldest message already loaded. */
+export async function fetchMessages(conversationId: string, cursor: MsgCursor | null): Promise<Page<Message, MsgCursor>> {
+  let q = supabase().from('messages').select('*').eq('conversation_id', conversationId);
+  if (cursor) q = q.or(`created_at.lt."${cursor.ts}",and(created_at.eq."${cursor.ts}",id.lt.${cursor.id})`);
+  const { data, error } = await q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(MSG_PAGE);
+  if (error) throw error;
+  const desc = (data ?? []) as Message[];
+  const oldest = desc[desc.length - 1];
+  return { rows: desc.slice().reverse(), next: desc.length === MSG_PAGE && oldest ? { ts: oldest.created_at, id: oldest.id } : null };
+}
+/** Messages at or after `sinceIso` (catch-up when the conversation row changes; messages is partitioned and Realtime
+ *  postgres_changes does not deliver partitioned tables, see docs/CAMBIOS-CONTRATO.md · Admin). */
+export async function fetchNewerMessages(conversationId: string, sinceIso: string): Promise<Message[]> {
+  const { data, error } = await supabase()
+    .from('messages')
+    .select('*')
+    .eq('conversation_id', conversationId)
+    .gte('created_at', sinceIso)
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
+    .limit(100);
+  if (error) throw error;
+  return (data ?? []) as Message[];
+}
+export async function fetchMediaFor(messageIds: string[]): Promise<Media[]> {
+  if (!messageIds.length) return [];
+  const { data, error } = await supabase().from('media').select('*').in('message_id', messageIds);
+  if (error) throw error;
+  return (data ?? []) as Media[];
+}
+export async function fetchLatestHandoff(conversationId: string): Promise<Handoff | null> {
+  const { data, error } = await supabase()
+    .from('handoffs')
+    .select('*')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as Handoff | null) ?? null;
+}
+
+// ---------- Actions ----------
+/** Manual reply through Edge Function `send-message` (validates JWT and permissions, writes outbox). */
+export async function sendReply(conversationId: string, text: string): Promise<void> {
+  const { error } = await supabase().functions.invoke('send-message', {
+    body: { conversation_id: conversationId, text, client_msg_id: uuid() },
+  });
+  if (error) throw error;
+}
+/** Internal note: private message inserted directly (needs an insert policy for kind='note'; see CAMBIOS-CONTRATO). */
+export async function addNote(c: Pick<Conversation, 'id' | 'country'>, userId: string, text: string): Promise<void> {
+  const { error } = await supabase().from('messages').insert({
+    conversation_id: c.id,
+    country: c.country,
+    direction: 'out',
+    author_type: 'user',
+    author_id: userId,
+    kind: 'note',
+    is_private: true,
+    body: text,
+    client_msg_id: uuid(),
+  });
+  if (error) throw error;
+}
+/** "Tomar conversación": RPC take_conversation (assigns + assignment_events + handoff taken), then pause the AI. */
+export async function takeConversation(id: string): Promise<void> {
+  const sb = supabase();
+  const r = await sb.rpc('take_conversation', { p_conversation_id: id });
+  if (r.error) throw r.error;
+  const { error } = await sb.from('conversations').update({ ai_paused: true, status: 'open' }).eq('id', id);
+  if (error) throw error;
+}
+/** Supervisor: assign to a specific person (null = back to the queue). */
+export async function reassignConversation(id: string, userId: string | null): Promise<void> {
+  const { error } = await supabase().rpc('reassign_conversation', { p_conversation_id: id, p_user_id: userId as string /* null = back to the queue */ });
+  if (error) throw error;
+}
+/** "Devolver a la IA". */
+export async function releaseToAi(id: string): Promise<void> {
+  const { error } = await supabase().from('conversations').update({ handled_by: 'ai', ai_paused: false }).eq('id', id);
+  if (error) throw error;
+}
+export async function setStatus(id: string, status: ConversationStatus): Promise<void> {
+  const patch: TablesUpdate<'conversations'> = { status };
+  if (status === 'resolved') patch.resolved_at = new Date().toISOString();
+  const { error } = await supabase().from('conversations').update(patch).eq('id', id);
+  if (error) throw error;
+}
+/** RPC move_stage: people use stage `key`; the UI shows `name`. */
+export async function moveStage(conversationId: string, stageKey: string, reason: string | null): Promise<void> {
+  const { error } = await supabase().rpc('move_stage', {
+    p_conversation_id: conversationId,
+    p_stage_key: stageKey,
+    p_actor: 'user',
+    p_reason: reason ?? undefined,
+  });
+  if (error) throw error;
+}
+
+// ---------- Contact panel ----------
+export interface ContactPanel {
+  contact: Contact | null;
+  identities: (ContactIdentity & { channel: { kind: ChannelKind; name: string } | null })[];
+  memory: ContactMemory | null;
+  previous: Pick<Conversation, 'id' | 'number' | 'channel_kind' | 'intent' | 'summary' | 'status' | 'last_message_at'>[];
+}
+export async function fetchContactPanel(contactId: string, excludeConversationId: string): Promise<ContactPanel> {
+  const sb = supabase();
+  const [c, ids, mem, prev] = await Promise.all([
+    sb.from('contacts').select('*').eq('id', contactId).maybeSingle(),
+    sb.from('contact_identities').select('*, channel:channel_accounts(kind, name)').eq('contact_id', contactId),
+    sb.from('contact_memory').select('*').eq('contact_id', contactId).maybeSingle(),
+    sb
+      .from('conversations')
+      .select('id, number, channel_kind, intent, summary, status, last_message_at')
+      .eq('contact_id', contactId)
+      .neq('id', excludeConversationId)
+      .order('last_message_at', { ascending: false, nullsFirst: false })
+      .limit(5),
+  ]);
+  if (c.error) throw c.error;
+  return {
+    contact: (c.data as Contact | null) ?? null,
+    identities: ids.error ? [] : ((ids.data ?? []) as ContactPanel['identities']),
+    memory: mem.error ? null : ((mem.data as ContactMemory | null) ?? null),
+    previous: prev.error ? [] : ((prev.data ?? []) as ContactPanel['previous']),
+  };
+}
+/** Orders from Odoo/Shopify (read-only) via Edge Function `commerce-lookup`. */
+export async function fetchOrders(contactId: string, conversationId: string): Promise<CommerceOrder[]> {
+  const { data, error } = await supabase().functions.invoke('commerce-lookup', {
+    body: { contact_id: contactId, conversation_id: conversationId },
+  });
+  if (error) throw error;
+  const d = data as { orders?: CommerceOrder[] } | CommerceOrder[] | null;
+  return Array.isArray(d) ? d : (d?.orders ?? []);
+}

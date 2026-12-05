@@ -1,0 +1,293 @@
+'use client';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Icon } from '../Icon';
+import { Avatar, ErrorState, Loading, Menu, ToastProvider } from '../ui';
+import { CommandK } from './CommandK';
+import { FxRateBadge } from './FxRate';
+import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
+import { ACCESS, ROUTES, canAccess, routeFor } from '@/lib/nav';
+import { ROLE_LABEL } from '@/lib/labels';
+
+export function AdminShell({ children }: { children: ReactNode }) {
+  return (
+    <SessionProvider>
+      <ToastProvider>
+        <ShellInner>{children}</ShellInner>
+      </ToastProvider>
+    </SessionProvider>
+  );
+}
+
+function ShellInner({ children }: { children: ReactNode }) {
+  const s = useSession();
+  const pathname = usePathname();
+  const route = routeFor(pathname);
+  const [cmdk, setCmdk] = useState(false);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdk(true);
+      }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+
+  let body: ReactNode = children;
+  if (s.status === 'loading') body = <Loading label="Cargando tu sesión…" />;
+  else if (s.status === 'error')
+    body = (
+      <div className="page">
+        <ErrorState error={`No se pudo cargar tu sesión: ${s.error}`} onRetry={s.reload} />
+      </div>
+    );
+  else if (s.status === 'ready' && !s.role)
+    body = (
+      <div className="page">
+        <div className="card pad noacc">
+          <Icon name="shield" size="lg" />
+          <h2>Tu usuario no tiene acceso a {s.country}</h2>
+          <p>Pide a un administrador que te asigne un rol (asesor, supervisor, admin o campañas) en este país.</p>
+          <button className="btn" onClick={s.signOut}>
+            <Icon name="logout" size="sm" />
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
+    );
+  else if (route && !canAccess(s.role, route.key))
+    body = (
+      <div className="page">
+        <div className="card pad noacc">
+          <Icon name="shield" size="lg" />
+          <h2>Sin acceso a {route.title}</h2>
+          <p>
+            Tu rol (<b>{s.role ? ROLE_LABEL[s.role] : '—'}</b>) no incluye esta pantalla. En Kenex el permiso se aplica en la base de datos (RLS), no solo en el
+            menú: aunque se abra el enlace, la consulta no devuelve datos.
+          </p>
+          {s.role && ACCESS[s.role][0] ? (
+            <Link className="btn pri" href={ROUTES.find((r) => r.key === ACCESS[s.role!][0])!.href}>
+              Ir a {ROUTES.find((r) => r.key === ACCESS[s.role!][0])!.label}
+            </Link>
+          ) : null}
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="app">
+      <Nav pathname={pathname} />
+      <div className="main">
+        <TopBar title={route?.title ?? 'Kenex'} crumb={route?.crumb ?? ''} onSearch={() => setCmdk(true)} />
+        <main className="view" id="view" tabIndex={-1}>
+          {body}
+        </main>
+      </div>
+      {cmdk ? <CommandK onClose={() => setCmdk(false)} /> : null}
+    </div>
+  );
+}
+
+function Nav({ pathname }: { pathname: string }) {
+  const s = useSession();
+  const items = ROUTES.filter((r) => canAccess(s.role, r.key));
+  const sections: [string, typeof items][] = [
+    ['Trabajo', items.filter((r) => r.section === 'trabajo')],
+    ['Configuración', items.filter((r) => r.section === 'config')],
+    ['Supervisión', items.filter((r) => r.section === 'admin')],
+  ];
+  return (
+    <nav className="nav" aria-label="Navegación principal">
+      <div className="brand">
+        <span className="wordmark" aria-label="Kenex">
+          ken<b>e</b>x
+        </span>
+        <small>Service</small>
+      </div>
+      <div className="nav-scroll">
+        {sections
+          .filter(([, list]) => list.length)
+          .map(([title, list]) => (
+            <div key={title}>
+              <div className="nav-sec">{title}</div>
+              {list.map((r) => {
+                const on = pathname === r.href || pathname.startsWith(r.href + '/');
+                return (
+                  <Link key={r.key} className={`item ${on ? 'on' : ''}`} href={r.href} title={r.label} aria-current={on ? 'page' : undefined}>
+                    <Icon name={r.icon} size="lg" />
+                    <span className="lbl">{r.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
+      </div>
+      <div className="nav-foot">
+        <div className="health" title={s.status === 'preview' ? 'Sin conexión a Supabase (vista previa de desarrollo)' : 'Conectado'}>
+          <span className="pulse" style={s.status === 'preview' ? { background: '#E5A800', boxShadow: '0 0 0 3px rgba(229,168,0,.18)' } : undefined} />
+          <span className="txt">{s.status === 'preview' ? 'Vista previa · sin Supabase' : `Conectado · ${s.country}`}</span>
+        </div>
+      </div>
+    </nav>
+  );
+}
+
+function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSearch: () => void }) {
+  const s = useSession();
+  const [dark, setDark] = useState(false);
+  useEffect(() => {
+    let t: string | null = null;
+    try {
+      t = localStorage.getItem('kenex.theme');
+    } catch {
+      /* ignore */
+    }
+    if (t === 'dark') {
+      document.documentElement.dataset.theme = 'dark';
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync with persisted theme after mount
+      setDark(true);
+    }
+  }, []);
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    try {
+      localStorage.setItem('kenex.theme', next ? 'dark' : 'light');
+    } catch {
+      /* ignore */
+    }
+  };
+  const name = s.profile?.full_name || s.email || (s.status === 'preview' ? 'Vista previa' : '…');
+  const brands: [BrandFilter, string][] = [
+    ['all', 'Todas'],
+    ['cubitt', 'Cubitt'],
+    ['casio', 'Casio'],
+  ];
+  const showPresence = s.role === 'agent' || s.role === 'supervisor';
+  return (
+    <header className="top">
+      <div className="ttl">
+        <div className="crumb">{crumb}</div>
+        <h1>{title}</h1>
+      </div>
+      <div className="seg" role="group" aria-label="País">
+        {s.countries.map((c) => (
+          <button
+            key={c.code}
+            aria-pressed={s.country === c.code}
+            disabled={!c.active}
+            title={c.active ? c.name : `${c.name} · próximamente`}
+            onClick={() => s.setCountry(c.code)}
+          >
+            <span className="flag">{c.code}</span>
+            {c.active ? c.name : <span className="soon">Pronto</span>}
+          </button>
+        ))}
+      </div>
+      <div className="seg" role="group" aria-label="Marca">
+        {brands.map(([k, l]) => (
+          <button key={k} aria-pressed={s.brand === k} onClick={() => s.setBrand(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <button className="searchbtn" onClick={onSearch} aria-label="Buscar en todo (Ctrl+K)">
+        <Icon name="search" />
+        <span>Buscar contactos, mensajes, pedidos…</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <span className="sp" />
+      <FxRateBadge />
+      {s.status === 'preview' ? (
+        <span className="proto" title="Supabase aún no está configurado en este entorno: la app muestra estados vacíos">
+          Sin Supabase<span className="long"> · vista previa</span>
+        </span>
+      ) : null}
+      <button className="iconbtn" onClick={toggleTheme} aria-label={dark ? 'Activar modo claro' : 'Activar modo oscuro'} title={dark ? 'Modo claro' : 'Modo oscuro'}>
+        <Icon name={dark ? 'sun' : 'moon'} size="lg" />
+      </button>
+      {showPresence ? (
+        <Menu
+          label="Presencia"
+          align="right"
+          button={
+            <button className={`presbtn ${s.presence === 'online' ? 'on' : 'away'}`} title={s.presence === 'online' ? 'Recibes conversaciones nuevas de tus colas' : 'No recibes conversaciones nuevas'}>
+              <i />
+              <span>{s.presence === 'online' ? 'En línea' : 'Ausente'}</span>
+              <Icon name="down" size="xs" />
+            </button>
+          }
+        >
+          {(close) => (
+            <>
+              <div className="pg">Presencia</div>
+              {(['online', 'away'] as const).map((p) => (
+                <button
+                  key={p}
+                  className="po"
+                  onClick={() => {
+                    s.setPresence(p);
+                    close();
+                  }}
+                >
+                  <span className={`pres ${p === 'online' ? 'on' : 'away'}`}>
+                    <i />
+                  </span>
+                  {p === 'online' ? 'En línea' : 'Ausente'}
+                  {s.presence === p ? (
+                    <span className="c">
+                      <Icon name="check" size="xs" />
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+              <div className="faint" style={{ fontSize: 11, padding: '4px 8px 6px', maxWidth: 250 }}>
+                Si la app pierde el latido 3 min, pasas a desconectado sola.
+              </div>
+            </>
+          )}
+        </Menu>
+      ) : null}
+      <Menu
+        label="Menú de usuario"
+        align="right"
+        button={
+          <button className="user" aria-label={`${name} · menú de usuario`}>
+            <Avatar name={name} size="sm" />
+            <span className="txt">
+              <span className="nm">{name}</span>
+              <span className="rl">{s.role ? ROLE_LABEL[s.role] : '—'}</span>
+            </span>
+            <Icon name="down" size="xs" />
+          </button>
+        }
+      >
+        {() => (
+          <>
+            <div className="umh">
+              <Avatar name={name} />
+              <div style={{ minWidth: 0 }}>
+                <b>{name}</b>
+                <div className="faint ell" style={{ fontSize: 12 }}>
+                  {s.email ?? '—'}
+                </div>
+                <span className={`rolepill ${s.role ? { admin: 'r-admin', supervisor: 'r-sup', agent: 'r-asesor', campaigns: 'r-camp' }[s.role] : ''}`} style={{ marginTop: 4 }}>
+                  {s.role ? ROLE_LABEL[s.role] : 'Sin rol'} · {s.country}
+                </span>
+              </div>
+            </div>
+            <button className="po" onClick={s.signOut}>
+              <Icon name="logout" size="sm" />
+              Cerrar sesión
+            </button>
+          </>
+        )}
+      </Menu>
+    </header>
+  );
+}

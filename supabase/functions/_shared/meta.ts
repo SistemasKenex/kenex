@@ -1,0 +1,184 @@
+// Meta (WhatsApp Cloud API + Instagram Messaging): webhook signature, event processing and outbox sending.
+// Tokens are read from the Edge Function secret NAMED in channel_accounts.token_secret_name (never stored in tables).
+// Until the tokens exist, inbound events are stored and processed (text) and outbound sends fail with a clear error.
+import { KEYTERMS_VE, transcribeVoiceNote } from "./assemblyai.ts";
+import { rpc, serviceClient } from "./supa.ts";
+
+const GRAPH = "https://graph.facebook.com/v23.0";
+
+export async function validMetaSignature(rawBody: string, header: string | null): Promise<boolean> {
+  const secret = Deno.env.get("META_APP_SECRET");
+  if (!secret || !header?.startsWith("sha256=")) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody)));
+  const hex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const got = header.slice(7);
+  if (got.length !== hex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ got.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Text of a product card for channels without native cards: title, USD price, Bs reference (if any), link. */
+function cardCaption(c: any): string {
+  return [c?.title, c?.price_usd != null ? `${c.price_usd} USD` : null, c?.bs_label ?? null, c?.url].filter(Boolean).join("\n");
+}
+
+function tokenFor(account: { token_secret_name: string | null }): string | null {
+  return account.token_secret_name ? Deno.env.get(account.token_secret_name) ?? null : null;
+}
+
+async function findOrCreateConversation(account: any, externalId: string, name: string | null, phoneE164: string | null) {
+  const db = serviceClient();
+  const { data: inbox } = await db.from("inboxes").select("id,country,brand").eq("channel_account_id", account.id).eq("active", true).limit(1).maybeSingle();
+  if (!inbox) throw new Error(`no inbox for channel account ${account.id}`);
+  let contactId: string;
+  const { data: ident } = await db.from("contact_identities").select("contact_id").eq("channel_account_id", account.id).eq("external_id", externalId).maybeSingle();
+  if (ident) contactId = ident.contact_id;
+  else {
+    const { data: ct, error } = await db.from("contacts").insert({ country: inbox.country, name, phone_e164: phoneE164, attrs: { source: account.kind } }).select("id").single();
+    if (error) throw new Error(`contact insert: ${error.message}`);
+    contactId = ct.id;
+    const { error: e2 } = await db.from("contact_identities").insert({ contact_id: contactId, channel_account_id: account.id, external_id: externalId, verified_level: account.kind === "whatsapp" ? 1 : 0 });
+    if (e2 && !/duplicate/.test(e2.message)) throw new Error(`identity insert: ${e2.message}`);
+  }
+  const { data: open } = await db.from("conversations").select("id").eq("contact_id", contactId).eq("inbox_id", inbox.id)
+    .neq("status", "resolved").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (open) return { conversationId: open.id as string, inbox };
+  const { data: conv, error } = await db.from("conversations").insert({
+    country: inbox.country, brand: inbox.brand, inbox_id: inbox.id, contact_id: contactId, channel_kind: account.kind, handled_by: "ai",
+  }).select("id").single();
+  if (error) throw new Error(`conversation insert: ${error.message}`);
+  return { conversationId: conv.id as string, inbox };
+}
+
+async function transcribeWaAudio(account: any, conversationId: string, country: string, messageId: string, mediaId: string, mime: string) {
+  const token = tokenFor(account);
+  const key = Deno.env.get("ASSEMBLYAI_API_KEY");
+  const db = serviceClient();
+  if (!token || !key) {
+    await db.from("media").insert({ message_id: messageId, conversation_id: conversationId, country, mime, stt_status: token ? "no_stt_key" : "no_channel_token" });
+    return;
+  }
+  const meta = await fetch(`${GRAPH}/${mediaId}`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
+  const buf: ArrayBuffer = await fetch(meta.url, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.arrayBuffer());
+  const bin = new Uint8Array(buf);
+  const stt = await transcribeVoiceNote(bin, mime, { apiKey: key, languageCodes: ["es"], keyterms: KEYTERMS_VE });
+  await db.from("media").insert({
+    message_id: messageId, conversation_id: conversationId, country, mime, bytes: bin.byteLength,
+    duration_s: stt.durationMs ? stt.durationMs / 1000 : null, transcript: stt.text ?? null, transcript_lang: "es",
+    stt_status: stt.status, stt_model: stt.model, stt_ms: stt.latencyMs,
+    purge_after: new Date(Date.now() + 30 * 86400_000).toISOString(),
+  });
+}
+
+/** Processes one stored webhook body (idempotent: inbound dedupe is in motor_ingest). */
+export async function processMetaBody(body: any): Promise<number> {
+  const db = serviceClient();
+  let n = 0;
+  for (const entry of body?.entry ?? []) {
+    // WhatsApp
+    for (const change of entry.changes ?? []) {
+      const v = change.value ?? {};
+      const phoneNumberId = v.metadata?.phone_number_id;
+      if (phoneNumberId && Array.isArray(v.messages)) {
+        const { data: account } = await db.from("channel_accounts").select("id,kind,token_secret_name").eq("kind", "whatsapp").eq("external_id", phoneNumberId).maybeSingle();
+        if (!account) continue;
+        for (const m of v.messages) {
+          const waId = String(m.from);
+          const name = v.contacts?.find((c: any) => c.wa_id === waId)?.profile?.name ?? null;
+          const { conversationId, inbox } = await findOrCreateConversation(account, waId, name, `+${waId.replace(/\D/g, "")}`);
+          const kind = m.type === "text" || m.type === "button" || m.type === "interactive" ? "text" : m.type === "audio" ? "audio" : m.type === "image" ? "image" : m.type === "video" ? "video" : m.type === "document" ? "document" : "text";
+          const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? m.image?.caption ?? m.video?.caption ?? m.document?.caption ?? (kind === "text" ? `[${m.type}]` : null);
+          const r = await rpc<any>("motor_ingest", {
+            p_conversation_id: conversationId, p_source: `wa:${phoneNumberId}`, p_external_key: m.id, p_kind: kind, p_body: text,
+            p_payload: { wa_type: m.type, media_id: m.audio?.id ?? m.image?.id ?? m.video?.id ?? m.document?.id ?? null, mime: m.audio?.mime_type ?? null },
+            p_client_msg_id: null, p_external_id: m.id,
+          });
+          if (!r.duplicate && kind === "audio" && m.audio?.id) {
+            await transcribeWaAudio(account, conversationId, inbox.country, r.message_id, m.audio.id, m.audio.mime_type ?? "audio/ogg").catch((e) => console.error("stt:", e.message));
+          }
+          n++;
+        }
+      }
+      if (Array.isArray(v.statuses)) {
+        for (const s of v.statuses) {
+          await db.from("messages").update({ delivery_status: s.status }).eq("external_id", s.id).gte("created_at", new Date(Date.now() - 7 * 86400_000).toISOString());
+        }
+      }
+    }
+    // Instagram
+    for (const ev of entry.messaging ?? []) {
+      if (!ev.message || ev.message.is_echo) continue;
+      const { data: account } = await db.from("channel_accounts").select("id,kind,token_secret_name").eq("kind", "instagram").eq("external_id", String(entry.id)).maybeSingle();
+      if (!account) continue;
+      const { conversationId } = await findOrCreateConversation(account, String(ev.sender.id), null, null);
+      await rpc("motor_ingest", {
+        p_conversation_id: conversationId, p_source: `ig:${entry.id}`, p_external_key: ev.message.mid, p_kind: ev.message.text ? "text" : "image",
+        p_body: ev.message.text ?? null, p_payload: { attachments: ev.message.attachments ?? null }, p_client_msg_id: null, p_external_id: ev.message.mid,
+      });
+      n++;
+    }
+  }
+  return n;
+}
+
+export async function processPendingWebhooks(limit = 20): Promise<number> {
+  const rows = await rpc<any[]>("motor_webhook_pending", { p_limit: limit });
+  let n = 0;
+  for (const ev of rows ?? []) {
+    try {
+      n += await processMetaBody(ev.body);
+      await rpc("motor_webhook_done", { p_id: ev.id, p_error: null });
+    } catch (e) {
+      await rpc("motor_webhook_done", { p_id: ev.id, p_error: String((e as Error).message).slice(0, 500) });
+    }
+  }
+  return n;
+}
+
+/** Sends pending outbox rows (WhatsApp/Instagram). */
+export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: number }> {
+  const db = serviceClient();
+  const rows = await rpc<any[]>("motor_outbox_claim", { p_limit: limit });
+  let sent = 0, failed = 0;
+  for (const o of rows ?? []) {
+    try {
+      const { data: conv } = await db.from("conversations").select("contact_id,inbox_id").eq("id", o.conversation_id).single();
+      const { data: inbox } = await db.from("inboxes").select("channel_account_id").eq("id", conv!.inbox_id).single();
+      const { data: account } = await db.from("channel_accounts").select("id,kind,external_id,token_secret_name,status").eq("id", inbox!.channel_account_id).single();
+      const token = tokenFor(account!);
+      if (!token || account!.status !== "active") throw new Error("Canal de Meta sin token configurado o no activo");
+      const { data: ident } = await db.from("contact_identities").select("external_id").eq("contact_id", conv!.contact_id).eq("channel_account_id", account!.id).single();
+      const p = o.payload ?? {};
+      let body: Record<string, unknown>;
+      if (account!.kind === "whatsapp") {
+        if (p.kind === "product_card" && p.payload?.image_url && !p.payload?.image_needs_flatten) {
+          const cap = cardCaption(p.payload);
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "image", image: { link: p.payload.image_url, caption: cap } };
+        } else if (p.kind === "product_card") {
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: cardCaption(p.payload), preview_url: true } };
+        } else if (["video", "image", "document"].includes(p.kind) && p.payload?.url) {
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: p.kind, [p.kind]: { link: p.payload.url, caption: p.body ?? undefined } };
+        } else {
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: p.body ?? "", preview_url: true } };
+        }
+        const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const j = await res.json();
+        if (!res.ok) throw new Error(`WhatsApp ${res.status}: ${j?.error?.message ?? "error"}`);
+        await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: j.messages?.[0]?.id ?? null, p_error: null });
+      } else {
+        const text = p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? "");
+        const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: ident!.external_id }, message: { text: text.slice(0, 1000) } }) });
+        const j = await res.json();
+        if (!res.ok) throw new Error(`Instagram ${res.status}: ${j?.error?.message ?? "error"}`);
+        await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: j.message_id ?? null, p_error: null });
+      }
+      sent++;
+    } catch (e) {
+      failed++;
+      await rpc("motor_outbox_done", { p_id: o.id, p_ok: false, p_external_id: null, p_error: String((e as Error).message).slice(0, 300) });
+    }
+  }
+  return { sent, failed };
+}

@@ -1,0 +1,25 @@
+{
+  "_doc": "Assets the agent can send. Uploaded by scripts/kb_upload_assets.py to bucket kb-assets and registered in kb_assets. 'document' = kb_documents.slug, 'section' = kb_sections.key. title/send_caption are written only when the row is new (edit them later in the admin); use --force to overwrite.",
+  "assets": [
+    {
+      "file": "_fuentes/Guia para que clientes envien log/Images_attachments/eng in app.mp4",
+      "path": "cubitt/logs/eng-in-app.mp4",
+      "kind": "video",
+      "mime": "video/mp4",
+      "document": "cubitt-enviar-log-app",
+      "section": "log-con-sesion",
+      "title": "Enviar el reporte (log) desde la app Cubitt Pro con la sesión iniciada",
+      "send_caption": "Así se envía el reporte desde la app Cubitt Pro con la sesión iniciada: Profile → Feedback → Submit a feedback → elige el tipo de problema → describe la falla → Submit. (El video no tiene audio y la app se ve en inglés.)"
+    },
+    {
+      "file": "_fuentes/Guia para que clientes envien log/Images_attachments/eng logout.mp4",
+      "path": "cubitt/logs/eng-logout.mp4",
+      "kind": "video",
+      "mime": "video/mp4",
+      "document": "cubitt-enviar-log-app",
+      "section": "log-sin-sesion",
+      "title": "Enviar el reporte (log) desde la app Cubitt Pro sin iniciar sesión",
+      "send_caption": "Si no puedes iniciar sesión: en la pantalla de inicio de la app Cubitt Pro toca Feedback (arriba a la derecha) → elige la categoría → describe la falla → Submit. (El video no tiene audio y la app se ve en inglés.)"
+    }
+  ]
+}

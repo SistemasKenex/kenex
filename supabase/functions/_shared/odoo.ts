@@ -1,0 +1,586 @@
+// Odoo 17 JSON-RPC client — READ ONLY, always.
+//
+// Guards (enforced here, before any network call):
+//   - method allowlist: search_read, read, search_count, fields_get. Anything else throws OdooForbidden.
+//   - model allowlist: only the models the customer-service agent needs.
+//   - search_read requires explicit `fields` and 1 <= limit <= 50; read requires fields and <= 50 ids.
+//   - timeouts + bounded retries (network / 5xx only; an Odoo application error is never retried).
+// Domain functions return minimal, masked data: never full address, email, phone or document number.
+// Reference: investigacion/06-odoo-exploracion.md (§5 dispatch, §6 invoices via PdV, §7 phones, §11 query map).
+
+import { Limiter, sleep, TtlCache } from "./cache.ts";
+import { docLast4Matches, maskName } from "./mask.ts";
+import { normalizePhoneVE } from "./phone.ts";
+
+export const ODOO_READ_METHODS = new Set(["search_read", "read", "search_count", "fields_get"]);
+export const ODOO_ALLOWED_MODELS = new Set([
+  "res.partner",
+  "sale.order",
+  "logistics.dispatch",
+  "logistics.tracking.status",
+  "logistics.agency",
+  "stock.picking",
+  "stock.warehouse",
+  "pos.order",
+  "pos.order.line",
+  "account.move",
+]);
+export const ODOO_MAX_LIMIT = 50;
+
+export interface OdooConfig {
+  url: string;
+  db: string;
+  user: string;
+  apiKey: string;
+  timeoutMs?: number;
+  maxRetries?: number;
+  maxConcurrent?: number;
+  fetchImpl?: typeof fetch;
+}
+
+export class OdooForbidden extends Error {
+  constructor(msg: string) {
+    super(`odoo read-only guard: ${msg}`);
+    this.name = "OdooForbidden";
+  }
+}
+
+export class OdooError extends Error {
+  constructor(public kind: "timeout" | "http" | "rpc" | "auth", msg: string) {
+    super(`odoo ${kind}: ${msg}`);
+    this.name = "OdooError";
+  }
+}
+
+type Kwargs = Record<string, unknown>;
+
+/** Validates a call against the read-only rules. Exported for tests. */
+export function guardOdooCall(model: string, method: string, args: unknown[], kwargs: Kwargs): void {
+  if (!ODOO_READ_METHODS.has(method)) throw new OdooForbidden(`method ${method} is not allowed`);
+  if (!ODOO_ALLOWED_MODELS.has(model)) throw new OdooForbidden(`model ${model} is not allowed`);
+  if (method === "search_read") {
+    const limit = kwargs.limit;
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > ODOO_MAX_LIMIT) {
+      throw new OdooForbidden(`search_read needs 1 <= limit <= ${ODOO_MAX_LIMIT}`);
+    }
+    const fields = kwargs.fields;
+    if (!Array.isArray(fields) || fields.length === 0) throw new OdooForbidden("search_read needs explicit fields");
+  }
+  if (method === "read") {
+    const ids = args[0];
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > ODOO_MAX_LIMIT) {
+      throw new OdooForbidden(`read needs 1..${ODOO_MAX_LIMIT} ids`);
+    }
+    const fields = (args[1] as unknown) ?? kwargs.fields;
+    if (!Array.isArray(fields) || fields.length === 0) throw new OdooForbidden("read needs explicit fields");
+  }
+}
+
+export class OdooReadOnlyClient {
+  private uid: number | null = null;
+  private seq = 0;
+  private limiter: Limiter;
+  private readonly timeoutMs: number;
+  private readonly maxRetries: number;
+  private readonly fetchImpl: typeof fetch;
+  /** Number of RPC calls made (for tool latency/cost accounting). */
+  calls = 0;
+
+  constructor(private cfg: OdooConfig) {
+    this.timeoutMs = cfg.timeoutMs ?? 8000;
+    this.maxRetries = cfg.maxRetries ?? 2;
+    this.limiter = new Limiter(cfg.maxConcurrent ?? 3);
+    this.fetchImpl = cfg.fetchImpl ?? fetch;
+  }
+
+  toString(): string {
+    return `OdooReadOnlyClient(${this.cfg.url}, db=${this.cfg.db})`; // never the key
+  }
+
+  private async rpc(service: "common" | "object", method: string, args: unknown[]): Promise<unknown> {
+    const url = `${this.cfg.url.replace(/\/$/, "")}/jsonrpc`;
+    const body = JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: ++this.seq });
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+      try {
+        this.calls++;
+        const res = await this.limiter.run(() =>
+          this.fetchImpl(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "User-Agent": "kenex-cs/1.0 (read-only)" },
+            body,
+            signal: ctrl.signal,
+          })
+        );
+        if (res.status >= 500 || res.status === 429) {
+          lastErr = new OdooError("http", `status ${res.status}`);
+          await res.body?.cancel();
+          await sleep(300 * 2 ** attempt);
+          continue;
+        }
+        if (!res.ok) {
+          await res.body?.cancel();
+          throw new OdooError("http", `status ${res.status}`);
+        }
+        const json = await res.json() as { result?: unknown; error?: { message?: string; data?: { name?: string; message?: string } } };
+        if (json.error) {
+          const name = json.error.data?.name ?? "";
+          const msg = (json.error.data?.message ?? json.error.message ?? "error").slice(0, 300);
+          throw new OdooError(/AccessDenied|authenticat/i.test(name + msg) ? "auth" : "rpc", msg);
+        }
+        return json.result;
+      } catch (e) {
+        if (e instanceof OdooError) throw e;
+        lastErr = (e as Error).name === "AbortError" ? new OdooError("timeout", `>${this.timeoutMs}ms`) : e;
+        if (attempt < this.maxRetries) await sleep(300 * 2 ** attempt);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    throw lastErr instanceof Error ? lastErr : new OdooError("http", String(lastErr));
+  }
+
+  async authenticate(): Promise<number> {
+    if (this.uid) return this.uid;
+    const uid = await this.rpc("common", "authenticate", [this.cfg.db, this.cfg.user, this.cfg.apiKey, {}]);
+    if (typeof uid !== "number" || uid <= 0) throw new OdooError("auth", "authenticate returned no uid");
+    this.uid = uid;
+    return uid;
+  }
+
+  /** The only door to `execute_kw`. */
+  async call<T = unknown>(model: string, method: string, args: unknown[] = [], kwargs: Kwargs = {}): Promise<T> {
+    guardOdooCall(model, method, args, kwargs);
+    const uid = await this.authenticate();
+    return await this.rpc("object", "execute_kw", [this.cfg.db, uid, this.cfg.apiKey, model, method, args, kwargs]) as T;
+  }
+
+  searchRead<T = Record<string, unknown>>(model: string, domain: unknown[], fields: string[], limit: number, order?: string) {
+    return this.call<T[]>(model, "search_read", [domain], { fields, limit, ...(order ? { order } : {}) });
+  }
+
+  read<T = Record<string, unknown>>(model: string, ids: number[], fields: string[]) {
+    return this.call<T[]>(model, "read", [ids, fields]);
+  }
+
+  searchCount(model: string, domain: unknown[]) {
+    return this.call<number>(model, "search_count", [domain]);
+  }
+}
+
+// ───────────────────────────── domain layer ─────────────────────────────
+
+type M2O = [number, string] | false;
+const m2oId = (v: M2O | undefined) => (Array.isArray(v) ? v[0] : null);
+const m2oName = (v: M2O | undefined) => (Array.isArray(v) ? v[1] : null);
+
+/** Odoo stores datetimes in UTC ("2026-12-04 15:23:11"). Customer-facing dates are Caracas (UTC-4, no DST). */
+export function odooDateToLocal(value: string | false | null | undefined): string | null {
+  if (!value) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const d = new Date(value.replace(" ", "T") + "Z");
+  if (isNaN(d.getTime())) return null;
+  return new Date(d.getTime() - 4 * 3600_000).toISOString().slice(0, 10);
+}
+
+export type OrderRefKind = "shopify_cubitt" | "shopify_casio" | "odoo_sale" | "pos";
+
+export interface ParsedOrderRef {
+  kind: OrderRefKind;
+  ref: string;
+}
+
+/** Normalizes what a customer types: "scu 30123", "#SCA-9200", "s75151", "Orden 12806-018-0089". */
+export function parseOrderRef(input: string | null | undefined): ParsedOrderRef | null {
+  if (!input) return null;
+  const raw = input.trim().toUpperCase();
+  const pos = raw.match(/(\d{5})\s*-\s*(\d{3})\s*-\s*(\d{4})/);
+  if (pos) return { kind: "pos", ref: `Orden ${pos[1]}-${pos[2]}-${pos[3]}` };
+  const compact = raw.replace(/[\s#\-_.]/g, "");
+  let m = compact.match(/^SCU(\d{3,6})$/);
+  if (m) return { kind: "shopify_cubitt", ref: `SCU${m[1]}` };
+  m = compact.match(/^SCA(\d{3,6})$/);
+  if (m) return { kind: "shopify_casio", ref: `SCA${m[1]}` };
+  m = compact.match(/^S(\d{4,6})$/);
+  if (m) return { kind: "odoo_sale", ref: `S${m[1]}` };
+  return null;
+}
+
+/** Finds every order reference inside free text (used by verifiers and to pre-fill tool args). */
+export function findOrderRefs(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/\b(SC[UA])\s*[-#]?\s*(\d{3,6})\b/gi)) out.add(`${m[1].toUpperCase()}${m[2]}`);
+  for (const m of text.matchAll(/\bS(\d{5,6})\b/g)) out.add(`S${m[1]}`);
+  return [...out];
+}
+
+export const SALE_STATE_ES: Record<string, string> = {
+  draft: "por confirmar",
+  presale: "preventa",
+  sent: "por confirmar",
+  sale: "confirmado",
+  done: "cerrado",
+  cancel: "cancelado",
+};
+export const INVOICE_STATUS_ES: Record<string, string> = {
+  invoiced: "facturado",
+  "to invoice": "por facturar",
+  no: "sin facturar",
+  upselling: "facturado",
+};
+export const PAYMENT_STATE_ES: Record<string, string> = {
+  paid: "pagada",
+  in_payment: "en proceso de pago",
+  not_paid: "pendiente de pago",
+  partial: "pago parcial",
+  reversed: "anulada",
+  invoicing_legacy: "registrada",
+};
+
+export interface IdentifyResult {
+  status: "unique" | "none" | "multiple" | "invalid_phone";
+  partnerId?: number;
+  nameMasked?: string | null;
+  matches: number;
+}
+
+/** Internal order record: includes partner id for ownership checks. Never sent raw to the model. */
+export interface OrderRecord {
+  id: number;
+  ref: string; // SCU…/SCA…/S…
+  partnerId: number | null;
+  state: string;
+  stateEs: string;
+  date: string | null;
+  brand: string[];
+  invoiceStatus: string;
+  invoiceStatusEs: string;
+  amountTotal: number;
+  currency: string | null;
+  dispatchIds: number[];
+  posLineIds: number[];
+  invoiceIds: number[];
+  kind: OrderRefKind;
+}
+
+export interface DispatchInfo {
+  dispatch: string;
+  date: string | null;
+  agency: string | null;
+  category: string | null; // Nacional | Delivery | Garantías
+  trackingCode: string | null;
+  status: string | null; // Pendiente | Enviado | En ruta | Entregado | Devuelto …
+  shipped: boolean;
+}
+
+export interface PickingInfo {
+  picking: string;
+  state: string;
+  scheduledDate: string | null;
+  doneDate: string | null;
+}
+
+export interface InvoiceInfo {
+  status: string;
+  statusEs: string;
+  invoices: Array<{ number: string; date: string | null; paymentState: string; paymentStateEs: string }>;
+}
+
+export interface WarrantyMove {
+  type: "received" | "returned" | "dispatch";
+  reference: string;
+  state: string;
+  date: string | null;
+  agency?: string | null;
+  trackingCode?: string | null;
+}
+
+const ORDER_FIELDS = [
+  "name",
+  "client_order_ref",
+  "partner_id",
+  "state",
+  "date_order",
+  "invoice_status",
+  "amount_total",
+  "currency_id",
+  "brand_ids",
+  "it_dispatch_ids",
+  "pos_order_line_ids",
+  "invoice_ids",
+];
+
+const WARRANTY_WAREHOUSE_HINTS = ["GARA", "TALLER"];
+
+export class OdooCommerce {
+  private cache = new TtlCache<unknown>(1000);
+  constructor(private odoo: OdooReadOnlyClient) {}
+
+  private cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+    return this.cache.getOrLoad(key, ttlMs, load) as Promise<T>;
+  }
+
+  /** Level-1 identity: WhatsApp number (verified by Meta) → exactly one Odoo contact. */
+  identifyByPhone(phone: string): Promise<IdentifyResult> {
+    const n = normalizePhoneVE(phone);
+    if (!n) return Promise.resolve({ status: "invalid_phone", matches: 0 });
+    return this.cached(`id:${n.e164}`, 300_000, async () => {
+      let domain: unknown[] = [["phone_sanitized", "=", n.e164]];
+      let count = await this.odoo.searchCount("res.partner", domain);
+      if (count === 0) {
+        domain = [["phone_mobile_search", "ilike", n.last10]];
+        count = await this.odoo.searchCount("res.partner", domain);
+      }
+      if (count === 0) return { status: "none", matches: 0 } as IdentifyResult;
+      if (count > 1) return { status: "multiple", matches: count } as IdentifyResult;
+      const [p] = await this.odoo.searchRead<{ id: number; name: string }>("res.partner", domain, ["name"], 1);
+      return { status: "unique", partnerId: p.id, nameMasked: maskName(p.name), matches: 1 } as IdentifyResult;
+    });
+  }
+
+  private toOrder(r: Record<string, unknown>, kind?: OrderRefKind): OrderRecord {
+    const name = String(r.name ?? "");
+    const ref = (r.client_order_ref as string) || name;
+    const parsed = parseOrderRef(ref) ?? parseOrderRef(name);
+    return {
+      id: r.id as number,
+      ref: parsed?.ref ?? name,
+      partnerId: m2oId(r.partner_id as M2O),
+      state: String(r.state ?? ""),
+      stateEs: SALE_STATE_ES[String(r.state)] ?? String(r.state ?? ""),
+      date: odooDateToLocal(r.date_order as string),
+      brand: [],
+      invoiceStatus: String(r.invoice_status ?? ""),
+      invoiceStatusEs: INVOICE_STATUS_ES[String(r.invoice_status)] ?? String(r.invoice_status ?? ""),
+      amountTotal: Number(r.amount_total ?? 0),
+      currency: m2oName(r.currency_id as M2O),
+      dispatchIds: (r.it_dispatch_ids as number[]) ?? [],
+      posLineIds: (r.pos_order_line_ids as number[]) ?? [],
+      invoiceIds: (r.invoice_ids as number[]) ?? [],
+      kind: kind ?? parsed?.kind ?? "odoo_sale",
+    };
+  }
+
+  /** Most recent orders of the given partners (identity already checked by the caller). */
+  ordersForPartners(partnerIds: number[], limit = 5): Promise<OrderRecord[]> {
+    if (partnerIds.length === 0) return Promise.resolve([]);
+    const ids = [...partnerIds].sort((a, b) => a - b);
+    return this.cached(`orders:${ids.join(",")}:${limit}`, 60_000, async () => {
+      const rows = await this.odoo.searchRead(
+        "sale.order",
+        [["partner_id", "in", ids], ["state", "!=", "cancel"]],
+        ORDER_FIELDS,
+        Math.min(limit, 10),
+        "date_order desc",
+      );
+      return rows.map((r) => this.toOrder(r));
+    });
+  }
+
+  /** Order by customer-facing reference. Returns null when not found. */
+  findOrderByRef(input: string): Promise<OrderRecord | null> {
+    const parsed = parseOrderRef(input);
+    if (!parsed) return Promise.resolve(null);
+    return this.cached(`ref:${parsed.ref}`, 60_000, async () => {
+      if (parsed.kind === "pos") {
+        const rows = await this.odoo.searchRead<Record<string, unknown>>(
+          "pos.order",
+          [["pos_reference", "=", parsed.ref]],
+          ["name", "pos_reference", "partner_id", "state", "date_order", "amount_total", "account_move"],
+          1,
+        );
+        if (!rows.length) return null;
+        const r = rows[0];
+        return {
+          id: r.id as number,
+          ref: parsed.ref,
+          partnerId: m2oId(r.partner_id as M2O),
+          state: String(r.state),
+          stateEs: r.state === "cancel" ? "anulado" : "pagado en tienda",
+          date: odooDateToLocal(r.date_order as string),
+          brand: [],
+          invoiceStatus: r.account_move ? "invoiced" : "no",
+          invoiceStatusEs: r.account_move ? "facturado" : "sin facturar",
+          amountTotal: Number(r.amount_total ?? 0),
+          currency: "Bs.",
+          dispatchIds: [],
+          posLineIds: [],
+          invoiceIds: m2oId(r.account_move as M2O) ? [m2oId(r.account_move as M2O)!] : [],
+          kind: "pos",
+        } as OrderRecord;
+      }
+      // Shopify refs: client_order_ref is the fast, exact path (investigacion/06 §11); name as fallback.
+      const domains: unknown[][] = parsed.kind === "odoo_sale"
+        ? [[["name", "=", parsed.ref]]]
+        : [[["client_order_ref", "=", parsed.ref]], [["name", "=", parsed.ref]]];
+      for (const domain of domains) {
+        const rows = await this.odoo.searchRead("sale.order", domain, ORDER_FIELDS, 1);
+        if (rows.length) return this.toOrder(rows[0], parsed.kind);
+      }
+      return null;
+    });
+  }
+
+  /** Level-2 factor: last 4 digits of the cédula/RIF of the order's contact (or of the dispatch). Never returns the document. */
+  async verifyDocLast4(order: OrderRecord, last4: string): Promise<boolean> {
+    if (order.partnerId) {
+      const [p] = await this.odoo.read<{ vat: string | false }>("res.partner", [order.partnerId], ["vat"]);
+      if (p && docLast4Matches(p.vat || "", last4)) return true;
+    }
+    if (order.dispatchIds.length) {
+      const rows = await this.odoo.read<{ customer_vat: string | false }>(
+        "logistics.dispatch",
+        order.dispatchIds.slice(0, 5),
+        ["customer_vat"],
+      );
+      if (rows.some((r) => docLast4Matches(r.customer_vat || "", last4))) return true;
+    }
+    return false;
+  }
+
+  /** Shipping status from logistics.dispatch (exists since Nov-2026); falls back to outgoing pickings. */
+  dispatchForOrder(order: OrderRecord): Promise<{ dispatches: DispatchInfo[]; pickings: PickingInfo[] }> {
+    return this.cached(`dsp:${order.id}`, 60_000, async () => {
+      const rows = await this.odoo.searchRead<Record<string, unknown>>(
+        "logistics.dispatch",
+        [["sale_order_id", "=", order.id]],
+        ["name", "date", "agency_id", "category_id", "tracking_code", "tracking_status_id", "shipped"],
+        5,
+        "date desc",
+      );
+      const dispatches: DispatchInfo[] = rows.map((r) => ({
+        dispatch: String(r.name),
+        date: odooDateToLocal(r.date as string),
+        agency: m2oName(r.agency_id as M2O),
+        category: m2oName(r.category_id as M2O),
+        trackingCode: (r.tracking_code as string) || null,
+        status: m2oName(r.tracking_status_id as M2O),
+        shipped: Boolean(r.shipped),
+      }));
+      let pickings: PickingInfo[] = [];
+      if (!dispatches.length && order.kind !== "pos") {
+        const ps = await this.odoo.searchRead<Record<string, unknown>>(
+          "stock.picking",
+          [["sale_id", "=", order.id], ["picking_type_code", "=", "outgoing"]],
+          ["name", "state", "scheduled_date", "date_done"],
+          5,
+          "id desc",
+        );
+        pickings = ps.map((p) => ({
+          picking: String(p.name),
+          state: String(p.state),
+          scheduledDate: odooDateToLocal(p.scheduled_date as string),
+          doneDate: odooDateToLocal(p.date_done as string),
+        }));
+      }
+      return { dispatches, pickings };
+    });
+  }
+
+  /** Invoice status. Online orders are invoiced through the PdV: sale.order → pos.order.line → pos.order → account.move. */
+  invoiceStatus(order: OrderRecord): Promise<InvoiceInfo> {
+    return this.cached(`inv:${order.id}:${order.kind}`, 120_000, async () => {
+      const moveIds = new Set<number>(order.invoiceIds);
+      if (order.posLineIds.length) {
+        const lines = await this.odoo.read<{ order_id: M2O }>("pos.order.line", order.posLineIds.slice(0, 20), ["order_id"]);
+        const posIds = [...new Set(lines.map((l) => m2oId(l.order_id)).filter((x): x is number => !!x))];
+        if (posIds.length) {
+          const pos = await this.odoo.read<{ account_move: M2O }>("pos.order", posIds.slice(0, 10), ["account_move"]);
+          for (const p of pos) {
+            const id = m2oId(p.account_move);
+            if (id) moveIds.add(id);
+          }
+        }
+      }
+      let invoices: InvoiceInfo["invoices"] = [];
+      if (moveIds.size) {
+        const moves = await this.odoo.read<Record<string, unknown>>(
+          "account.move",
+          [...moveIds].slice(0, 10),
+          ["name", "invoice_date", "payment_state", "state", "move_type"],
+        );
+        invoices = moves
+          .filter((m) => m.state === "posted" && m.move_type === "out_invoice")
+          .map((m) => ({
+            number: String(m.name),
+            date: odooDateToLocal(m.invoice_date as string),
+            paymentState: String(m.payment_state),
+            paymentStateEs: PAYMENT_STATE_ES[String(m.payment_state)] ?? String(m.payment_state),
+          }));
+      }
+      return { status: order.invoiceStatus, statusEs: order.invoiceStatusEs, invoices };
+    });
+  }
+
+  private warrantyLocations(): Promise<number[]> {
+    return this.cached("warranty-locs", 3600_000, async () => {
+      const domain = ["|", ["name", "ilike", WARRANTY_WAREHOUSE_HINTS[0]], ["name", "ilike", WARRANTY_WAREHOUSE_HINTS[1]]];
+      const rows = await this.odoo.searchRead<{ view_location_id: M2O }>("stock.warehouse", domain, ["view_location_id"], 10);
+      return rows.map((r) => m2oId(r.view_location_id)).filter((x): x is number => !!x);
+    });
+  }
+
+  /** "Recibimos tu equipo el …" / "se te reenvió el … por …". No case number or diagnosis exists in Odoo. */
+  warrantyMoves(partnerIds: number[]): Promise<WarrantyMove[]> {
+    if (!partnerIds.length) return Promise.resolve([]);
+    const ids = [...partnerIds].sort((a, b) => a - b);
+    return this.cached(`war:${ids.join(",")}`, 120_000, async () => {
+      const locs = await this.warrantyLocations();
+      const out: WarrantyMove[] = [];
+      if (locs.length) {
+        const picks = await this.odoo.searchRead<Record<string, unknown>>(
+          "stock.picking",
+          [
+            ["partner_id", "in", ids],
+            "|",
+            ["location_dest_id", "child_of", locs],
+            ["location_id", "child_of", locs],
+          ],
+          ["name", "state", "date_done", "scheduled_date", "location_dest_id"],
+          5,
+          "id desc",
+        );
+        for (const p of picks) {
+          const destId = m2oId(p.location_dest_id as M2O);
+          out.push({
+            type: destId && locs.includes(destId) ? "received" : "returned",
+            reference: String(p.name),
+            state: String(p.state),
+            date: odooDateToLocal((p.date_done || p.scheduled_date) as string),
+          });
+        }
+      }
+      const dsp = await this.odoo.searchRead<Record<string, unknown>>(
+        "logistics.dispatch",
+        [["partner_id", "in", ids], ["department", "=", "support"]],
+        ["name", "date", "agency_id", "tracking_code", "tracking_status_id"],
+        5,
+        "date desc",
+      );
+      for (const d of dsp) {
+        out.push({
+          type: "dispatch",
+          reference: String(d.name),
+          state: m2oName(d.tracking_status_id as M2O) ?? "",
+          date: odooDateToLocal(d.date as string),
+          agency: m2oName(d.agency_id as M2O),
+          trackingCode: (d.tracking_code as string) || null,
+        });
+      }
+      return out;
+    });
+  }
+}
+
+export function odooFromEnv(get: (k: string) => string | undefined = (k) => Deno.env.get(k)): OdooCommerce {
+  const need = (k: string) => {
+    const v = get(k);
+    if (!v) throw new Error(`missing env ${k}`);
+    return v;
+  };
+  return new OdooCommerce(
+    new OdooReadOnlyClient({ url: need("ODOO_URL"), db: need("ODOO_DB"), user: need("ODOO_USER"), apiKey: need("ODOO_API_KEY") }),
+  );
+}

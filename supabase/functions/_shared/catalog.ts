@@ -1,0 +1,405 @@
+// Catalog normalization and search logic, independent of where the mirror lives.
+// Phase A: used by an in-memory catalog (smoke tests). Phase B: the same functions feed catalog-sync
+// (catalog_products.specs / search_text / color_es / family_code) and expand the agent's search filters
+// before the SQL RPC runs. References: investigacion/07 §6-8, investigacion/09 §2.3-2.5, §8.2.
+
+import { foldForSearch, htmlToText } from "./text.ts";
+
+export type Brand = "cubitt" | "casio";
+
+// ── colors ──────────────────────────────────────────────────────────────────
+
+/** Multi-word English color names first (longest match wins), then single words. Values are Spanish base colors. */
+const COLOR_EN_MULTI: Array<[RegExp, string]> = [
+  [/\brose ?gold\b/, "oro rosa"],
+  [/\bnavy( blue)?\b/, "azul marino"],
+  [/\bsky blue\b/, "azul cielo"],
+  [/\bmint green\b/, "verde menta"],
+  [/\bolive green\b/, "verde oliva"],
+  [/\bspace gr[ae]y\b/, "gris"],
+  [/\boff ?white\b/, "blanco"],
+];
+const COLOR_EN: Record<string, string> = {
+  black: "negro",
+  obsidian: "negro",
+  onyx: "negro",
+  midnight: "negro",
+  white: "blanco",
+  ivory: "marfil",
+  cream: "crema",
+  silver: "plateado",
+  gold: "dorado",
+  gray: "gris",
+  grey: "gris",
+  graphite: "gris",
+  charcoal: "gris",
+  blue: "azul",
+  navy: "azul marino",
+  red: "rojo",
+  pink: "rosado",
+  rose: "rosado",
+  coral: "coral",
+  green: "verde",
+  mint: "verde menta",
+  olive: "verde oliva",
+  teal: "verde azulado",
+  purple: "morado",
+  violet: "morado",
+  lilac: "lila",
+  lavender: "lila",
+  yellow: "amarillo",
+  orange: "naranja",
+  brown: "marrón",
+  mocha: "marrón",
+  beige: "beige",
+  sand: "beige",
+  khaki: "beige",
+  transparent: "transparente",
+  clear: "transparente",
+  camo: "camuflaje",
+  camouflage: "camuflaje",
+};
+/** Spanish color words (folded) → canonical masculine base. Handles grammatical gender ("negra" → "negro"). */
+const COLOR_ES: Record<string, string> = {
+  negro: "negro",
+  negra: "negro",
+  blanco: "blanco",
+  blanca: "blanco",
+  plateado: "plateado",
+  plateada: "plateado",
+  plata: "plateado",
+  dorado: "dorado",
+  dorada: "dorado",
+  oro: "dorado",
+  gris: "gris",
+  azul: "azul",
+  rojo: "rojo",
+  roja: "rojo",
+  rosado: "rosado",
+  rosada: "rosado",
+  rosa: "rosado",
+  verde: "verde",
+  morado: "morado",
+  morada: "morado",
+  lila: "lila",
+  amarillo: "amarillo",
+  amarilla: "amarillo",
+  naranja: "naranja",
+  anaranjado: "naranja",
+  anaranjada: "naranja",
+  marron: "marrón",
+  cafe: "marrón",
+  beige: "beige",
+  crema: "crema",
+  transparente: "transparente",
+  trnasparente: "transparente", // typo present in Casio tags
+  camuflaje: "camuflaje",
+  tornasol: "tornasol",
+  tronasol: "tornasol", // typo present in Casio tags
+  multicolor: "multicolor",
+};
+
+/** Spanish base color for an option/tag value in English or Spanish. "Obsidian Black" → "negro", "Negra Clásica" → "negro". */
+export function colorToEs(value: string | null | undefined): string | null {
+  const f = foldForSearch(value);
+  if (!f) return null;
+  if (/\boro rosa\b/.test(f)) return "oro rosa";
+  for (const w of f.split(/[^a-zñ]+/)) if (COLOR_ES[w]) return COLOR_ES[w];
+  for (const [re, es] of COLOR_EN_MULTI) if (re.test(f)) return es;
+  const words = f.split(/[^a-z]+/).filter(Boolean).reverse(); // base color is usually the last word
+  for (const w of words) if (COLOR_EN[w]) return COLOR_EN[w];
+  return null;
+}
+
+// ── model codes (Casio) ───────────────────────────────────────────────────
+
+/** "GA-2100-1A1" → "GA21001A1". */
+export function modelNorm(code: string | null | undefined): string {
+  return (code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** Model family = SKU without the last (color/version) segment when there are 3+ segments: GA-2100-1A1 → GA-2100. */
+export function familyCode(sku: string | null | undefined): string | null {
+  if (!sku) return null;
+  const parts = sku.toUpperCase().trim().split("-").filter(Boolean);
+  if (parts.length >= 3) return parts.slice(0, -1).join("-");
+  return parts.join("-") || null;
+}
+
+/** Tokens in a customer query that look like model codes: "ga2100", "f91w", "fx 991", "GA-2100-1A1". */
+export function extractModelCodes(query: string): string[] {
+  const out = new Set<string>();
+  const q = query.toUpperCase();
+  for (const m of q.matchAll(/\b([A-Z]{1,5})[\s-]?(\d{1,5}[A-Z]{0,5}(?:-[A-Z0-9]{1,4}|\s?\d[A-Z0-9]{0,3})?)\b/g)) {
+    const norm = modelNorm(m[1] + m[2]);
+    if (/\d/.test(norm) && norm.length >= 3) out.add(norm);
+  }
+  return [...out];
+}
+
+// ── specs from description ────────────────────────────────────────────────
+
+export interface WaterSpec {
+  meters: number | null; // 50/100/200 …; ATM×10
+  basic: boolean; // "Resistencia al agua" without a number = daily use, splashes only
+  ip: string | null; // IP67/IP68 (rated for dust/splash, not for swimming per se)
+  swim: "yes" | "light" | "no" | "unknown";
+}
+
+/** Minimum meters we accept to say "sirve para nadar". 100 m by default; 50 m = "natación ligera, sin buceo". */
+export const SWIM_MIN_METERS = 100;
+
+export function parseWater(text: string): WaterSpec {
+  const f = foldForSearch(text);
+  let meters: number | null = null;
+  const m = f.match(/resisten(?:cia|te) al agua[^.\n•]{0,40}?(\d{1,3})\s*(m\b|metros|bar|atm)/) ??
+    f.match(/(\d{1,3})\s*(m|metros)\b[^.\n•]{0,20}resisten/) ??
+    f.match(/\b(\d{1,2})\s*(atm|bar)\b/);
+  if (m) {
+    const n = Number(m[1]);
+    meters = /atm|bar/.test(m[2]) ? n * 10 : n;
+    if (meters > 1000 || meters < 10) meters = null;
+  }
+  const ipm = f.match(/\bip\s?(6[5-9])\b/);
+  const mentions = /resisten(cia|te) al agua|water ?resist|sumergible|impermeable/.test(f);
+  const basic = meters === null && mentions;
+  let swim: WaterSpec["swim"] = "unknown";
+  if (meters !== null) swim = meters >= SWIM_MIN_METERS ? "yes" : meters >= 50 ? "light" : "no";
+  else if (basic) swim = "no";
+  return { meters, basic, ip: ipm ? `IP${ipm[1]}` : null, swim };
+}
+
+export function waterLabelEs(w: WaterSpec): string | null {
+  if (w.meters !== null) {
+    if (w.swim === "yes") return `resistente al agua ${w.meters} m (apto para nadar)`;
+    if (w.swim === "light") return `resistente al agua ${w.meters} m (natación ligera, no buceo)`;
+    return `resistente al agua ${w.meters} m (salpicaduras)`;
+  }
+  if (w.basic) return "resistencia al agua básica (uso diario, no apto para nadar)";
+  if (w.ip) return `${w.ip} (salpicaduras y lluvia)`;
+  return null;
+}
+
+export interface ProductSpecs {
+  water: WaterSpec;
+  caseMm: string | null;
+  solar: boolean;
+  bluetooth: boolean;
+  gps: boolean;
+  bullets: string[]; // short spec lines (Casio <li>, Cubitt spec_1/2/3)
+}
+
+export function parseSpecs(descriptionHtml: string, extraSpecs: string[] = []): ProductSpecs {
+  const text = htmlToText(descriptionHtml);
+  const f = foldForSearch(text + " " + extraSpecs.join(" "));
+  const caseM = text.match(/(\d{2}(?:[.,]\d{1,2})?)\s*[x×]\s*(\d{2}(?:[.,]\d{1,2})?)\s*[x×]\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*mm/i);
+  const bullets = text.split("\n").filter((l) => l.startsWith("• ")).map((l) => l.slice(2).trim()).filter((l) => l.length <= 90);
+  return {
+    water: parseWater(text + "\n" + extraSpecs.join("\n")),
+    caseMm: caseM ? `${caseM[1]} × ${caseM[2]} × ${caseM[3]} mm` : null,
+    solar: /\bsolar\b/.test(f),
+    bluetooth: /bluetooth/.test(f),
+    gps: /\bgps\b/.test(f),
+    bullets: [...extraSpecs.filter(Boolean), ...bullets].slice(0, 8),
+  };
+}
+
+// ── query understanding (synonyms → filters) ───────────────────────────────
+
+export interface CatalogFilters {
+  q?: string;
+  brand: Brand;
+  category?: string; // reloj | banda | audifonos | bocina | termo | calculadora | piano | …
+  line?: string; // G-Shock, Baby-G, Edifice, Vintage, Aura, Viva …
+  gender?: "caballero" | "dama" | "ninos" | "unisex";
+  color?: string; // Spanish base color
+  wrMin?: number; // minimum water resistance (meters)
+  priceMin?: number;
+  priceMax?: number;
+  onlyAvailable?: boolean; // default true
+  limit?: number;
+}
+
+const GENDER_SYNONYMS: Array<[RegExp, CatalogFilters["gender"]]> = [
+  [/\b(hombre|caballero|masculino|para el|para ellos|papa|esposo|novio)\b/, "caballero"],
+  [/\b(mujer|dama|femenino|para ella|para ellas|mama|esposa|novia)\b/, "dama"],
+  [/\b(nino|nina|ninos|ninas|infantil|kids|jr)\b/, "ninos"],
+];
+
+const CATEGORY_SYNONYMS: Array<[RegExp, string]> = [
+  [/\b(audifono|audifonos|auriculares|earbuds|cascos|headphones?)\b/, "audifonos"],
+  [/\b(corneta|cornetas|bocina|bocinas|parlante|parlantes|speaker)\b/, "bocina"],
+  [/\b(termo|termos|botella|vaso)\b/, "termo"],
+  [/\b(banda|bandas|correa|correas|malla|pulso)\b/, "banda"],
+  [/\b(calculadora|calculadoras)\b/, "calculadora"],
+  [/\b(piano|pianos|teclado|teclados|organo)\b/, "piano"],
+  [/\b(reloj|relojes|smartwatch|smartwatches|reloj inteligente)\b/, "reloj"],
+];
+
+export interface ExpandedQuery {
+  filters: CatalogFilters;
+  terms: string[]; // folded words left for text matching
+  modelCodes: string[];
+  wantsSmart: boolean;
+}
+
+const STOPWORDS = new Set(
+  "de del la las el los un una unos unas para por con sin en y o que tienen tiene tienes hay quiero busco me un algo precio cuanto cuesta cuestan negro azul hola buenas".split(" "),
+);
+
+/** Turns the customer's words into structured filters (synonyms, gender of colors, swimming → water resistance). */
+export function expandQuery(base: CatalogFilters): ExpandedQuery {
+  const raw = base.q ?? "";
+  const f = foldForSearch(raw);
+  const filters: CatalogFilters = { onlyAvailable: true, limit: 5, ...base };
+  if (!filters.gender) for (const [re, g] of GENDER_SYNONYMS) if (re.test(f)) filters.gender = g;
+  if (!filters.category) for (const [re, c] of CATEGORY_SYNONYMS) if (re.test(f)) { filters.category = c; break; }
+  if (!filters.color) {
+    for (const w of f.split(/[^a-zñ]+/)) {
+      if (COLOR_ES[w]) {
+        filters.color = COLOR_ES[w];
+        break;
+      }
+    }
+  }
+  if (filters.wrMin === undefined) {
+    if (/\b(buceo|bucear|snorkel|submarin)/.test(f)) filters.wrMin = 200;
+    else if (/\b(nadar|natacion|piscina|playa|surf|agua)\b/.test(f)) filters.wrMin = SWIM_MIN_METERS;
+  }
+  if (!filters.line) {
+    if (/\bg ?-?shock\b|\bgshock\b/.test(f)) filters.line = "G-Shock";
+    else if (/\bbaby ?-?g\b/.test(f)) filters.line = "Baby-G";
+    else if (/\bedifice\b/.test(f)) filters.line = "Edifice";
+    else if (/\bpro ?trek\b/.test(f)) filters.line = "Pro Trek";
+    else if (/\bvintage\b/.test(f)) filters.line = "Vintage";
+  }
+  if (/\b(barato|economico|economica)\b/.test(f) && filters.priceMax === undefined) filters.priceMax = filters.brand === "casio" ? 80 : 40;
+  const wantsSmart = /\b(smartwatch|inteligente|bluetooth|notificaciones)\b/.test(f);
+  const modelCodes = extractModelCodes(raw);
+  const terms = f.split(/[^a-z0-9ñ]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w));
+  return { filters, terms, modelCodes, wantsSmart };
+}
+
+// ── normalized catalog item (mirror row) ────────────────────────────────────
+
+export interface CatalogVariant {
+  variantGid: string;
+  legacyId: number;
+  sku: string | null;
+  title: string;
+  colorOriginal: string | null;
+  colorEs: string | null;
+  priceUsd: number;
+  compareAtUsd: number | null;
+  available: boolean;
+  lowStock: boolean;
+  imageUrl: string | null;
+}
+
+export interface CatalogItem {
+  productGid: string;
+  brand: Brand;
+  handle: string;
+  title: string;
+  productType: string | null;
+  vendor: string | null;
+  line: string | null;
+  tags: string[];
+  status: string;
+  url: string | null;
+  gender: string | null;
+  familyCode: string | null;
+  modelNorm: string | null;
+  specs: ProductSpecs;
+  imageUrl: string | null;
+  variants: CatalogVariant[];
+  searchText: string; // folded: title, type, vendor, tags, colors, bullets, codes
+}
+
+/** Ranks in-memory items with the same logic the SQL RPC will implement: available → exact model → text score → price. */
+export function searchCatalog(items: CatalogItem[], input: CatalogFilters): CatalogItem[] {
+  const { filters, terms, modelCodes, wantsSmart } = expandQuery(input);
+  const limit = Math.min(filters.limit ?? 5, 10);
+  const scored: Array<{ item: CatalogItem; score: number }> = [];
+  for (const item of items) {
+    if (item.brand !== filters.brand || item.status !== "ACTIVE" || !item.url) continue;
+    const variants = item.variants.filter((v) =>
+      (!filters.onlyAvailable || v.available) &&
+      (filters.priceMin === undefined || v.priceUsd >= filters.priceMin) &&
+      (filters.priceMax === undefined || v.priceUsd <= filters.priceMax) &&
+      (!filters.color || v.colorEs === filters.color || foldForSearch(item.searchText).includes(filters.color))
+    );
+    if (!variants.length) continue;
+    if (filters.wrMin !== undefined && (item.specs.water.meters ?? 0) < filters.wrMin) continue;
+    if (filters.gender && item.gender && item.gender !== filters.gender && item.gender !== "unisex") continue;
+    if (filters.line) {
+      const squash = (s: string) => foldForSearch(s).replace(/[\s-]/g, "");
+      if (!squash(`${item.line} ${item.title} ${item.tags.join(" ")}`).includes(squash(filters.line))) continue;
+    }
+    if (filters.category && !categoryMatches(item, filters.category)) continue;
+    let score = 0;
+    if (modelCodes.length && item.modelNorm) {
+      for (const c of modelCodes) {
+        if (item.modelNorm === c) score += 100;
+        else if (item.modelNorm.startsWith(c)) score += 60;
+      }
+      if (score === 0 && modelCodes.length && !terms.some((t) => item.searchText.includes(t))) continue;
+    }
+    const title = foldForSearch(item.title);
+    for (const t of terms) {
+      if (item.searchText.includes(t)) score += t.length > 3 ? 3 : 1;
+      if (title.includes(t)) score += 4; // the product itself, not an accessory that lists it as compatible
+    }
+    const accessory = /banda|correa|cargador|protector|cable/.test(foldForSearch(item.productType));
+    if (accessory && !terms.some((t) => /banda|correa|cargador|protector|cable|repuesto|accesorio/.test(t))) score -= 3;
+    if (wantsSmart && (item.specs.bluetooth || /reloj/.test(foldForSearch(item.productType)))) score += 2;
+    if (variants.some((v) => v.compareAtUsd && v.compareAtUsd > v.priceUsd)) score += 0.5;
+    scored.push({ item: { ...item, variants }, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.item.variants[0].priceUsd - b.item.variants[0].priceUsd);
+  return scored.slice(0, limit).map((s) => s.item);
+}
+
+function categoryMatches(item: CatalogItem, category: string): boolean {
+  const t = foldForSearch(`${item.productType} ${item.tags.join(" ")} ${item.title}`);
+  switch (category) {
+    case "reloj":
+      return /reloj|smartwatch/.test(t) && !/banda|correa|cargador|protector/.test(foldForSearch(item.productType));
+    case "audifonos":
+      return /audifono|earbud/.test(t);
+    case "bocina":
+      return /bocina|speaker/.test(t);
+    case "termo":
+      return /termo|bottle/.test(t);
+    case "banda":
+      return /banda|correa/.test(t);
+    case "calculadora":
+      return /calculadora/.test(t);
+    case "piano":
+      return /piano|teclado|instrumento/.test(t);
+    default:
+      return t.includes(category);
+  }
+}
+
+/** Siblings of a Casio product in the same model family ("¿lo tienes en otro color?"). */
+export function familySiblings(items: CatalogItem[], item: CatalogItem, onlyAvailable = true): CatalogItem[] {
+  if (!item.familyCode) return [];
+  return items.filter((i) =>
+    i.productGid !== item.productGid && i.familyCode === item.familyCode && i.status === "ACTIVE" && i.url &&
+    (!onlyAvailable || i.variants.some((v) => v.available))
+  );
+}
+
+/** Short Spanish name for a product card: "G-SHOCK GA-2100-1A1 · negro · resina". */
+export function cardName(item: CatalogItem, v?: CatalogVariant): string {
+  if (item.brand === "casio" && item.modelNorm) {
+    const sku = item.variants[0]?.sku ?? "";
+    const line = item.line ?? "";
+    return [line.toUpperCase(), sku].filter(Boolean).join(" ") + (v?.colorEs ? ` · ${v.colorEs}` : "");
+  }
+  const color = v?.colorOriginal && v.colorOriginal !== "Default Title"
+    ? ` · ${v.colorEs ?? ""}${v.colorEs ? ` (${v.colorOriginal})` : v.colorOriginal}`
+    : "";
+  return `${item.title}${color}`;
+}
