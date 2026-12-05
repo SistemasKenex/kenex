@@ -23,7 +23,7 @@ import {
 } from '@/lib/data/conversations';
 import type { StageWithPipeline } from '@/lib/data/stages';
 import { dateLabel, errMsg, minutesSince, waitTxt } from '@/lib/format';
-import { brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL } from '@/lib/labels';
+import { brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
 interface Props {
@@ -229,7 +229,7 @@ export function Thread({ conv, stages, onChanged }: Props) {
   const waitMin = now ? minutesSince(conv.last_inbound_at, now) : 0;
   const windowOpen = conv.channel_kind === 'webchat' || !conv.window_expires_at || new Date(conv.window_expires_at).getTime() > now;
   const winLeftMin = conv.window_expires_at && now ? Math.max(0, Math.round((new Date(conv.window_expires_at).getTime() - now) / 60000)) : null;
-  const name = conv.contact?.name || conv.contact?.phone_e164 || `Conversación #${conv.number}`;
+  const name = contactLabel(conv);
   const assigneeName = names(conv.assignee_user_id);
 
   // Day separators

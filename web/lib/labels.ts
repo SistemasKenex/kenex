@@ -1,4 +1,4 @@
-import type { AiMode, AiOutcome, ChannelKind, Conversation, ConversationStatus, MessageKind, Role, StageKind, Vertical } from './types';
+import type { AiMode, AiOutcome, ChannelKind, Conversation, ConversationStatus, MessageKind, ProductCardPayload, Role, StageKind, Vertical } from './types';
 
 export const VERTICAL_LABEL: Record<Vertical, string> = {
   ventas: 'Ventas',
@@ -50,3 +50,25 @@ export function conversationPreview(c: Pick<Conversation, 'last_message_preview'
   return who + body;
 }
 export const LOST_REASONS = ['Sin respuesta 48 h', 'Sin stock', 'Precio', 'Eligió otro canal o la tienda física', 'Otro'];
+
+/** Display name of a conversation's contact: name (also from the web chat pre-chat) → phone → anonymous label. Never the conversation number. */
+export function contactLabel(c: { contact?: { name?: string | null; phone_e164?: string | null } | null; channel_kind?: ChannelKind | null }): string {
+  return c.contact?.name?.trim() || c.contact?.phone_e164 || (c.channel_kind === 'webchat' ? 'Visitante web' : 'Contacto sin nombre');
+}
+
+/** Persona of the AI agent shown to customers. */
+export const AGENT_PERSONA = 'Nova';
+export function storeName(brand: string | null | undefined): string {
+  return brand === 'casio' ? 'Casio Store' : 'Cubitt';
+}
+
+const squash = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** True when a product_card message body only repeats a card title (the motor sends the title as fallback text for WhatsApp). */
+export function cardEchoesTitle(body: string | null | undefined, cards: ProductCardPayload[]): boolean {
+  const b = squash(body ?? '');
+  if (!b) return true;
+  return cards.some((c) => {
+    const t = squash(c.title ?? '');
+    return !!t && (t === b || t.includes(b) || b.includes(t)) && b.length <= t.length + 40;
+  });
+}

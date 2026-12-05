@@ -261,6 +261,8 @@ export interface ProductCardPayload {
   variant_gid?: string | null;
   product_gid?: string | null;
   subtitle?: string | null;
+  /** "Bs 161.838,37 a tasa BCV del 04/12/2026" (motor, docs/MOTOR.md) or null when the rate is too old. */
+  bs_label?: string | null;
 }
 export interface Message {
   id: UUID;

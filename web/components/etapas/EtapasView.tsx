@@ -10,7 +10,7 @@ import { useNames } from '@/lib/data/profiles';
 import { fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type StageWithPipeline } from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
-import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT } from '@/lib/labels';
+import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, contactLabel } from '@/lib/labels';
 import { canEdit } from '@/lib/nav';
 import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
 
@@ -171,7 +171,7 @@ function Board({ vertical, stages, onRenamed }: { vertical: Vertical; stages: St
       {pending ? (
         <Modal title="Cambiar etapa" onClose={() => setPending(null)}>
           <p style={{ margin: '0 0 12px', lineHeight: 1.7 }}>
-            Mover <b>{pending.conv.contact?.name ?? `#${pending.conv.number}`}</b> de <span className="pill">{pending.from.name}</span> a{' '}
+            Mover <b>{contactLabel(pending.conv)} (#{pending.conv.number})</b> de <span className="pill">{pending.from.name}</span> a{' '}
             <span className="pill bad">{pending.to.name}</span>
           </p>
           <div className="fld">
@@ -351,7 +351,7 @@ function Column(props: {
         ) : null}
         {cards.items.map((c) => {
           const age = minutesSince(c.stage_entered_at, now || undefined);
-          const nm = c.contact?.name || c.contact?.phone_e164 || `#${c.number}`;
+          const nm = contactLabel(c);
           const owner = names(c.assignee_user_id);
           return (
             <article

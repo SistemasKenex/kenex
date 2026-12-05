@@ -2,6 +2,7 @@
 // Contract (docs/CONTRATO-DATOS.md + PLAN §3): POST {action:'start'|'send'|'poll', ...}.
 // The mock exists only for local development behind NEXT_PUBLIC_WEBCHAT_MOCK=1.
 import { SUPABASE_ANON_KEY, SUPABASE_CONFIGURED, WEBCHAT_MOCK, functionsUrl } from '../env';
+import { AGENT_PERSONA, storeName } from '../labels';
 import type { WebchatMessage, WebchatPollResponse, WebchatStartResponse } from '../types';
 
 export interface StartInput {
@@ -110,7 +111,7 @@ const mock: WebchatTransport = {
     await new Promise((r) => setTimeout(r, 350));
     const token = `mock-${rid()}`;
     const brand = i.slug.startsWith('casio') ? 'casio' : 'cubitt';
-    const welcome = `¡Hola${i.name ? ` ${i.name.split(' ')[0]}` : ''}! Soy la asesora virtual de ${brand === 'casio' ? 'Casio' : 'Cubitt'}. Te ayudo con modelos, precios, pedidos y garantías.`;
+    const welcome = `¡Hola${i.name ? ` ${i.name.split(' ')[0]}` : ''}! Soy ${AGENT_PERSONA}, asistente virtual de ${storeName(brand)}. Te ayudo con modelos, precios, pedidos y garantías.`;
     saveMock(token, { slug: i.slug, msgs: [{ id: rid(), direction: 'out', author_type: 'ai', kind: 'text', body: welcome, created_at: new Date().toISOString() }], typingUntil: 0 });
     return { session_token: token, conversation_id: rid(), welcome: null, brand, title: `${brand === 'casio' ? 'Casio' : 'Cubitt'} Venezuela` };
   },

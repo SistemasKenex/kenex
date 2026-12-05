@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { clearSession, loadSession, saveSession, webchat, WebchatError, type StoredSession } from '@/lib/webchat/adapter';
 import { clockTime, usd, uuid } from '@/lib/format';
+import { AGENT_PERSONA, cardEchoesTitle, storeName } from '@/lib/labels';
 import type { ProductCardPayload, WebchatMessage } from '@/lib/types';
 
 type Local = WebchatMessage & { local?: 'sending' | 'failed' };
@@ -192,7 +193,7 @@ export function PublicChat() {
             <>
               {showPrechat ? (
                 <>
-                  <div className="pub-b in">¡Hola! Soy la asesora virtual de {brand === 'casio' ? 'Casio' : 'Cubitt'}. Te ayudo con modelos, precios, pedidos y garantías.</div>
+                  <div className="pub-b in">¡Hola! Soy {AGENT_PERSONA}, asistente virtual de {storeName(brand)}. Te ayudo con modelos, precios, pedidos y garantías.</div>
                   <form
                     className="pub-form"
                     onSubmit={(e) => {
@@ -266,7 +267,7 @@ function Bubble({ m, onRetry }: { m: Local; onRetry: () => void }) {
   if (m.kind === 'product_card') {
     return (
       <>
-        {m.body ? <div className="pub-b in ai">{m.body}</div> : null}
+        {m.body && !cardEchoesTitle(m.body, cardsOf(m.payload)) ? <div className="pub-b in ai">{m.body}</div> : null}
         {cardsOf(m.payload).map((c, i) => (
           <ProductCard key={i} c={c} />
         ))}
@@ -313,6 +314,7 @@ function ProductCard({ c }: { c: ProductCardPayload }) {
             {c.compare_at_usd && c.compare_at_usd > c.price_usd ? <span className="cmp">{usd(c.compare_at_usd)}</span> : null}
           </div>
         ) : null}
+        {c.bs_label ? <div className="bsl">{c.bs_label}</div> : null}
         <div className={`av ${avail.cls}`}>{avail.txt}</div>
         {c.url && c.available !== false ? (
           <a className="buy" href={c.url} target="_blank" rel="noopener noreferrer">

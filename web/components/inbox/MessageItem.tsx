@@ -4,6 +4,7 @@ import { Icon } from '../Icon';
 import { Avatar } from '../ui';
 import { clockTime, fmt, usd } from '@/lib/format';
 import { fetchToolCalls } from '@/lib/data/admin';
+import { cardEchoesTitle } from '@/lib/labels';
 import { supabase } from '@/lib/supabase/client';
 import type { Json, Media, Message, ProductCardPayload, ToolCall } from '@/lib/types';
 
@@ -43,6 +44,7 @@ export function ProductCard({ p }: { p: ProductCardPayload }) {
           <span className="pr">{usd(p.price_usd ?? null)}</span>
           {p.compare_at_usd ? <span className="bs" style={{ textDecoration: 'line-through' }}>{usd(p.compare_at_usd)}</span> : null}
         </div>
+        {p.bs_label ? <div className="pbs">{p.bs_label}</div> : null}
         {p.url ? (
           <div className="cta" style={{ marginTop: 8 }}>
             <a className="btn pri sm" href={p.url} target="_blank" rel="noreferrer">
@@ -215,7 +217,7 @@ export function MessageItem({ m, media, authorName }: { m: Message; media?: Medi
     <div className={`m out ${ai ? 'ai' : 'human'}`}>
       {ai ? <Avatar ai size="sm" /> : <Avatar name={authorName ?? 'Equipo'} size="sm" />}
       <div className="bw">
-        {m.body || isMedia ? <div className="b">{bubble}</div> : null}
+        {(m.body && !(cards.length && cardEchoesTitle(m.body, cards))) || isMedia ? <div className="b">{bubble}</div> : null}
         {cards.length ? (
           <div className="pcards">
             {cards.map((p, i) => (

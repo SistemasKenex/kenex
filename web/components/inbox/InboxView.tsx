@@ -23,7 +23,7 @@ import {
 import { fetchStages, type StageWithPipeline } from '@/lib/data/stages';
 import { globalSearch } from '@/lib/data/admin';
 import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
-import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, conversationPreview } from '@/lib/labels';
+import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, contactLabel, conversationPreview } from '@/lib/labels';
 import { CHANNEL_KINDS, CONVERSATION_STATUSES, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
 
 function matches(c: ConversationListItem, f: InboxFilters): boolean {
@@ -356,7 +356,7 @@ export function InboxView() {
           {list.items.map((c) => {
             const wait = c.handled_by === 'human' && c.status !== 'resolved' ? minutesSince(c.last_inbound_at, now || undefined) : 0;
             const sla = wait >= 30 ? 'late' : wait >= 10 ? 'warn' : '';
-            const nm = c.contact?.name || c.contact?.phone_e164 || `#${c.number}`;
+            const nm = contactLabel(c);
             const assignee = names(c.assignee_user_id);
             const preview = conversationPreview(c);
             return (

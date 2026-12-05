@@ -5,7 +5,7 @@ import { useAsync } from '@/lib/hooks';
 import { fetchContactPanel, fetchOrders } from '@/lib/data/conversations';
 import { fetchProductsByRefs } from '@/lib/data/admin';
 import { shortTime, usd } from '@/lib/format';
-import { STATUS_LABEL } from '@/lib/labels';
+import { STATUS_LABEL, contactLabel } from '@/lib/labels';
 import type { ConversationListItem, Json } from '@/lib/types';
 
 function factsList(facts: Json | undefined): string[] {
@@ -24,7 +24,7 @@ export function SidePanel({ conv }: { conv: ConversationListItem }) {
 
   if (!contactId) return <div className="sb faint">Conversación sin contacto asociado.</div>;
   const c = panel.data?.contact;
-  const name = c?.name || conv.contact?.name || c?.phone_e164 || 'Contacto';
+  const name = c?.name || contactLabel(conv);
   return (
     <>
       <div className="sb">
