@@ -443,6 +443,7 @@ export function Thread({ conv, stages, onChanged }: Props) {
             <b>Esperando humano</b>
             {waitMin ? ` · el cliente espera hace ${waitTxt(waitMin)}` : ''}
             {handoff.data?.reason ? ` · motivo: ${handoff.data.reason}` : ''}
+            {!conv.ai_paused && !conv.human_replied_at ? ' · la IA sigue respondiendo hasta que escribas o la tomes' : ''}
           </span>
           {chanInline}
           <span className="sp" />

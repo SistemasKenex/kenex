@@ -212,6 +212,8 @@ export interface Conversation {
   status: ConversationStatus;
   handled_by: HandledBy;
   ai_paused: boolean;
+  /** First public reply of a person after the last AI handoff (0430); null = the AI keeps answering meanwhile. */
+  human_replied_at?: string | null;
   assignee_user_id: UUID | null;
   queue_id: UUID | null;
   chat_link_id: UUID | null;

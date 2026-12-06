@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, ErrorState, Loading, Menu, ToastProvider, useToast } from '../ui';
@@ -26,7 +26,16 @@ function ShellInner({ children }: { children: ReactNode }) {
   const s = useSession();
   const pathname = usePathname();
   const route = routeFor(pathname);
+  const router = useRouter();
   const [cmdk, setCmdk] = useState(false);
+
+  // /inbox is the default landing after login: a role without Inbox (campañas) goes to its first screen instead of
+  // "Sin acceso" (seen in the Playwright run, 6-dic).
+  const landing = s.status === 'ready' && s.role && pathname === '/inbox' && !canAccess(s.role, 'inbox') ? ACCESS[s.role][0] : null;
+  useEffect(() => {
+    const to = landing ? ROUTES.find((r) => r.key === landing)?.href : null;
+    if (to) router.replace(to);
+  }, [landing, router]);
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
