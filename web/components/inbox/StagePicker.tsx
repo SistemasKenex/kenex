@@ -18,6 +18,7 @@ export function stageColor(st: StageWithPipeline | null, openStages: StageWithPi
 
 interface Props {
   stages: StageWithPipeline[]; // stages of the conversation's vertical, ordered
+  others?: StageWithPipeline[]; // stages of the other funnels (move a lead that changed topic; open stages are offered)
   current: StageWithPipeline | null;
   canMove: boolean;
   busy: boolean;
@@ -25,7 +26,7 @@ interface Props {
 }
 
 /** Compact stage control for the thread header: "● Propuesta enviada ▾" with the vertical's stages. */
-export function StagePicker({ stages, current, canMove, busy, onPick }: Props) {
+export function StagePicker({ stages, others = [], current, canMove, busy, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -33,6 +34,11 @@ export function StagePicker({ stages, current, canMove, busy, onPick }: Props) {
   const openStages = stages.filter((x) => x.kind === 'open');
   const main = stages.filter((x) => x.kind !== 'lost');
   const lost = stages.filter((x) => x.kind === 'lost');
+  // other funnels: their open stages, grouped by funnel
+  const otherFunnels = [...new Map(others.filter((x) => x.kind === 'open').map((x) => [x.pipeline.id, x.pipeline])).values()].map((p) => ({
+    pipeline: p,
+    stages: others.filter((x) => x.pipeline.id === p.id && x.kind === 'open'),
+  }));
   const color = stageColor(current, openStages);
 
   useEffect(() => {
@@ -114,6 +120,23 @@ export function StagePicker({ stages, current, canMove, busy, onPick }: Props) {
               {st.id === current?.id ? <Icon name="check" size="xs" /> : null}
             </button>
           ))}
+          {otherFunnels.length ? (
+            <>
+              <div className="sep" role="separator" />
+              <div className="hd">Mover a otro embudo</div>
+              {otherFunnels.map((f) => (
+                <div key={f.pipeline.id} role="group" aria-label={f.pipeline.name}>
+                  <div className="hd sub">{f.pipeline.name}</div>
+                  {f.stages.map((st) => (
+                    <button key={st.id} type="button" role="menuitem" onClick={() => pick(st)} title={`${f.pipeline.name} · clave ${st.key}`}>
+                      <span className="d" style={{ background: stageColor(st, f.stages) }} aria-hidden="true" />
+                      <span className="lb">{st.name}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>

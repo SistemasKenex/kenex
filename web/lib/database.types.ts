@@ -3835,6 +3835,14 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      close_conversation: {
+        Args: {
+          p_conversation_id: string
+          p_reason?: string
+          p_stage_key?: string
+        }
+        Returns: Json
+      }
       contact_private: { Args: { p_contact_id: string }; Returns: Json }
       conversation_transfer_targets: {
         Args: { p_conversation_id: string }
@@ -4109,6 +4117,10 @@ export type Database = {
       reassign_conversation: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: string
+      }
+      reopen_conversation: {
+        Args: { p_conversation_id: string }
+        Returns: Json
       }
       request_contact_merge: {
         Args: { p_contact_id: string; p_note?: string; p_other_id: string }

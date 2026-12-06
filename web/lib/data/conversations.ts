@@ -259,13 +259,26 @@ export async function setStatus(id: string, status: ConversationStatus): Promise
   const { error } = await supabase().from('conversations').update(patch).eq('id', id);
   if (error) throw error;
 }
+/** «Cerrar conversación» (0451): moves to the funnel's closing stage and resolves. With several closing stages
+ *  (Ganada/Perdida, aprobada/rechazada) and no `stageKey`, returns 'choose_stage' so the screen asks. */
+export async function closeConversation(id: string, stageKey?: string | null, reason?: string | null): Promise<'ok' | 'choose_stage'> {
+  const { data, error } = await supabase().rpc('close_conversation', { p_conversation_id: id, p_stage_key: stageKey ?? undefined, p_reason: reason ?? undefined });
+  if (error) throw error;
+  return (data as { error?: string } | null)?.error === 'choose_stage' ? 'choose_stage' : 'ok';
+}
+/** «Reabrir» (0451): open again, back to the open stage it was in before closing. */
+export async function reopenConversation(id: string): Promise<void> {
+  const { error } = await supabase().rpc('reopen_conversation', { p_conversation_id: id });
+  if (error) throw error;
+}
 /** RPC move_stage: people use stage `key`; the UI shows `name`. */
-export async function moveStage(conversationId: string, stageKey: string, reason: string | null): Promise<void> {
+export async function moveStage(conversationId: string, stageKey: string, reason: string | null, vertical?: string | null): Promise<void> {
   const { error } = await supabase().rpc('move_stage', {
     p_conversation_id: conversationId,
     p_stage_key: stageKey,
     p_actor: 'user',
     p_reason: reason ?? undefined,
+    p_vertical: vertical ?? undefined, // another funnel: the conversation also moves to that funnel's queue (0451)
   });
   if (error) throw error;
 }

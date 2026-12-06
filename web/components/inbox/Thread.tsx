@@ -20,7 +20,8 @@ import {
   sendImageReply,
   sendReply,
   type PendingImage,
-  setStatus,
+  closeConversation,
+  reopenConversation,
   takeConversation,
   type MsgCursor,
 } from '@/lib/data/conversations';
@@ -71,6 +72,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [stageMove, setStageMove] = useState<StageWithPipeline | null>(null);
   const [lostReason, setLostReason] = useState(LOST_REASONS[0]);
+  // «Cerrar conversación» when the funnel has several closing stages (Ganada/Perdida…): which one, and the reason if lost
+  const [closeAsk, setCloseAsk] = useState<StageWithPipeline | 'pick' | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stickBottom = useRef(true);
 
@@ -203,6 +206,9 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   // ---------- stages of this conversation's vertical ----------
   const vstages = useMemo(() => stages.filter((x) => x.pipeline.vertical === conv.vertical).sort((a, b) => a.position - b.position), [stages, conv.vertical]);
   const cur = vstages.find((x) => x.id === conv.stage_id) ?? null;
+  // stages of the other funnels, to move a lead that changed topic (Garantías → Ventas; 0451)
+  const otherStages = useMemo(() => stages.filter((x) => x.pipeline.vertical !== conv.vertical).sort((a, b) => a.pipeline.name.localeCompare(b.pipeline.name) || a.position - b.position), [stages, conv.vertical]);
+  const closingStages = vstages.filter((x) => x.kind !== 'open');
   // move_stage itself checks visibility; the campaigns role does not work conversations.
   const canMoveStage = s.role === 'admin' || s.role === 'supervisor' || s.role === 'agent';
 
@@ -211,9 +217,12 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     if (!target) return;
     setBusy(true);
     try {
-      await moveStage(conv.id, target.key, target.kind === 'lost' ? lostReason : null);
-      onChanged({ stage_id: target.id, stage_entered_at: new Date().toISOString() });
-      toast(`Movida a «${target.name}» · registrado`);
+      const otherFunnel = target.pipeline.vertical !== conv.vertical;
+      await moveStage(conv.id, target.key, target.kind === 'lost' ? lostReason : null, otherFunnel ? target.pipeline.vertical : null);
+      // another funnel also changes vertical and queue: read the row back
+      const fresh = otherFunnel ? await fetchConversation(conv.id).catch(() => null) : null;
+      onChanged(fresh ? { ...fresh, contact: fresh.contact ?? conv.contact } : { stage_id: target.id, stage_entered_at: new Date().toISOString() });
+      toast(otherFunnel ? `Movida a ${target.pipeline.name} · «${target.name}» · registrado` : `Movida a «${target.name}» · registrado`);
       setStageMove(null);
     } catch (e) {
       toast(`No se pudo mover: ${errMsg(e)}`, 'err');
@@ -247,8 +256,24 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       userId ? (userId === s.userId ? 'Ahora la atiendes tú' : `Reasignada a ${name ?? 'otro asesor'}`) : 'Devuelta a la cola',
     );
   const giveBack = () => act(() => releaseToAi(conv.id), { handled_by: 'ai', ai_paused: false }, 'Devuelta a la IA');
-  const resolve = () =>
-    act(() => setStatus(conv.id, conv.status === 'resolved' ? 'open' : 'resolved'), { status: conv.status === 'resolved' ? 'open' : 'resolved' }, conv.status === 'resolved' ? 'Conversación reabierta' : 'Conversación resuelta');
+  // «Cerrar conversación» (Gabriel, 6-dic; 0451): to the funnel's closing stage + resolved. «Reabrir» goes back.
+  const closeWith = (stage: StageWithPipeline | null) =>
+    act(
+      async () => {
+        const r = await closeConversation(conv.id, stage?.key ?? null, stage?.kind === 'lost' ? lostReason : null);
+        if (r === 'choose_stage') throw new Error('Elige cómo se cierra la conversación.');
+        setCloseAsk(null);
+      },
+      { status: 'resolved' },
+      stage ? `Conversación cerrada · «${stage.name}»` : 'Conversación cerrada',
+    );
+  const closeOrReopen = () => {
+    if (conv.status === 'resolved') return act(() => reopenConversation(conv.id), { status: 'open' }, 'Conversación reabierta');
+    // already in a closing stage, or a single one: close right away; several: ask
+    if (cur && cur.kind !== 'open') return closeWith(null);
+    if (closingStages.length > 1) return setCloseAsk('pick');
+    return closeWith(null);
+  };
 
   // ---------- image replies ----------
   const clearImg = useCallback(() => {
@@ -404,11 +429,16 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             onPick={reassign}
           />
           {conv.vertical && vstages.length ? (
-            <StagePicker stages={vstages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
+            <StagePicker stages={vstages} others={otherStages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
           ) : null}
-          <button className="btn sm" onClick={resolve} disabled={busy} title={conv.status === 'resolved' ? 'Reabrir' : 'Resolver'}>
+          <button
+            className="btn sm"
+            onClick={closeOrReopen}
+            disabled={busy}
+            title={conv.status === 'resolved' ? 'Reabrir: vuelve a la etapa en la que estaba antes de cerrarla' : 'Cerrar: pasa a la etapa de cierre del embudo y sale de las abiertas'}
+          >
             <Icon name={conv.status === 'resolved' ? 'undo' : 'done'} size="sm" />
-            {conv.status === 'resolved' ? 'Reabrir' : 'Resolver'}
+            {conv.status === 'resolved' ? 'Reabrir' : 'Cerrar conversación'}
           </button>
           {onOpenSide ? (
             <button type="button" className="btn sm th-info" onClick={onOpenSide} aria-controls="inbox-side" title="Ficha del contacto">
@@ -681,6 +711,49 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           </div>
         </div>
       )}
+
+      {closeAsk ? (
+        <Modal title="Cerrar conversación" onClose={() => setCloseAsk(null)}>
+          <p style={{ margin: '0 0 12px', lineHeight: 1.6 }}>
+            ¿Cómo termina <b>{name}</b> <span className="faint tnum">#{conv.number}</span>? Pasa a esa etapa y sale de las conversaciones abiertas; si el cliente vuelve a escribir, se reabre.
+          </p>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            {closingStages.map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                className={`btn sm ${closeAsk !== 'pick' && closeAsk.id === st.id ? 'pri' : ''}`}
+                aria-pressed={closeAsk !== 'pick' && closeAsk.id === st.id}
+                onClick={() => (st.kind === 'lost' ? setCloseAsk(st) : closeWith(st))}
+                disabled={busy}
+              >
+                {st.name}
+              </button>
+            ))}
+          </div>
+          {closeAsk !== 'pick' && closeAsk.kind === 'lost' ? (
+            <>
+              <div className="fld">
+                <label htmlFor="closelost">Motivo de pérdida</label>
+                <select id="closelost" className="sel" value={lostReason} onChange={(e) => setLostReason(e.target.value)}>
+                  {LOST_REASONS.map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn" onClick={() => setCloseAsk(null)}>
+                  Cancelar
+                </button>
+                <button className="btn pri" onClick={() => closeWith(closeAsk)} disabled={busy}>
+                  <Icon name="check" size="sm" />
+                  Cerrar como {closeAsk.name.toLowerCase()}
+                </button>
+              </div>
+            </>
+          ) : null}
+        </Modal>
+      ) : null}
 
       {stageMove ? (
         <Modal title="Cambiar etapa" onClose={() => setStageMove(null)}>
