@@ -94,4 +94,4 @@ Antes de ir, escríbenos por aquí con tu número de pedido para coordinar el re
 - Recomendar la tienda más cercana según la ciudad o zona que diga el cliente; si no la dice, preguntar.
 - Si el cliente quiere saber si un modelo está en una tienda física, el agente no lo afirma: el stock que conoce es el de la tienda online. Ofrece traspasar o el contacto de la tienda.
 - No dar horarios de tiendas Casio hasta que Kenex los confirme.
-- Los pedidos web (también los de Cashea en la web) NO se retiran en las tiendas; se retiran en la sede de Boleíta (sección «¿Puedo retirar en una tienda mi pedido online o de Cashea?»; Gabriel, 6-dic-2026).
+- Retiro de pedidos web o de Cashea: responder con la sección pública «¿Puedo retirar en una tienda mi pedido online o de Cashea?» (búscala con kb_search; Gabriel, 6-dic-2026).

@@ -91,7 +91,7 @@ Deno.test("vigilante: verbatim copy of an INTERNAL KB section is flagged; custom
     ],
   });
   const ctx = { ...vctx, evidence: [internal] };
-  assert(verifyReply("Te cuento: el supervisor puede aprobar hasta cincuenta dólares sin consultar a gerencia regional.", ctx).flags.includes("internal_kb_quote"));
+  assert(verifyReply("Te cuento: si el cliente insiste en el reembolso el supervisor puede aprobar hasta cincuenta dólares sin consultar a gerencia regional.", ctx).flags.includes("internal_kb_quote"));
   assertFalse(verifyReply("Los envíos a todo el país salen por MRW y Zoom en uno a tres días hábiles desde la confirmación del pago.", ctx).flags.includes("internal_kb_quote"));
   assertFalse(verifyReply("Un asesor revisará tu solicitud de reembolso.", ctx).flags.includes("internal_kb_quote"));
 });
@@ -232,4 +232,15 @@ Deno.test("engine: while waiting for a person, asking again does not re-handoff;
   const r = await new HaikuAgentEngine({ client }).runTurn(input("quiero hablar con una persona", { waitingForHuman: true }), ports(), PROFILE);
   assertEquals(r.outcome, "answered");
   assertFalse(r.guardFlags.some((f) => f.includes("team_mention")));
+});
+
+Deno.test("vigilante: an internal rule that restates the public answer is not a leak (false positive seen 6-dic)", () => {
+  const ev = JSON.stringify({
+    resultados: [
+      { id: "1", documento: "Tiendas", seccion: "Reglas para el agente (INTERNO: no citar al cliente)", texto: "- Los pedidos web (también los de Cashea en la web) NO se retiran en las tiendas; se retiran en la sede de Boleíta." },
+      { id: "2", documento: "Tiendas", seccion: "¿Puedo retirar en una tienda mi pedido online o de Cashea?", texto: "No. Los pedidos hechos en la tienda online (también los pagados con Cashea en la web) no se retiran en las tiendas: se despachan desde nuestra sede central en Boleíta, Caracas." },
+    ],
+  });
+  const reply = "Los pedidos de la tienda online, también los pagados con Cashea en la web, no se retiran en las tiendas: se despachan desde nuestra sede central en Boleíta, Caracas.";
+  assertFalse(verifyReply(reply, { ...vctx, evidence: [ev] }).flags.includes("internal_kb_quote"));
 });

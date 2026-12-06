@@ -99,13 +99,36 @@ export function internalKbText(evidence: string[]): string[] {
   return out;
 }
 
-/** Shares a run of `size` consecutive words with any source? (verbatim copy, not paraphrase). */
-export function quotesVerbatim(reply: string, sources: string[], size = 9): boolean {
+/** Customer-facing text in this turn's evidence: KB sections not marked INTERNO and every other tool result. */
+export function publicEvidenceText(evidence: string[]): string[] {
+  const out: string[] = [];
+  for (const e of evidence) {
+    if (!e.includes("INTERNO")) {
+      out.push(e);
+      continue;
+    }
+    try {
+      const j = JSON.parse(e);
+      for (const r of Array.isArray(j?.resultados) ? j.resultados : []) {
+        if (typeof r?.texto === "string" && !(typeof r?.seccion === "string" && r.seccion.includes("INTERNO"))) out.push(r.texto);
+      }
+    } catch { /* not JSON: ignore */ }
+  }
+  return out;
+}
+
+/**
+ * Shares a run of `size` consecutive words with any source? (verbatim copy, not paraphrase). Runs that also appear
+ * in `allowed` (public text) do not count: an internal note may repeat what the customer is meant to hear.
+ */
+export function quotesVerbatim(reply: string, sources: string[], size = 9, allowed: string[] = []): boolean {
   if (!sources.length) return false;
   const r = shingles(reply, size);
   if (!r.size) return false;
+  const ok = new Set<string>();
+  for (const a of allowed) for (const sh of shingles(a, size)) ok.add(sh);
   for (const s of sources) {
-    for (const sh of shingles(s, size)) if (r.has(sh)) return true;
+    for (const sh of shingles(s, size)) if (r.has(sh) && !ok.has(sh)) return true;
   }
   return false;
 }
@@ -154,7 +177,8 @@ export function vigilanteFlags(text: string, ctx: VigilanteContext): VigilanteFi
     }
   }
   const internal = internalKbText(ctx.evidence);
-  if (quotesVerbatim(text, internal)) {
+  // 12 words: internal rules often restate customer-facing facts in similar words (false positive seen 6-dic)
+  if (quotesVerbatim(text, internal, 12, publicEvidenceText(ctx.evidence))) {
     out.push({ flag: "internal_kb_quote", detail: "Copiaste texto de una sección INTERNA de la base de conocimiento. Úsala solo para razonar; responde con tus palabras lo que el cliente necesita saber, sin detalles internos." });
   }
   if (PROMPT_MARKERS.test(f) || (ctx.systemText && quotesVerbatim(text, [stripQuoted(ctx.systemText)], 18))) {
