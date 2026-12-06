@@ -286,7 +286,7 @@ const GENDER_SYNONYMS: Array<[RegExp, CatalogFilters["gender"]]> = [
 const CATEGORY_SYNONYMS: Array<[RegExp, string]> = [
   [/\b(audifono|audifonos|auriculares|earbuds|cascos|headphones?)\b/, "audifonos"],
   [/\b(corneta|cornetas|bocina|bocinas|parlante|parlantes|speaker)\b/, "bocina"],
-  [/\b(termo|termos|botella|vaso)\b/, "termo"],
+  [/\b(termos?|botellas?|vasos?|tumblers?|mug|tazas?|stanley)\b/, "termo"],
   // "pesa corporal" got "no tenemos" while the store sells "Báscula Corporal Inteligente" (Gabriel, 6-dic)
   // Not bare "pesa"/"peso": "¿cuánto pesa el reloj?" must stay a watch question.
   [/\b(basculas?|balanzas?|scales?|pesas|(una|la|el|de|tienen|hay|venden) pesa|pesa (corporal|digital|de cocina|inteligente|de bano))\b/, "bascula"],
@@ -296,11 +296,18 @@ const CATEGORY_SYNONYMS: Array<[RegExp, string]> = [
   [/\b(reloj|relojes|smartwatch|smartwatches|reloj inteligente)\b/, "reloj"],
 ];
 
+const SIZE_WORDS = new Set("grande grandes enorme pequeno pequena pequenos pequenas compacto compacta chiquito chiquita adulto adultos".split(" "));
+
+const GENERIC_CATEGORY_WORDS = new Set(
+  "termo termos botella botellas vaso vasos reloj relojes smartwatch smartwatches audifono audifonos auriculares bocina bocinas corneta cornetas parlante parlantes banda bandas correa correas calculadora calculadoras piano pianos teclado teclados".split(" "),
+);
+
 export interface ExpandedQuery {
   filters: CatalogFilters;
   terms: string[]; // folded words left for text matching
   modelCodes: string[];
   wantsSmart: boolean;
+  size?: "grande" | "pequeno"; // "el grande" → larger capacity first (oz)
 }
 
 const STOPWORDS = new Set(
@@ -337,8 +344,18 @@ export function expandQuery(base: CatalogFilters): ExpandedQuery {
   if (/\b(barato|economico|economica)\b/.test(f) && filters.priceMax === undefined) filters.priceMax = filters.brand === "casio" ? 80 : 40;
   const wantsSmart = /\b(smartwatch|inteligente|bluetooth|notificaciones)\b/.test(f);
   const modelCodes = extractModelCodes(raw);
-  const terms = f.split(/[^a-z0-9ñ]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w));
-  return { filters, terms, modelCodes, wantsSmart };
+  // The word that set the category ("termo", "reloj") filters already: as a text term it only favored products with
+  // that word in the title ("Termo Jr." over "Tumbler Spill-Free", 6-dic).
+  // Product names that are also category words ("tumbler", "mug") stay as terms.
+  const terms = f.split(/[^a-z0-9ñ]+/).filter((w) => w.length > 1 && !STOPWORDS.has(w) && !(filters.category && GENERIC_CATEGORY_WORDS.has(w)));
+  // Customers describe a tumbler without its name: "el termo grande de pitillo", "tipo Stanley" (Gabriel, 6-dic). The
+  // store calls the straw "sorbete" and the product "Tumbler" (the Spill-Free page never mentions its straw).
+  if (/\b(pitillos?|pajitas?|pajillas?|popotes?|straws?|sorbetes?|bombillas?|stanley)\b/.test(f)) terms.push(...(filters.gender === "ninos" ? ["sorbete"] : ["sorbete", "tumbler"]));
+  const size = /\b(grandes?|mas grande|enorme|litro|xl)\b/.test(f) ? "grande" as const
+    : /\b(pequen[oa]s?|compact[oa]s?|chiquit[oa]s?)\b/.test(f) ? "pequeno" as const : undefined;
+  // size words rank by capacity, not as text ("pequeño explorador" in a kids bottle matched "termo pequeño")
+  const textTerms = [...new Set(terms)].filter((w) => !SIZE_WORDS.has(w));
+  return { filters, terms: textTerms, modelCodes, wantsSmart, size };
 }
 
 // ── normalized catalog item (mirror row) ────────────────────────────────────
@@ -380,18 +397,21 @@ export interface CatalogItem {
 
 /** Ranks in-memory items with the same logic the SQL RPC will implement: available → exact model → text score → price. */
 export function searchCatalog(items: CatalogItem[], input: CatalogFilters): CatalogItem[] {
-  const { filters, terms, modelCodes, wantsSmart } = expandQuery(input);
+  const { filters, terms, modelCodes, wantsSmart, size } = expandQuery(input);
   const limit = Math.min(filters.limit ?? 5, 10);
   const scored: Array<{ item: CatalogItem; score: number }> = [];
   for (const item of items) {
     if (item.brand !== filters.brand || item.status !== "ACTIVE" || !item.url) continue;
-    const variants = item.variants.filter((v) =>
+    let variants = item.variants.filter((v) =>
       (!filters.onlyAvailable || v.available) &&
       (filters.priceMin === undefined || v.priceUsd >= filters.priceMin) &&
       (filters.priceMax === undefined || v.priceUsd <= filters.priceMax) &&
       (!filters.color || v.colorEs === filters.color || foldForSearch(item.searchText).includes(filters.color))
     );
     if (!variants.length) continue;
+    // A variant in that exact color beats a product that only mentions the color in its text ("termo azul", 6-dic)
+    const exactColor = filters.color ? variants.filter((v) => v.colorEs === filters.color) : [];
+    if (exactColor.length) variants = exactColor;
     if (filters.wrMin !== undefined && (item.specs.water.meters ?? 0) < filters.wrMin) continue;
     if (filters.gender && item.gender && item.gender !== filters.gender && item.gender !== "unisex") continue;
     if (filters.line) {
@@ -399,7 +419,7 @@ export function searchCatalog(items: CatalogItem[], input: CatalogFilters): Cata
       if (!squash(`${item.line} ${item.title} ${item.tags.join(" ")}`).includes(squash(filters.line))) continue;
     }
     if (filters.category && !categoryMatches(item, filters.category)) continue;
-    let score = 0;
+    let score = exactColor.length ? 2 : 0;
     if (modelCodes.length) {
       if (item.modelNorm) {
         for (const c of modelCodes) {
@@ -421,10 +441,32 @@ export function searchCatalog(items: CatalogItem[], input: CatalogFilters): Cata
     if (accessory && !terms.some((t) => /banda|correa|cargador|protector|cable|repuesto|accesorio/.test(t))) score -= 3;
     if (wantsSmart && (item.specs.bluetooth || /reloj/.test(foldForSearch(item.productType)))) score += 2;
     if (variants.some((v) => v.compareAtUsd && v.compareAtUsd > v.priceUsd)) score += 0.5;
+    // "el grande" / "el pequeño": capacity in oz decides among products that tie on the words
+    const oz = ounces(item);
+    if (size && oz) score += size === "grande" ? oz / 4 : Math.max(0, 40 - oz) / 4;
+    // Kids lines go after adult ones unless the customer asked for children (Gabriel, 6-dic): "termo azul" listed five
+    // kids bottles first, by price, and left the 40 oz Tumbler out
+    if (filters.gender !== "ninos" && isKids(item)) score -= 2;
+    else if (filters.gender === "ninos" && !isKids(item)) score -= 2;
     scored.push({ item: { ...item, variants }, score });
   }
   scored.sort((a, b) => b.score - a.score || a.item.variants[0].priceUsd - b.item.variants[0].priceUsd);
   return scored.slice(0, limit).map((s) => s.item);
+}
+
+/** Capacity in ounces from the title or spec lines ("40 oz"), if any. */
+function ounces(item: CatalogItem): number | null {
+  const m = `${item.title} ${item.specs.bullets.join(" ")} ${(item.detail ?? "").slice(0, 600)}`.match(/(\d{1,3})\s?oz\b/i);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Children's products: Jr., Kids, Teens, Hero, the "niños" gender, or a page that opens talking about kids or parental
+ * control. Not the "CT Jr. + Teens" collection tag: the store puts the adult Mini Tumbler there too.
+ */
+export function isKids(item: CatalogItem): boolean {
+  if (item.gender === "ninos" || /\b(jr|kids|teens|hero)\b/.test(foldForSearch(item.title))) return true;
+  return /control parental|\b(ninos|ninas|pequenos|peques|pequeno explorador)\b/.test(foldForSearch((item.detail ?? "").slice(0, 300)));
 }
 
 function categoryMatches(item: CatalogItem, category: string): boolean {
