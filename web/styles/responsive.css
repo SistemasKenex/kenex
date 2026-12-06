@@ -1,0 +1,606 @@
+/* Kenex · responsive layer (Gabriel, 6-dic-2026: "Adapta todo a móvil también responsive").
+   Loaded last. Desktop (>1024 px) is untouched; tablet ≤1024 px; phone ≤767 px. */
+
+.navbtn,
+.cmdk-x,
+.kb-back,
+.th-back,
+.th-info,
+.m-only,
+.side-sheet-h {
+  display: none;
+}
+svg.i.flip-x {
+  transform: scaleX(-1);
+}
+
+/* dvh: the browser chrome and the on-screen keyboard do not hide the composer. */
+@supports (height: 100dvh) {
+  .app,
+  .auth-scroll {
+    height: 100dvh;
+  }
+}
+
+/* ============ Tablet and phone (≤1024 px) ============ */
+@media (max-width: 1024px) {
+  /* Inbox: two columns, the contact card is a slide-over sheet. */
+  .inbox,
+  .inbox.side-closed {
+    --side-w: 0px;
+    grid-template-columns: 300px minmax(0, 1fr);
+    transition: none;
+  }
+  .side-toggle {
+    display: none;
+  }
+  .th-info {
+    display: inline-flex;
+  }
+  /* Thread header: name on the first row, stage · resolve · contact card on the second. */
+  .th-h {
+    flex-wrap: wrap;
+    min-height: 0;
+  }
+  .th-h .acts {
+    order: 3;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .th-h .acts .stpick {
+    max-width: 100%;
+  }
+  .banner {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  /* The handoff summary must not push the conversation off the screen. */
+  .pinned > div {
+    max-height: 28dvh;
+    overflow: auto;
+  }
+  .inbox .side,
+  .inbox.side-closed .side {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    width: min(380px, 92vw);
+    opacity: 1;
+    border-left: 1px solid var(--line);
+    box-shadow: var(--sh-lg);
+    transform: translateX(105%);
+    transition: transform 0.24s var(--ease, ease);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .inbox.sheet-open .side {
+    transform: none;
+  }
+  .side-sheet-h {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: max(10px, env(safe-area-inset-top)) 10px 10px 16px;
+    font-size: 14px;
+  }
+  .side-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 89;
+    background: rgba(15, 15, 20, 0.42);
+    animation: fade 0.18s var(--ease);
+  }
+
+  .top .seg-country {
+    display: none;
+  }
+  .searchbtn {
+    min-width: 0;
+    flex: 1 1 120px;
+  }
+  .searchbtn kbd {
+    display: none;
+  }
+
+  /* Modals, Ctrl+K and popovers never wider than the screen. */
+  .modal {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    display: flex;
+    flex-direction: column;
+  }
+  .modal .mb {
+    overflow: auto;
+    min-height: 0;
+  }
+  .pop {
+    max-width: calc(100vw - 16px);
+  }
+  .page {
+    padding: 16px 16px 32px;
+  }
+}
+
+/* ============ Phone (≤767 px) ============ */
+@media (max-width: 767px) {
+  :root {
+    --nav-w: 0px;
+  }
+  /* iOS zooms into any field under 16 px. */
+  input,
+  select,
+  textarea,
+  .inp,
+  .sel {
+    font-size: 16px !important;
+  }
+
+  /* ---- Shell: nav becomes a drawer ---- */
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nav {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 95;
+    width: min(280px, 84vw);
+    transform: translateX(-102%);
+    transition: transform 0.24s var(--ease, ease);
+    box-shadow: var(--sh-lg);
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .app.nav-open .nav {
+    transform: none;
+  }
+  /* Undo the ≤1380 icon-only collapse inside the drawer. */
+  .nav .lbl,
+  .nav .cnt,
+  .nav-sec,
+  .brand small,
+  .nav-foot .txt {
+    display: revert;
+  }
+  .nav .lbl {
+    display: inline;
+  }
+  .brand {
+    padding: 0 18px;
+    justify-content: flex-start;
+  }
+  .nav a.item {
+    justify-content: flex-start;
+    padding: 0 12px;
+    height: 44px;
+    font-size: 15px;
+  }
+  .nav-foot {
+    display: block;
+  }
+  .nav-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 94;
+    background: rgba(15, 15, 20, 0.42);
+    animation: fade 0.18s var(--ease);
+  }
+  .navbtn {
+    display: inline-grid;
+    margin-left: -6px;
+  }
+
+  /* ---- Top bar: menu · title · search · BCV · user ---- */
+  .main {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .top {
+    height: auto;
+    min-height: 52px;
+    padding: env(safe-area-inset-top) 10px 0;
+    gap: 6px;
+  }
+  .top .ttl {
+    flex: 1 1 auto;
+    max-width: none;
+    flex-shrink: 1;
+  }
+  .top .sp,
+  .top .seg-brand,
+  .top .themebtn,
+  .top .proto,
+  .top .crumb {
+    display: none;
+  }
+  .searchbtn {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-2);
+  }
+  .searchbtn span,
+  .searchbtn kbd {
+    display: none;
+  }
+  .fxbtn {
+    padding: 0 8px;
+    height: 30px;
+  }
+  .fxbtn .d {
+    display: none;
+  }
+  .presbtn {
+    padding: 0 8px;
+  }
+  .presbtn span,
+  .presbtn svg {
+    display: none;
+  }
+  .user {
+    padding: 2px;
+    border: 0;
+  }
+  .user .txt,
+  .user > svg {
+    display: none;
+  }
+  .m-only {
+    display: block;
+    border-bottom: 1px solid var(--line-2);
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+  }
+  .m-seg {
+    display: flex;
+    margin: 2px 6px 6px;
+  }
+  .m-seg button {
+    flex: 1;
+    justify-content: center;
+    height: 32px;
+  }
+  .pop {
+    min-width: min(260px, calc(100vw - 16px));
+  }
+
+  /* ---- Login: form only, full width ---- */
+  .auth-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The blue panel shrinks to a brand strip. */
+  .auth-art {
+    padding: max(16px, env(safe-area-inset-top)) 18px 16px;
+    gap: 0;
+  }
+  .auth-art > :not(.auth-brand) {
+    display: none;
+  }
+  .auth-art::after {
+    width: 220px;
+    height: 220px;
+    right: -60px;
+    bottom: -120px;
+  }
+  .auth-brand .wordmark {
+    font-size: 24px;
+  }
+  .auth-pane {
+    justify-content: flex-start;
+    padding: 24px 16px max(28px, env(safe-area-inset-bottom));
+  }
+  .auth-card {
+    padding: 22px 18px;
+  }
+  .auth-card .btn.lg {
+    height: 46px;
+  }
+
+  /* ---- Inbox: master-detail ---- */
+  .inbox,
+  .inbox.side-closed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inbox .col.thread {
+    display: none;
+  }
+  .inbox.m-thread .col.list {
+    display: none;
+  }
+  .inbox.m-thread .col.thread {
+    display: flex;
+  }
+  .inbox .col.list {
+    border-right: 0;
+  }
+  .cv {
+    padding: 12px 14px;
+  }
+  .qtabs button span {
+    font-size: 10px;
+  }
+  .filters > * {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .th-back {
+    display: inline-grid;
+    margin-left: -6px;
+  }
+  .th-h {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .th-h > .av {
+    display: none;
+  }
+  .banner {
+    padding: 7px 12px;
+  }
+  .msgs {
+    padding: 12px 10px 14px;
+  }
+  .composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+  .composer .ctabs .hints {
+    display: none;
+  }
+  .composer .cbox textarea {
+    max-height: 30dvh;
+  }
+  .composer .cbox.ro {
+    flex-wrap: wrap;
+  }
+  .ctools .iconbtn {
+    width: 40px;
+    height: 40px;
+  }
+
+  /* ---- Ctrl+K: full screen ---- */
+  .scrim:has(.cmdk) {
+    padding-top: 0;
+    align-items: stretch;
+  }
+  .cmdk {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: none;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+  .cmdk .foot {
+    display: none;
+  }
+  .cmdk .qi kbd {
+    display: none;
+  }
+  .cmdk .qi {
+    padding: 0 6px 0 14px;
+  }
+  .cmdk-x {
+    display: inline-grid;
+  }
+  .cmdk .r {
+    padding: 10px;
+  }
+
+
+  /* ---- Modals: bottom sheet ---- */
+  .scrim:has(.modal) {
+    padding-top: 0;
+    align-items: flex-end;
+  }
+  .modal {
+    width: 100vw !important;
+    max-width: 100vw;
+    max-height: 92dvh;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  #toasts {
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    width: calc(100vw - 24px);
+  }
+  .page {
+    padding: 14px 12px 28px;
+  }
+}
+
+/* ============ Screens: tablet and phone (≤1024 px) ============ */
+@media (max-width: 1024px) {
+  .split-t {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .page .inp {
+    max-width: 100%;
+  }
+  /* Knowledge base: the sections go above the editor. */
+  .kb {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+  .kb-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kb-secs {
+    position: static;
+  }
+  .drawer {
+    width: min(760px, 100vw);
+  }
+}
+
+/* ============ Screens: phone (≤767 px) ============ */
+@media (max-width: 767px) {
+  .split-m {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .ph-title {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .ph-title h2 {
+    font-size: 20px;
+  }
+  .page .seg {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: none;
+  }
+  .page .seg::-webkit-scrollbar {
+    display: none;
+  }
+  .ph-title .seg {
+    align-self: flex-start;
+  }
+  .page .between {
+    flex-wrap: wrap;
+  }
+  .page .row.wrap > .inp {
+    flex: 1 1 100%;
+    width: auto !important;
+  }
+  .card-h {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+  }
+  .card-h .sel {
+    width: auto !important;
+    flex: 1 1 140px;
+  }
+
+  /* Etapas: one column per screen, horizontal snap. */
+  .board {
+    grid-template-columns: repeat(var(--cols), 84%) repeat(var(--tcols), 72%);
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    margin: 0 -12px;
+    padding: 0 12px 8px;
+    scroll-padding: 0 12px;
+  }
+  .bcol {
+    scroll-snap-align: start;
+    max-height: calc(100dvh - 240px);
+  }
+  .bren {
+    opacity: 1;
+  }
+  .hbar {
+    grid-template-columns: 96px 1fr 52px !important;
+  }
+
+  /* Knowledge base: list, then the document. */
+  .kb {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kb.m-doc .kb-list {
+    display: none;
+  }
+  .kb:not(.m-doc) .kb-main {
+    display: none;
+  }
+  .kb-list {
+    border-right: 0;
+  }
+  .kb-back {
+    display: inline-flex;
+    margin: 10px 12px 0;
+  }
+  .kb-doc-h {
+    padding: 12px 14px;
+    flex-wrap: wrap;
+  }
+  .kb-body {
+    padding: 12px;
+  }
+
+  /* Catalog: two cards per row. */
+  .pgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .pgrid .pcard {
+    width: auto;
+  }
+
+  /* Wide tables become cards. */
+  table.t.mcards,
+  table.t.mcards tbody {
+    display: block;
+  }
+  table.t.mcards thead {
+    display: none;
+  }
+  table.t.mcards tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 14px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line-2);
+    cursor: default;
+  }
+  table.t.mcards td {
+    display: block;
+    height: auto;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    text-align: left !important;
+    max-width: none !important;
+    min-width: 0;
+  }
+  table.t.mcards td:first-child,
+  table.t.mcards td[data-m='acts'] {
+    grid-column: 1 / -1;
+  }
+  table.t.mcards td[data-m='acts'] {
+    white-space: normal !important;
+  }
+  table.t.mcards td[data-m='acts'] .row {
+    justify-content: flex-start !important;
+    flex-wrap: wrap;
+  }
+  table.t.mcards td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text-3);
+    margin-bottom: 3px;
+  }
+  table.t.mcards .sel {
+    width: 100% !important;
+  }
+
+  .drawer .kv {
+    grid-template-columns: 110px minmax(0, 1fr) !important;
+  }
+  .drawer .dh {
+    padding: max(12px, env(safe-area-inset-top)) 14px 12px;
+  }
+  .drawer .db {
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+}

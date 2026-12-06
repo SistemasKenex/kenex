@@ -541,7 +541,7 @@ function Funnel({ vertical }: { vertical: Vertical }) {
         </div>
       ) : null}
       {!data.loading && first ? (
-        <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1.75fr) minmax(0,1fr)', alignItems: 'start' }}>
+        <div className="grid split-m" style={{ gridTemplateColumns: 'minmax(0,1.75fr) minmax(0,1fr)', alignItems: 'start' }}>
           <section className="card pad chart">
             <div className="between" style={{ marginBottom: 6 }}>
               <div>

@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PREVIEW_WITHOUT_SUPABASE } from './env';
 import { errMsg } from './format';
 
@@ -154,4 +154,17 @@ export function useNow(ms = 60000): number {
     return () => clearInterval(t);
   }, [ms]);
   return now;
+}
+
+/** True while the media query matches (false during SSR). Used for the phone / tablet inbox layout (6-dic). */
+export function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia(query);
+      m.addEventListener('change', cb);
+      return () => m.removeEventListener('change', cb);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
 }

@@ -141,7 +141,7 @@ export function UsuariosView() {
           {invitations.error ? <ErrorState error={`No se pudieron cargar las invitaciones: ${invitations.error}`} onRetry={invitations.reload} compact /> : null}
           {pendingInv.length ? (
             <div className="tbl-wrap">
-              <table className="t">
+              <table className="t mcards">
                 <thead>
                   <tr>
                     <th>Persona</th>
@@ -163,13 +163,13 @@ export function UsuariosView() {
                             {i.email}
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Rol">
                           <span className={`pill ${ROLE_PILL[i.role]}`}>{ROLE_LABEL[i.role]}</span>
                           <span className="faint" style={{ fontSize: 12, marginLeft: 6 }}>
                             {i.country ?? 'Todos'}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Estado">
                           <span className={`pill ${st.pill}`} title={i.error ?? undefined}>
                             {st.label}
                           </span>
@@ -183,8 +183,8 @@ export function UsuariosView() {
                             {i.attempts > 1 ? ` · ${fmt(i.attempts)} enlaces` : ''}
                           </div>
                         </td>
-                        <td style={{ fontSize: 12.5 }}>{i.invited_by_name ?? '—'}</td>
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <td data-label="Invitó" style={{ fontSize: 12.5 }}>{i.invited_by_name ?? '—'}</td>
+                        <td data-m="acts" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                           <button className="btn xs" onClick={() => invAction(i, 'resend_invite')} disabled={busy}>
                             <Icon name="send" size="xs" />
                             Reenviar
@@ -218,7 +218,7 @@ export function UsuariosView() {
         {!team.loading && !team.error && !list.length ? <Empty icon="users" title={q ? 'Nadie coincide con la búsqueda' : 'Sin usuarios en este país'} /> : null}
         {list.length ? (
           <div className="tbl-wrap">
-            <table className="t">
+            <table className="t mcards">
               <thead>
                 <tr>
                   <th>Persona</th>
@@ -247,7 +247,7 @@ export function UsuariosView() {
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Rol">
                         {ms.map((x) => (
                           <span key={x.id} className={`pill ${ROLE_PILL[x.role]}`} style={{ marginRight: 4 }}>
                             {ROLE_LABEL[x.role]}
@@ -255,13 +255,13 @@ export function UsuariosView() {
                         ))}
                         {m.profile.is_platform_admin ? <span className="pill line">Plataforma</span> : null}
                       </td>
-                      <td style={{ fontSize: 12.5 }}>{ms.map((x) => x.country ?? 'Todos').join(', ')}</td>
-                      <td style={{ textAlign: 'right' }}>{fmt(Math.max(0, ...ms.map((x) => x.max_concurrent ?? 0)))}</td>
-                      <td style={{ fontSize: 12.5 }}>{fmt(m.queues.filter((x) => x.active).length)}</td>
-                      <td>
+                      <td data-label="País" style={{ fontSize: 12.5 }}>{ms.map((x) => x.country ?? 'Todos').join(', ')}</td>
+                      <td data-label="Tope" style={{ textAlign: 'right' }}>{fmt(Math.max(0, ...ms.map((x) => x.max_concurrent ?? 0)))}</td>
+                      <td data-label="Colas" style={{ fontSize: 12.5 }}>{fmt(m.queues.filter((x) => x.active).length)}</td>
+                      <td data-label="Estado">
                         {m.profile.active ? <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span> : <span className="pill bad">Desactivada</span>}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td data-m="acts" style={{ textAlign: 'right' }}>
                         <button className="btn xs" onClick={() => setEdit(m)} disabled={!s.canSupervise}>
                           <Icon name="edit" size="xs" />
                           Editar

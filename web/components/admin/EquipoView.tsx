@@ -69,7 +69,7 @@ export function EquipoView() {
           <QueueCard key={q.id} q={q} version={(events.data ?? []).length} />
         ))}
       </div>
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(0,1.5fr) minmax(0,1fr)', gap: 16, alignItems: 'start' }}>
+      <div className="grid split-m" style={{ gridTemplateColumns: 'minmax(0,1.5fr) minmax(0,1fr)', gap: 16, alignItems: 'start' }}>
         <section className="card">
           <div className="card-h">
             <h3 style={{ flex: 1 }}>Equipo en vivo</h3>
@@ -82,7 +82,7 @@ export function EquipoView() {
           {!team.loading && !team.error && !people.length ? <Empty icon="users" title="Sin personas con rol en este país" /> : null}
           {people.length ? (
             <div className="tbl-wrap">
-              <table className="t">
+              <table className="t mcards">
                 <thead>
                   <tr>
                     <th>Persona</th>
@@ -108,15 +108,15 @@ export function EquipoView() {
                             </div>
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Estado">
                           <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span>
                           {m.presence?.last_seen_at && st !== 'online' ? <div className="faint" style={{ fontSize: 11 }}>visto {shortTime(m.presence.last_seen_at)}</div> : null}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td data-label="Carga" style={{ textAlign: 'right' }}>
                           <b>{fmt(m.load)}</b>
                           <span className="faint"> / {fmt(cap)}</span>
                         </td>
-                        <td style={{ fontSize: 12 }}>{qs.length ? qs.map((x) => queueName.get(x.queue_id) ?? '—').join(', ') : <span className="faint">Ninguna</span>}</td>
+                        <td data-label="Colas" style={{ fontSize: 12 }}>{qs.length ? qs.map((x) => queueName.get(x.queue_id) ?? '—').join(', ') : <span className="faint">Ninguna</span>}</td>
                       </tr>
                     );
                   })}

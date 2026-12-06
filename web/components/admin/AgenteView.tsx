@@ -77,7 +77,7 @@ export function AgenteView() {
           <p>Modo por bandeja, interruptores de emergencia y cada turno del agente con sus herramientas, costo y latencia.</p>
         </div>
       </div>
-      <div className="grid" style={{ gridTemplateColumns: 'minmax(520px, 0.9fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+      <div className="grid split-t" style={{ gridTemplateColumns: 'minmax(520px, 0.9fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 16 }}>
           <section className="card">
             <div className="card-h">

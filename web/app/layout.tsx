@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { DM_Sans } from 'next/font/google';
 import '../styles/prototype.css';
 import '../styles/app.css';
+import '../styles/responsive.css';
 
 const dmSans = DM_Sans({
   variable: '--font-dm',
@@ -14,7 +15,7 @@ export const metadata: Metadata = {
   title: { default: 'Kenex · Service', template: '%s · Kenex' },
   description: 'Atención al cliente de Cubitt y Casio',
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover' };
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (

@@ -73,7 +73,7 @@ export function ChatLinksView() {
         ) : null}
         {links.items.length ? (
           <div className="tbl-wrap">
-            <table className="t">
+            <table className="t mcards">
               <thead>
                 <tr>
                   <th>Link</th>
@@ -95,22 +95,22 @@ export function ChatLinksView() {
                       </div>
                       <code style={{ fontSize: 12 }}>/c/{l.slug}</code>
                     </td>
-                    <td>{inboxName.get(l.inbox_id) ?? '—'}</td>
-                    <td style={{ maxWidth: 280 }}>
+                    <td data-label="Bandeja">{inboxName.get(l.inbox_id) ?? '—'}</td>
+                    <td data-label="Bienvenida" style={{ maxWidth: 280 }}>
                       <span className="faint" style={{ fontSize: 12.5 }}>
                         {l.welcome_text ? (l.welcome_text.length > 90 ? `${l.welcome_text.slice(0, 90)}…` : l.welcome_text) : 'La del agente'}
                       </span>
                     </td>
-                    <td style={{ fontSize: 12.5 }}>
+                    <td data-label="Origen / UTM" style={{ fontSize: 12.5 }}>
                       {l.source ? <span className="tag">{l.source}</span> : null} <span className="faint">{utmText(l.utm)}</span>
                     </td>
-                    <td className="faint" style={{ fontSize: 12.5 }}>
+                    <td data-label="Creado" className="faint" style={{ fontSize: 12.5 }}>
                       {dateLabel(l.created_at)}
                     </td>
-                    <td>
+                    <td data-label="Activo">
                       <Toggle checked={l.active} onChange={(v) => toggle(l, v)} label={`Activar ${l.slug}`} disabled={!editable} />
                     </td>
-                    <td>
+                    <td data-m="acts">
                       <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
                         <button className="btn xs" onClick={() => copy(l.slug)}>
                           <Icon name="copy" size="xs" />

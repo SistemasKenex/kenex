@@ -28,6 +28,13 @@ function ShellInner({ children }: { children: ReactNode }) {
   const route = routeFor(pathname);
   const router = useRouter();
   const [cmdk, setCmdk] = useState(false);
+  // Phones: the nav is an off-canvas drawer opened from the top bar; it closes on every navigation.
+  const [navOpen, setNavOpen] = useState(false);
+  const [navPath, setNavPath] = useState(pathname);
+  if (navPath !== pathname) {
+    setNavPath(pathname);
+    setNavOpen(false);
+  }
 
   // /inbox is the default landing after login: a role without Inbox (campañas) goes to its first screen instead of
   // "Sin acceso" (seen in the Playwright run, 6-dic).
@@ -90,10 +97,11 @@ function ShellInner({ children }: { children: ReactNode }) {
     );
 
   return (
-    <div className="app">
+    <div className={`app ${navOpen ? 'nav-open' : ''}`}>
       <Nav pathname={pathname} />
+      {navOpen ? <div className="nav-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" /> : null}
       <div className="main">
-        <TopBar title={route?.title ?? 'Kenex'} crumb={route?.crumb ?? ''} onSearch={() => setCmdk(true)} />
+        <TopBar title={route?.title ?? 'Kenex'} crumb={route?.crumb ?? ''} onSearch={() => setCmdk(true)} onMenu={() => setNavOpen((v) => !v)} navOpen={navOpen} />
         <main className="view" id="view" tabIndex={-1}>
           {body}
         </main>
@@ -113,7 +121,7 @@ function Nav({ pathname }: { pathname: string }) {
     ['Supervisión', items.filter((r) => r.section === 'admin')],
   ];
   return (
-    <nav className="nav" aria-label="Navegación principal">
+    <nav className="nav" id="main-nav" aria-label="Navegación principal">
       <div className="brand">
         <span className="wordmark" aria-label="Kenex">
           ken<b>e</b>x
@@ -148,7 +156,7 @@ function Nav({ pathname }: { pathname: string }) {
   );
 }
 
-function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSearch: () => void }) {
+function TopBar({ title, crumb, onSearch, onMenu, navOpen }: { title: string; crumb: string; onSearch: () => void; onMenu: () => void; navOpen: boolean }) {
   const s = useSession();
   const toast = useToast();
   const [dark, setDark] = useState(false);
@@ -185,11 +193,14 @@ function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSe
   const showPresence = s.role === 'agent' || s.role === 'supervisor';
   return (
     <header className="top">
+      <button className="iconbtn navbtn" onClick={onMenu} aria-label="Menú" aria-expanded={navOpen} aria-controls="main-nav">
+        <Icon name={navOpen ? 'x' : 'list'} size="lg" />
+      </button>
       <div className="ttl">
         <div className="crumb">{crumb}</div>
         <h1>{title}</h1>
       </div>
-      <div className="seg" role="group" aria-label="País">
+      <div className="seg seg-country" role="group" aria-label="País">
         {s.countries.map((c) => (
           <button
             key={c.code}
@@ -203,14 +214,14 @@ function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSe
           </button>
         ))}
       </div>
-      <div className="seg" role="group" aria-label="Marca">
+      <div className="seg seg-brand" role="group" aria-label="Marca">
         {brands.map(([k, l]) => (
           <button key={k} aria-pressed={s.brand === k} onClick={() => s.setBrand(k)}>
             {l}
           </button>
         ))}
       </div>
-      <button className="searchbtn" onClick={onSearch} aria-label="Buscar en todo (Ctrl+K)">
+            <button className="searchbtn" onClick={onSearch} aria-label="Buscar en todo (Ctrl+K)">
         <Icon name="search" />
         <span>Buscar contactos, mensajes, pedidos…</span>
         <kbd>Ctrl K</kbd>
@@ -222,7 +233,7 @@ function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSe
           Sin Supabase<span className="long"> · vista previa</span>
         </span>
       ) : null}
-      <button className="iconbtn" onClick={toggleTheme} aria-label={dark ? 'Activar modo claro' : 'Activar modo oscuro'} title={dark ? 'Modo claro' : 'Modo oscuro'}>
+      <button className="iconbtn themebtn" onClick={toggleTheme} aria-label={dark ? 'Activar modo claro' : 'Activar modo oscuro'} title={dark ? 'Modo claro' : 'Modo oscuro'}>
         <Icon name={dark ? 'sun' : 'moon'} size="lg" />
       </button>
       {showPresence ? (
@@ -294,6 +305,26 @@ function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSe
                   {s.role ? ROLE_LABEL[s.role] : 'Sin rol'} · {s.country}
                 </span>
               </div>
+            </div>
+            <div className="m-only">
+              <div className="pg">Marca</div>
+              <div className="seg m-seg" role="group" aria-label="Marca">
+                {brands.map(([k, l]) => (
+                  <button key={k} aria-pressed={s.brand === k} onClick={() => s.setBrand(k)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="po"
+                onClick={() => {
+                  toggleTheme();
+                  close();
+                }}
+              >
+                <Icon name={dark ? 'sun' : 'moon'} size="sm" />
+                {dark ? 'Modo claro' : 'Modo oscuro'}
+              </button>
             </div>
             {s.email ? (
               <button

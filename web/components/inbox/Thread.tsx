@@ -44,9 +44,13 @@ interface Props {
   conv: ConversationListItem;
   stages: StageWithPipeline[];
   onChanged: (patch: Partial<ConversationListItem>) => void;
+  /** Phone layout: back to the conversation list. */
+  onBack?: () => void;
+  /** Tablet / phone layout: open the contact card sheet. */
+  onOpenSide?: () => void;
 }
 
-export function Thread({ conv, stages, onChanged }: Props) {
+export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const s = useSession();
   const toast = useToast();
   const [msgs, setMsgs] = useState<Message[]>([]);
@@ -348,6 +352,11 @@ export function Thread({ conv, stages, onChanged }: Props) {
   return (
     <>
       <div className="th-h" data-rt={rtMsgs}>
+        {onBack ? (
+          <button type="button" className="iconbtn th-back" onClick={onBack} aria-label="Volver a la lista">
+            <Icon name="arrow" size="lg" className="flip-x" />
+          </button>
+        ) : null}
         <Avatar name={name} />
         <div className="t">
           <div className="n">
@@ -389,6 +398,12 @@ export function Thread({ conv, stages, onChanged }: Props) {
             <Icon name={conv.status === 'resolved' ? 'undo' : 'done'} size="sm" />
             {conv.status === 'resolved' ? 'Reabrir' : 'Resolver'}
           </button>
+          {onOpenSide ? (
+            <button type="button" className="btn sm th-info" onClick={onOpenSide} aria-controls="inbox-side" title="Ficha del contacto">
+              <Icon name="user" size="sm" />
+              Ficha
+            </button>
+          ) : null}
         </div>
       </div>
 

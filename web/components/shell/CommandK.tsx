@@ -126,6 +126,9 @@ export function CommandK({ onClose }: { onClose: () => void }) {
           />
           {loading ? <span className="spinner" aria-label="Buscando" /> : null}
           <kbd>Esc</kbd>
+          <button type="button" className="iconbtn cmdk-x" onClick={onClose} aria-label="Cerrar búsqueda">
+            <Icon name="x" />
+          </button>
         </div>
         <div className="res">
           {error ? <div className="hint" style={{ color: 'var(--bad)' }}>No se pudo buscar: {error}</div> : null}

@@ -42,7 +42,7 @@ export function KbView() {
   };
 
   return (
-    <div className="kb">
+    <div className={`kb ${docId || probe ? 'm-doc' : ''}`}>
       <aside className="kb-list" aria-label="Documentos">
         <div className="kb-h">
           <div className="between">
@@ -103,6 +103,19 @@ export function KbView() {
         </div>
       </aside>
       <main className="kb-main">
+        {docId || probe ? (
+          <button
+            type="button"
+            className="btn sm ghost kb-back"
+            onClick={() => {
+              setProbe(false);
+              open(null);
+            }}
+          >
+            <Icon name="arrow" size="sm" className="flip-x" />
+            Documentos
+          </button>
+        ) : null}
         {probe ? <KbProbe onClose={() => setProbe(false)} onOpen={(d, sec) => open(d, sec)} /> : null}
         {docId ? (
           <KbDocEditor key={docId} docId={docId} sectionId={secId} editable={editable} onSelectSection={(sec) => open(docId, sec)} onChanged={docs.reload} />

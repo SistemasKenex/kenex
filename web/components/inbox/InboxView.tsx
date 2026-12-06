@@ -7,7 +7,7 @@ import { Thread } from './Thread';
 import { SidePanel } from './SidePanel';
 import { useSession } from '@/lib/session';
 import { useSidePanelPref } from '@/lib/sidePanelPref';
-import { useAsync, useDebounced, useKeyset, useNow } from '@/lib/hooks';
+import { useAsync, useDebounced, useKeyset, useMediaQuery, useNow } from '@/lib/hooks';
 import { useMessageBroadcast, useRealtime } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase/client';
 import { useNames } from '@/lib/data/profiles';
@@ -77,14 +77,23 @@ export function InboxView() {
   const dq = useDebounced(q.trim(), 350);
   const [sel, setSel] = useState<string | null>(params.get('c'));
   const [selConv, setSelConv] = useState<ConversationListItem | null>(null);
+  // Phones (≤767 px): master-detail, the list or the thread fills the screen. Tablets and phones (≤1024 px): the contact
+  // card is a slide-over sheet opened from the thread header instead of a third column (Gabriel, 6-dic).
+  const compact = useMediaQuery('(max-width: 1024px)');
+  const [mOpen, setMOpen] = useState(() => !!params.get('c'));
+  const [sheet, setSheet] = useState(false);
+  const sideVisible = compact ? sheet : sideOpen;
 
   // Deep links (?c=, ?stage=) from ⌘K or Etapas.
   useEffect(() => {
     const c = params.get('c');
     const st = params.get('stage');
     const v = params.get('vertical') as Vertical | null;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync state from the URL
-    if (c) setSel(c);
+    if (c) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync state from the URL
+      setSel(c);
+      setMOpen(true);
+    }
     if (st) {
       setStageId(st);
       setTab('all');
@@ -227,10 +236,25 @@ export function InboxView() {
 
   const selectConv = (id: string) => {
     setSel(id);
+    setMOpen(true);
+    setSheet(false);
     const u = new URL(window.location.href);
     u.searchParams.set('c', id);
     window.history.replaceState(null, '', u.toString());
   };
+  const backToList = () => {
+    setMOpen(false);
+    setSheet(false);
+    const u = new URL(window.location.href);
+    u.searchParams.delete('c');
+    window.history.replaceState(null, '', u.toString());
+  };
+  useEffect(() => {
+    if (!sheet) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setSheet(false);
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [sheet]);
   const patchSelected = (patch: Partial<ConversationListItem>) => {
     if (!selected) return;
     list.setItems((items) => items.map((x) => (x.id === selected.id ? { ...x, ...patch } : x)));
@@ -249,7 +273,7 @@ export function InboxView() {
   const anyFilter = channel || vertical || stageId || status !== 'active' || q;
 
   return (
-    <div className={`inbox ${sideOpen ? '' : 'side-closed'}`}>
+    <div className={`inbox ${sideOpen ? '' : 'side-closed'} ${mOpen && selected ? 'm-thread' : ''} ${sheet ? 'sheet-open' : ''}`}>
       <section className="col list" aria-label="Lista de conversaciones">
         <div className="list-h">
           <div className="row1">
@@ -415,7 +439,7 @@ export function InboxView() {
       </section>
       <section className="col thread" aria-label="Conversación">
         {selected ? (
-          <Thread key={selected.id} conv={selected} stages={stageList} onChanged={patchSelected} />
+          <Thread key={selected.id} conv={selected} stages={stageList} onChanged={patchSelected} onBack={backToList} onOpenSide={() => setSheet(true)} />
         ) : (
           <div className="thread-empty">
             <Empty icon="msg" title={list.loading ? 'Cargando…' : 'Elige una conversación'}>
@@ -435,7 +459,16 @@ export function InboxView() {
       >
         <Icon name="right" size="xs" />
       </button>
-      <aside className="side" id="inbox-side" aria-label="Contexto del cliente" inert={!sideOpen} aria-hidden={!sideOpen}>
+      {compact && sheet ? <div className="side-scrim" onClick={() => setSheet(false)} aria-hidden="true" /> : null}
+      <aside className="side" id="inbox-side" aria-label="Contexto del cliente" inert={!sideVisible} aria-hidden={!sideVisible}>
+        {compact ? (
+          <div className="side-sheet-h">
+            <b>Ficha del contacto</b>
+            <button type="button" className="iconbtn" onClick={() => setSheet(false)} aria-label="Cerrar ficha del contacto">
+              <Icon name="x" size="sm" />
+            </button>
+          </div>
+        ) : null}
         {selected ? (
           <SidePanel conv={selected} onChanged={() => fetchConversation(selected.id).then((r) => r && mergeRow(r)).catch(() => undefined)} />
         ) : (
