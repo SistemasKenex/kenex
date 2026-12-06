@@ -3,6 +3,8 @@ export const modulo = 'etapas';
 const K = 'KENEX · TUTORIAL';
 const col = (page, nombre) => page.locator('section.bcol').filter({ has: page.locator('.bh', { hasText: nombre }) }).first();
 const tarjeta = (page, nombre) => page.locator('article.kcard').filter({ hasText: nombre }).first();
+import { REPARTO_DEMO } from '../estudio/demo.mjs';
+const asesor = (page) => page.locator('select[aria-label="Asesor"]');
 
 export const capitulos = [
   {
@@ -29,6 +31,34 @@ export const capitulos = [
       await a.sub('Al hacer clic en una tarjeta se abre esa conversación en el Inbox.', 3000);
       await a.sub('Pedidos y Garantías tienen sus propias etapas: por ejemplo, el camino de una garantía hasta el reemplazo.', 600);
       await a.clic(page.locator('[aria-label="Vertical"] button').filter({ hasText: 'Garantías' }), 2600);
+      await a.sub('');
+    },
+  },
+  {
+    id: 'por-asesor',
+    titulo: 'Ver el tablero por asesor',
+    descripcion: 'Filtrar el tablero para ver tus conversaciones, las sin asignar, las de la IA o las de un asesor.',
+    ruta: '/etapas',
+    preparar: REPARTO_DEMO,
+    async guion(page, a, { marcarInicio }) {
+      marcarInicio();
+      await a.portada(K, 'El tablero por asesor', 'En qué etapa está lo que lleva cada persona');
+      await a.quitarPortada();
+      await a.sub('El filtro «Asesor» cambia lo que muestra el tablero, sin salir de la vertical.', 600);
+      await a.señalar(asesor(page), 1600);
+      await a.sub('«Mías» deja solo las conversaciones asignadas a ti, en la etapa en que van.', 600);
+      await a.elegir(asesor(page), 'mine', 2600);
+      await a.sub('«Sin asignar» muestra las que todavía nadie ha tomado.', 600);
+      await a.elegir(asesor(page), 'unassigned', 2400);
+      await a.sub('«Atiende la IA» muestra las que lleva Nova sin ayuda de una persona.', 600);
+      await a.elegir(asesor(page), 'ai', 2400);
+      await a.sub('Los supervisores y administradores también pueden elegir a un asesor por su nombre.', 600);
+      await a.elegir(asesor(page), { label: 'Asesor: Andrea Pérez' }, 1600);
+      await a.resaltar(page.locator('.board'), 2600);
+      await a.sub('Los números de cada columna cuentan solo lo de ese asesor, así comparas cómo avanza cada uno.', 600);
+      await a.resaltar(page.locator('.between').first(), 3000);
+      await a.sub('Para volver a ver todo el tablero, elige «Asesor: todos».', 600);
+      await a.elegir(asesor(page), 'all', 2200);
       await a.sub('');
     },
   },

@@ -10,7 +10,7 @@ import { fetchAdvisors, useNames } from '@/lib/data/profiles';
 import { fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type OwnerFilter, type StageWithPipeline } from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
-import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel } from '@/lib/labels';
+import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, shortPersonName } from '@/lib/labels';
 import { canEdit } from '@/lib/nav';
 import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
 
@@ -462,8 +462,9 @@ function Column(props: {
                     IA
                   </span>
                 ) : c.assignee_user_id ? (
-                  <span title={owner ?? ''}>
+                  <span className="owner" title={`Asignada a ${owner ?? '…'}`}>
                     <Avatar name={owner ?? '?'} size="xs" />
+                    <span>{c.assignee_user_id === s.userId ? 'Tú' : shortPersonName(owner)}</span>
                   </span>
                 ) : (
                   <span className="pill line" style={{ height: 18, fontSize: 10.5 }}>

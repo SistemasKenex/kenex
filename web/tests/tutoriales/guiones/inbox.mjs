@@ -3,6 +3,8 @@ export const modulo = 'inbox';
 const K = 'KENEX · TUTORIAL';
 const conv = (page, nombre) => page.locator('button.cv').filter({ hasText: nombre }).first();
 const panel = (page) => page.locator('[aria-label="Contexto del cliente"]');
+import { REPARTO_DEMO } from '../estudio/demo.mjs';
+const tab = (page, t) => page.locator('[aria-label="Bandejas"] button').filter({ hasText: t });
 
 export const capitulos = [
   {
@@ -35,6 +37,35 @@ export const capitulos = [
       await a.sub('…y a la derecha la ficha del cliente: datos, carrito, pedidos y conversaciones anteriores.', 500);
       await a.resaltar(panel(page), 3200);
       await a.sub('Los mensajes de la IA llevan la marca «IA». Mientras la IA atiende, tú puedes leer sin interrumpir.', 3400);
+      await a.sub('');
+    },
+  },
+  {
+    id: 'mias-y-por-asesor',
+    titulo: 'Mis conversaciones y las de cada asesor',
+    descripcion: 'Ver solo las tuyas y, si eres supervisor o administrador, las de cualquier asesor con el filtro «Asesor».',
+    ruta: '/inbox',
+    preparar: REPARTO_DEMO,
+    async guion(page, a, { marcarInicio }) {
+      marcarInicio();
+      await a.portada(K, 'Mías y por asesor', 'Qué tienes tú y qué tiene cada persona del equipo');
+      await a.quitarPortada();
+      await a.sub('Para ver solo lo tuyo, toca la bandeja «Mías»: son las conversaciones asignadas a ti.', 600);
+      await a.clic(tab(page, 'Mías'), 2200);
+      await a.resaltar(page.locator('.convs').first(), 2200);
+      await a.sub('«Sin asignar» son las que esperan a que alguien las tome, e «IA» las que está atendiendo Nova.', 600);
+      await a.clic(tab(page, 'Sin asignar'), 2000);
+      await a.clic(tab(page, 'Todas'), 1200);
+      await a.sub('Si eres supervisor o administrador, el filtro «Asesor» te muestra lo que tiene cualquier persona del equipo.', 600);
+      await a.señalar(page.locator('select[aria-label="Asesor"]'), 1200);
+      await a.elegir(page.locator('select[aria-label="Asesor"]'), { label: 'Asesor: Andrea Pérez' }, 1800);
+      await a.resaltar(page.locator('.convs').first(), 2400);
+      await a.sub('Los contadores de las bandejas también se ajustan: ves cuántas tiene y cuántas esperan su respuesta.', 600);
+      await a.resaltar(page.locator('[aria-label="Bandejas"]'), 3000);
+      await a.sub('Cambia de asesor para comparar la carga del equipo.', 600);
+      await a.elegir(page.locator('select[aria-label="Asesor"]'), { label: 'Asesor: José Martínez' }, 2400);
+      await a.sub('Y para volver a ver todo, elige «Asesor: todos» o toca «Limpiar».', 600);
+      await a.elegir(page.locator('select[aria-label="Asesor"]'), '', 2200);
       await a.sub('');
     },
   },

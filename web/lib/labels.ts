@@ -103,3 +103,10 @@ export const HANDOFF_REASON_LABEL: Record<string, string> = {
   otro: 'otro',
 };
 export const handoffReasonLabel = (r: string | null | undefined): string => (r ? (HANDOFF_REASON_LABEL[r] ?? r.replace(/_/g, ' ')) : '');
+
+/** "Andrea Pérez" → "Andrea P." for tight spots (inbox rows, board cards). */
+export function shortPersonName(full: string | null | undefined): string {
+  const parts = (full ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '…';
+  return parts.length > 1 ? `${parts[0]} ${parts[1][0]}.` : parts[0];
+}

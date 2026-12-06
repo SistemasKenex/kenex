@@ -235,6 +235,8 @@ export async function sembrar({ catalogo = true } = {}) {
   q.push(`truncate public.contacts, public.contact_identities, public.conversations, public.messages, public.ai_runs, public.tool_calls,
     public.handoffs, public.conversation_cart_items, public.assignment_events, public.contact_memory, public.media cascade;`);
   q.push(`alter sequence if exists public.conversations_number_seq restart with 1042;`);
+  // The «Embudo y nombres» chapter renames a stage: put the original name back so every chapter sees the same board.
+  q.push(`update public.pipeline_stages set name = 'Propuesta enviada' where key = 'proposal_sent' and name <> 'Propuesta enviada';`);
   for (const [i, c] of CONVERSACIONES.entries()) {
     const k = c.contacto;
     const ext = k.phone ? k.phone.slice(1) : k.ig ? k.ig : 'web-demo-' + (i + 1);
@@ -333,3 +335,13 @@ function catalogoSql() {
   }
   return out;
 }
+
+// «Por asesor» chapters (Inbox and Etapas): spread a few conversations so each person holds something.
+// LOCAL studio database only; the next chapter reseeds.
+const asignar = (cliente, email) => `update public.conversations c set assignee_user_id = u.id, handled_by = 'human', ai_paused = true
+  from public.contacts k, auth.users u where c.contact_id = k.id and k.name = '${cliente}' and u.email = '${email}';`;
+export const REPARTO_DEMO = [
+  asignar('María Fernanda Gil', 'daniela.rojas@demo.kenex'),
+  asignar('Luis Alberto Rangel', 'andrea.perez@demo.kenex'),
+  asignar('Gabriela Rivas', 'jose.martinez@demo.kenex'),
+].join('\n');

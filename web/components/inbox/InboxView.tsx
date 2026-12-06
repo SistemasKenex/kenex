@@ -25,7 +25,7 @@ import {
 import { fetchStages, type StageWithPipeline } from '@/lib/data/stages';
 import { globalSearch } from '@/lib/data/admin';
 import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
-import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview } from '@/lib/labels';
+import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview, shortPersonName } from '@/lib/labels';
 import { CHANNEL_KINDS, CONVERSATION_STATUSES, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
 
 function matches(c: ConversationListItem, f: InboxFilters): boolean {
@@ -509,7 +509,7 @@ export function InboxView() {
                           title={`Espera respuesta del asesor desde hace ${waitTxt(wait)}${aiCovering(c) ? ' · la IA responde mientras tanto' : ''}`}
                         >
                           <Icon name="clock" size="xs" />
-                          Espera asesor{wait >= 1 ? ` · ${waitTxt(wait)}` : ''}
+                          {wait >= 1 ? `Espera · ${waitTxt(wait)}` : 'Espera asesor'}
                         </span>
                       ) : null}
                       {c.handled_by === 'ai' ? (
@@ -518,8 +518,9 @@ export function InboxView() {
                           IA
                         </span>
                       ) : c.assignee_user_id ? (
-                        <span title={`Asignada a ${assignee ?? '…'}`}>
+                        <span className="owner" title={`Asignada a ${assignee ?? '…'}`}>
                           <Avatar name={assignee ?? '?'} size="xs" />
+                          <span>{c.assignee_user_id === s.userId ? 'Tú' : shortPersonName(assignee)}</span>
                         </span>
                       ) : (
                         <span className="pill line" style={{ height: 18, fontSize: 10.5 }}>
