@@ -11,6 +11,7 @@ source_file:
   - https://cubitt.com.ve/pages/politica-de-devolucion
   - https://cubitt.com.ve/policies/refund-policy
   - https://cubitt.com.ve/pages/faq
+  - Documento de Kenex «VENTAS SHOPIFY IA» (6-dic-2026) - plazo de 24 a 48 horas para reportar un producto dañado
 source_version: páginas consultadas el 5-dic-2026
 tags: [devolucion, reembolso, cambio, 30 dias, sin abrir, tarifa de reposicion]
 ---
@@ -43,7 +44,10 @@ El cliente puede devolver los artículos con el método de envío y la empresa d
 También puedes iniciarlo por este chat: te pedimos número de pedido, fecha de recepción, producto y motivo, y un asesor del equipo toma tu caso.
 
 ## Mi paquete llegó dañado
-<!-- key: paquete-danado | tags: dañado, roto, llego mal, golpeado, caja rota, paquete -->
-Según cubitt.com.ve: escribir a **customerservice@cubittvenezuela.com** con el número de pedido, una breve descripción del problema y fotos o videos que muestren los daños. La respuesta llega en un plazo de 1 día laborable.
+<!-- key: paquete-danado | tags: dañado, roto, llego mal, golpeado, caja rota, paquete, llego defectuoso, 48 horas -->
+**Repórtalo dentro de las 24 a 48 horas después de recibir el producto** y conserva la factura. Por este chat te pedimos el número de pedido, una breve descripción del problema y fotos o videos que muestren los daños.
 
-También puedes reportarlo por este chat: te pedimos esos mismos datos (número de pedido, descripción y fotos o video) y un asesor del equipo toma tu caso.
+Escalamos tu caso a nuestro equipo de soporte técnico, que hace contigo un breve diagnóstico del estado del equipo. Según el caso, el equipo define si hace falta una revisión física o si se cambia directamente por un producto nuevo.
+
+También puedes escribir a **customerservice@cubittvenezuela.com** con esos datos; la respuesta llega en un plazo de 1 día laborable.
+

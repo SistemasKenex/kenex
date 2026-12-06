@@ -6,7 +6,9 @@ brand: cubitt
 vertical: info
 status: published
 source_kind: web
-source_file: https://cubitt.com.ve/pages/tiendas
+source_file:
+  - https://cubitt.com.ve/pages/tiendas
+  - Documento de Kenex «CASHEA AI» (6-dic-2026) - tiendas con Cashea, segundo teléfono de C.C. Líder
 tags: [tiendas, sucursales, direccion, telefono, horario]
 extraido: 2026-12-05
 total: 14 (9 Caracas, 5 interior)
@@ -35,7 +37,7 @@ Horario abreviado: L-S = lunes a sábado; D = domingos y feriados.
 - Correo: boleita@cubittvenezuela.com
 
 ### Sambil La Candelaria 1
-- Dirección: Avenida Sur 19, Sambil La Candelaria, Nivel Andrés Bello, Local AB-56
+- Dirección: Avenida Sur 19, frente al Centro Financiero Provincial, Sambil La Candelaria, Nivel Andrés Bello, Local AB-56
 - Zona: Caracas, Libertador
 - Teléfono: +58 424-2513444
 - Horario: L-S 10:00 a.m. a 9:00 p.m. · D 12:00 p.m. a 8:00 p.m.
@@ -79,7 +81,7 @@ Horario abreviado: L-S = lunes a sábado; D = domingos y feriados.
 ### C.C. Líder
 - Dirección: Av. Francisco de Miranda, Centro Comercial Líder, Nivel Plaza
 - Zona: Caracas, Sucre
-- Teléfono: +58 212-2360151
+- Teléfono: +58 212-2360151 / +58 212-2360277
 - Horario: L-S 10:00 a.m. a 8:00 p.m. · D 10:00 a.m. a 7:00 p.m.
 - Correo: lider@cubittvenezuela.com
 
@@ -128,8 +130,18 @@ Horario abreviado: L-S = lunes a sábado; D = domingos y feriados.
 - Envío gratis en compras mayores a USD 100.
 - Cashea: en las tiendas físicas o en el portal de Cashea; compra mínima USD 10; la inicial y las cuotas las define Cashea según el nivel del cliente.
 
+## ¿En qué tiendas puedo pagar con Cashea?
+<!-- key: tiendas-cashea | tags: cashea en tienda, tiendas con cashea, donde pago con cashea, cashea sambil, cashea fisico, qr cashea -->
+Según el listado de nuestro equipo, puedes pagar con Cashea en estas tiendas (en caja, escaneando nuestro código QR):
+
+- Caracas: Sambil Caracas (Nivel Feria), Isla Sambil Caracas (Nivel Autopista), Isla C.C. El Recreo, C.C. Líder, Sambil La Candelaria y CCCT.
+- Interior: Sambil Maracaibo, Isla Sambil Valencia y Sambil Barquisimeto.
+
+Las direcciones, teléfonos y horarios están en las secciones de tiendas de Caracas y del interior. Si te queda más cerca otra tienda, un asesor te confirma si acepta Cashea.
+
 ## Reglas para el agente
 <!-- key: reglas-agente | audience: interno -->
 - Recomendar la tienda más cercana según la ciudad o zona que diga el cliente; si no la dice, preguntar.
 - No afirmar que una tienda tiene un modelo en existencia: el stock que conoce el agente es el de la tienda online.
+- Cashea en tienda: el listado de «¿En qué tiendas puedo pagar con Cashea?» viene del documento de Kenex «CASHEA AI» (6-dic-2026) y no incluye Sambil Acuario, Caracas Outlet, Sambil La Candelaria 2, Sambil Margarita ni Sambil Valencia (local A-29): para esas, no afirmar ni negar; un asesor confirma. El mismo documento ubica Barquisimeto como «Isla Cubitt Sambil Barquisimeto, planta baja, kiosko K-17» (la web dice local L-10, mismo teléfono): pendiente de confirmar con Kenex.
 - Retiro de pedidos web o de Cashea: responder con la sección pública «¿Puedo retirar en una tienda mi pedido online o de Cashea?» (búscala con kb_search; Gabriel, 6-dic-2026). No prometer recepción de garantías en tienda hasta que Kenex lo confirme.

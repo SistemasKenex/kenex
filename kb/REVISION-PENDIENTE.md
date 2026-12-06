@@ -91,10 +91,33 @@ El carrito de las dos tiendas tiene dos botones: **"Pago en bolívares"** abre l
 
 ## Huecos que siguen sin respuesta en la KB de Venezuela
 
-14. Envíos: qué agencias se usan en el interior (MRW, Zoom, Tealca…) y si se puede retirar en tienda.
-15. Cambio por talla o color y cancelación de pedido (la web solo dice "escribir al correo"); factura fiscal.
+14. ~~Envíos: agencias y retiro~~ Resuelto 6-dic: TEALCA, MRW o DOMESA (tarifa de Shopify); retiro solo en la sede de Boleíta.
+15. Cambio por talla o color y cancelación de pedido en la web (la web solo dice "escribir al correo"). Resuelto en parte el 6-dic: en Cashea no hay cambio por color elegido por error; factura fiscal por correo.
 16. Garantía de accesorios (cables, correas) y de termos; precio de un cable de repuesto.
 17. Compras hechas en otro país (Panamá, Colombia) que se reclaman en VE.
 18. Horario de atención humana para los traspasos fuera de horario (PLAN §12.13).
 19. Casio: ajuste de correa, tarjeta de garantía internacional, resistencia al agua por modelo.
 20. Modelos vigentes: ¿siguen a la venta o en garantía todos los que nombran el FAQ y la Guía (CT2 Series 2 y 3, CT2 Pro Max, CT4, Viva, Aura)?
+
+## Documentos de Kenex «VENTAS SHOPIFY IA» y «CASHEA AI» (6-dic-2026)
+
+Gabriel los pasó para completar la KB. Lo nuevo quedó en `ve-cubitt-envios`, `ve-cubitt-pagos`, `ve-cubitt-pedidos`, `ve-cubitt-devoluciones` y `ve-cubitt-tiendas`. Choques y cómo se resolvieron:
+
+| # | Tema | Qué dice cada fuente | Qué quedó en la KB | Pendiente |
+|---|---|---|---|---|
+| D1 | Delivery en Caracas (web, pedido < USD 100) | Doc: USD 4. KB anterior y FAQ de la web: USD 3. Shopify (tarifa real del checkout): USD 4. | **USD 4** (Shopify manda). Nacional USD 5; gratis desde USD 100. | Corregir la FAQ de cubitt.com.ve (dice USD 3). |
+| D2 | Despacho de pedidos web | Doc y nombre de la tarifa en Shopify: 24 a 72 h. Política de envío de la web: primeras 24 h hábiles. | **24 a 72 horas hábiles.** | Unificar la Política de envío. |
+| D3 | Delivery el mismo día en Caracas | Doc: mismo día si el pago se confirma antes de las 4:00 p. m. KB anterior (Términos): 1 a 2 días hábiles. | **Mismo día antes de las 4:00 p. m.; si no, al día siguiente con prioridad.** | — |
+| D4 | Factura | Doc: factura fiscal por correo. Términos de la web: con el producto despachado. | **Por correo.** | Actualizar los Términos. |
+| D5 | ¿Cuenta obligatoria para comprar? | Doc: «Sí. Te recomendamos crear una cuenta si deseas…» (se contradice). Shopify: el checkout no exige iniciar sesión. | **No es obligatoria; se recomienda.** | Corregir la respuesta del documento. |
+| D6 | Número de orden de Cashea | Doc: # seguido de 8 números. Odoo: 50 de 50 órdenes tienen 9 dígitos (más un sufijo de tienda). | KB sin cifra («# seguido de los números»); el agente ya reconoce 8 a 10 dígitos. | Corregir el documento (9 dígitos). |
+| D7 | Devoluciones de compras con Cashea | Doc: compras definitivas; «en Cubitt no aceptamos devoluciones por motivos ajenos a fallas técnicas o disponibilidad de stock». Política de la web: 30 días, sin abrir. | Se aplicó **solo a compras con Cashea**; las compras web siguen con la política de 30 días. | **Gabriel/Kenex:** ¿la frase vale para todas las compras o solo Cashea? |
+| D8 | Tiendas que aceptan Cashea | Doc: 9 tiendas. Web y KB: 14 tiendas y «Cashea en tiendas físicas». | Sección con las 9; para las otras 5, un asesor confirma. | Confirmar si Sambil Acuario, Caracas Outlet, La Candelaria 2, Sambil Margarita y Sambil Valencia (A-29) aceptan Cashea o cerraron. |
+| D9 | Tienda de Barquisimeto | Doc: Isla, planta baja, kiosko K-17. Web: local L-10. Mismo teléfono. | Se dejó la de la web, con nota interna. | Confirmar con Kenex. |
+| D10 | Garantía en tiendas | Doc (Cashea): se puede canalizar en atención online o en sedes físicas, con la factura original obligatoria. KB: el reclamo va por este chat; no prometer recepción en tienda; basta factura o comprobante. | Sin cambios (decisión de Gabriel del 5-dic). | ¿Las tiendas reciben garantías? ¿Factura original obligatoria? |
+| D11 | Pago de la inicial de Cashea | Doc: Pago Móvil o transferencia, no efectivo. Etiquetas de pedidos: Pago Móvil o débito inmediato. | **Pago Móvil o transferencia; no efectivo** (los datos los da la app). | — |
+| D12 | Tiempos de Cashea | Doc: salida del almacén de 3 a 5 días hábiles y, en otra respuesta, entrega de 3 a 5 días hábiles después de activarse la guía. | Ambos, cada uno en su etapa. | Confirmar el tiempo total. |
+| D13 | Nombre del edificio de la sede | Docs: Jezuryn. KB anterior: Jeszuryn. | **Jezuryn** (las dos fuentes de Kenex coinciden). | — |
+| D14 | Métodos de pago web | Doc: Zelle, PayPal, efectivo; tarjetas; Pago Móvil, Cashea, débito inmediato. Pantalla de pago (5-dic): además Venmo y Banesco Panamá. | Se mantiene la lista verificada en la pantalla de pago. | — |
+| D15 | Promociones por canal | Doc: «el 85 % de nuestras promociones son exclusivas». | «La mayoría»: el agente no da la cifra. | — |
+
