@@ -1,4 +1,4 @@
-"""Compare the new Odoo read-only user (ODOO_NEW_*) against the current one (ODOO_*), for every query Nova makes.
+"""Compare the Odoo read-only API user (ODOO_*) against the previous one (ODOO_OLD_*), for every query Nova makes.
 Usage: python -I -X utf8 scripts/odoo_compare_users.py <Kenex/scripts> <Kenex/.env.local>
 Never prints keys. Read-only methods only (enforced by OdooRO)."""
 import json, sys
@@ -6,9 +6,9 @@ sys.path.insert(0, sys.argv[1])  # Kenex/scripts
 from odoo_ro import OdooRO, load_env
 
 env = load_env(sys.argv[2])
-old = OdooRO(env)
-new_env = dict(env, ODOO_USER=env["ODOO_NEW_USER"], ODOO_API_KEY=env["ODOO_NEW_API_KEY"])
-new = OdooRO(new_env)
+# Since 6-dic ODOO_* is the read-only API user and ODOO_OLD_* the previous one.
+old = OdooRO(dict(env, ODOO_USER=env["ODOO_OLD_USER"], ODOO_API_KEY=env["ODOO_OLD_API_KEY"]))
+new = OdooRO(env)
 
 ok_all = True
 def rep(name, ok, detail=""):

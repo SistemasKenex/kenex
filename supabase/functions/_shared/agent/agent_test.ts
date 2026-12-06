@@ -244,7 +244,7 @@ Deno.test("engine: rewrite that fixes the problem is sent", async () => {
 Deno.test("orders: the number is enough to search (status + dispatch, no amounts); not found twice → person", async () => {
   const order = {
     id: 1, ref: "S75231", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-04", brand: [], invoiceStatus: "no",
-    invoiceStatusEs: "sin facturar", amountTotal: 120, currency: "USD", dispatchIds: [], posLineIds: [], invoiceIds: [], kind: "odoo_sale", casheaRef: "260182162",
+    invoiceStatusEs: "sin facturar", amountTotal: 120, currency: "USD", dispatchIds: [], invoiceIds: [], kind: "odoo_sale", casheaRef: "260182162",
   };
   const seen: string[] = [];
   const commerce: CommercePort = {
@@ -285,7 +285,7 @@ Deno.test("orders: the number is enough to search (status + dispatch, no amounts
 Deno.test("orders: shipping-label photo + MRW number read from the label (Cashea), sent once", async () => {
   const order = {
     id: 1, ref: "S74376", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-02", brand: [], invoiceStatus: "no",
-    invoiceStatusEs: "sin facturar", amountTotal: 40, currency: "USD", dispatchIds: [10924], posLineIds: [], invoiceIds: [], kind: "odoo_sale", casheaRef: "257901650",
+    invoiceStatusEs: "sin facturar", amountTotal: 40, currency: "USD", dispatchIds: [10924], invoiceIds: [], kind: "odoo_sale", casheaRef: "257901650",
   };
   const commerce: CommercePort = {
     ...commerceStub,

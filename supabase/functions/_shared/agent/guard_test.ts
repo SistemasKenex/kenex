@@ -153,7 +153,7 @@ const commerce: CommercePort = {
   ordersForPartners: () => Promise.resolve([]),
   findOrderByRef: (ref: string) => Promise.resolve({
     id: 1, ref, partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-04", brand: [], invoiceStatus: "no",
-    invoiceStatusEs: "sin facturar", amountTotal: 120, currency: "USD", dispatchIds: [], posLineIds: [], invoiceIds: [], kind: "odoo_sale",
+    invoiceStatusEs: "sin facturar", amountTotal: 120, currency: "USD", dispatchIds: [], invoiceIds: [], kind: "odoo_sale",
   } as any),
   verifyDocLast4: () => Promise.resolve(false),
   dispatchForOrder: () => Promise.resolve({ dispatches: [{ agency: "MRW", category: "envio", trackingCode: "123456", status: "Enviado", date: "2026-12-05" }], pickings: [] } as any),

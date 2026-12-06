@@ -279,8 +279,9 @@ export interface OrderRecord {
   amountTotal: number;
   currency: string | null;
   dispatchIds: number[];
-  posLineIds: number[];
-  invoiceIds: number[];
+  invoiceIds: number[]; // store tickets only (pos.order.account_move); sale orders: see invoiceStatus
+  /** Odoo document name (S…): the invoices' «documento origen». */
+  odooName?: string;
   kind: OrderRefKind;
   /** Cashea order number the customer gave (sale.order.csh_order_id without the store suffix). */
   casheaRef?: string;
@@ -335,8 +336,6 @@ const ORDER_FIELDS = [
   "currency_id",
   "brand_ids",
   "it_dispatch_ids",
-  "pos_order_line_ids",
-  "invoice_ids",
 ];
 
 const WARRANTY_WAREHOUSE_HINTS = ["GARA", "TALLER"];
@@ -385,8 +384,8 @@ export class OdooCommerce {
       amountTotal: Number(r.amount_total ?? 0),
       currency: m2oName(r.currency_id as M2O),
       dispatchIds: (r.it_dispatch_ids as number[]) ?? [],
-      posLineIds: (r.pos_order_line_ids as number[]) ?? [],
-      invoiceIds: (r.invoice_ids as number[]) ?? [],
+      invoiceIds: [],
+      odooName: name,
       kind: kind ?? parsed?.kind ?? "odoo_sale",
     };
   }
@@ -435,7 +434,6 @@ export class OdooCommerce {
           amountTotal: Number(r.amount_total ?? 0),
           currency: "Bs.",
           dispatchIds: [],
-          posLineIds: [],
           invoiceIds: m2oId(r.account_move as M2O) ? [m2oId(r.account_move as M2O)!] : [],
           kind: "pos",
         } as OrderRecord;
@@ -562,8 +560,22 @@ export class OdooCommerce {
   invoiceStatus(order: OrderRecord): Promise<InvoiceInfo> {
     return this.cached(`inv:${order.id}:${order.kind}`, 120_000, async () => {
       const moveIds = new Set<number>(order.invoiceIds);
-      if (order.posLineIds.length) {
-        const lines = await this.odoo.read<{ order_id: M2O }>("pos.order.line", order.posLineIds.slice(0, 20), ["order_id"]);
+      // sale.order.invoice_ids is computed through account.move.line, which the API user (read only) cannot read;
+      // the invoice's «documento origen» (invoice_origin, "S74938" or "S1, S2") gives the same invoices (200/200, 6-dic).
+      if (order.kind !== "pos" && order.odooName) {
+        const name = order.odooName;
+        const direct = await this.odoo.searchRead<{ id: number; invoice_origin: string | false }>(
+          "account.move",
+          [["invoice_origin", "ilike", name], ["move_type", "=", "out_invoice"]],
+          ["invoice_origin"],
+          20,
+        );
+        for (const m of direct) if (String(m.invoice_origin || "").split(",").map((x) => x.trim()).includes(name)) moveIds.add(m.id);
+      }
+      // sale.order.pos_order_line_ids is restricted to «Point of Sale / User» (write access in the PdV), so the API
+      // user (read only) reaches the PdV lines from their side: pos.order.line.sale_order_origin_id (same relation).
+      if (order.kind !== "pos") {
+        const lines = await this.odoo.searchRead<{ order_id: M2O }>("pos.order.line", [["sale_order_origin_id", "=", order.id]], ["order_id"], 50);
         const posIds = [...new Set(lines.map((l) => m2oId(l.order_id)).filter((x): x is number => !!x))];
         if (posIds.length) {
           const pos = await this.odoo.read<{ account_move: M2O }>("pos.order", posIds.slice(0, 10), ["account_move"]);
