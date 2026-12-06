@@ -1061,3 +1061,28 @@
 
 /* Toggle rows inside .fld (queues in invite form): .fld label forces display:block */
 .fld label.between{display:flex;margin:0;font-weight:500;color:var(--text)}
+
+/* Tutorials (components/shell/Tutorial.tsx): "Ver tutorial" in the top bar + player popup */
+.tutbtn{flex-shrink:0;color:var(--p600);border-color:var(--p200,var(--line))}
+.tutbtn svg{width:13px;height:13px}
+.tut{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px;align-items:start}
+.tut-player video{display:block;width:100%;aspect-ratio:16/10;background:#0f172a;border-radius:var(--r-md,10px)}
+.tut-now{display:flex;flex-direction:column;gap:3px;margin-top:10px;font-size:13px;line-height:1.45}
+.tut-now b{font-size:14px}
+.tut-now span{color:var(--text-2)}
+.tut-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:560px;overflow:auto}
+.tut-list button{width:100%;display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid transparent;border-radius:var(--r-sm,8px);background:transparent;text-align:left;font-size:13px;color:var(--text)}
+.tut-list button:hover{background:var(--sunk)}
+.tut-list button.on{background:var(--p50,var(--sunk));border-color:var(--p200,var(--line));font-weight:600}
+.tut-list .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--sunk);font-size:11.5px;font-weight:700;flex-shrink:0}
+.tut-list button.on .n{background:var(--p600);color:#fff}
+.tut-list .n svg{width:10px;height:10px}
+.tut-list .t{flex:1;min-width:0}
+.tut-list .d{color:var(--text-3,var(--text-2));font-size:12px;font-variant-numeric:tabular-nums}
+.scrim:has(.tut){padding-top:4vh}
+.modal:has(.tut){max-width:96vw}
+@media (max-width:900px){
+  .tut{grid-template-columns:1fr}
+  .tut-list{max-height:none}
+  .tutbtn .long{display:none}
+}

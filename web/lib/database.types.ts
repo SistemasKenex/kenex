@@ -3044,6 +3044,46 @@ export type Database = {
           },
         ]
       }
+      tutorial_videos: {
+        Row: {
+          created_at: string
+          description: string | null
+          duration_s: number | null
+          file_path: string
+          id: string
+          module: string
+          poster_path: string | null
+          position: number
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description?: string | null
+          duration_s?: number | null
+          file_path: string
+          id?: string
+          module: string
+          poster_path?: string | null
+          position?: number
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          duration_s?: number | null
+          file_path?: string
+          id?: string
+          module?: string
+          poster_path?: string | null
+          position?: number
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       user_presence: {
         Row: {
           last_seen_at: string

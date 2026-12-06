@@ -9,8 +9,9 @@ import { CommandK } from './CommandK';
 import { FxRateBadge } from './FxRate';
 import { RoundRobinWidget } from './RoundRobin';
 import { NewVersionBanner } from './NewVersion';
+import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
-import { ACCESS, ROUTES, canAccess, routeFor } from '@/lib/nav';
+import { ACCESS, ROUTES, canAccess, routeFor, type RouteKey } from '@/lib/nav';
 import { ROLE_LABEL } from '@/lib/labels';
 
 export function AdminShell({ children }: { children: ReactNode }) {
@@ -102,7 +103,7 @@ function ShellInner({ children }: { children: ReactNode }) {
       <Nav pathname={pathname} />
       {navOpen ? <div className="nav-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" /> : null}
       <div className="main">
-        <TopBar title={route?.title ?? 'Kenex'} crumb={route?.crumb ?? ''} onSearch={() => setCmdk(true)} onMenu={() => setNavOpen((v) => !v)} navOpen={navOpen} />
+        <TopBar routeKey={route?.key} title={route?.title ?? 'Kenex'} crumb={route?.crumb ?? ''} onSearch={() => setCmdk(true)} onMenu={() => setNavOpen((v) => !v)} navOpen={navOpen} />
         <main className="view" id="view" tabIndex={-1}>
           {body}
         </main>
@@ -157,7 +158,7 @@ function Nav({ pathname }: { pathname: string }) {
   );
 }
 
-function TopBar({ title, crumb, onSearch, onMenu, navOpen }: { title: string; crumb: string; onSearch: () => void; onMenu: () => void; navOpen: boolean }) {
+function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKey?: RouteKey; title: string; crumb: string; onSearch: () => void; onMenu: () => void; navOpen: boolean }) {
   const s = useSession();
   const toast = useToast();
   const [dark, setDark] = useState(false);
@@ -201,6 +202,7 @@ function TopBar({ title, crumb, onSearch, onMenu, navOpen }: { title: string; cr
         <div className="crumb">{crumb}</div>
         <h1>{title}</h1>
       </div>
+      {routeKey && s.status !== 'preview' ? <TutorialButton module={routeKey} title={title} /> : null}
       <div className="seg seg-country" role="group" aria-label="País">
         {s.countries.map((c) => (
           <button

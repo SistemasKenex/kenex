@@ -39,3 +39,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# tutorial studio (local Supabase copy + recordings)
+/tests/tutoriales/sb/supabase/migrations/
+/tests/tutoriales/sb/supabase/.temp/
+/tests/tutoriales/sb/supabase/.branches/
+/tests/tutoriales/out/

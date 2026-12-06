@@ -37,7 +37,7 @@ interface ComposerImage {
   progress: number | null;
   failed: boolean;
 }
-import { brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel } from '@/lib/labels';
+import { brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel, handoffReasonLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
 interface Props {
@@ -457,7 +457,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           <span className="txt">
             <b>Esperando humano</b>
             {waitMin ? ` · el cliente espera hace ${waitTxt(waitMin)}` : ''}
-            {handoff.data?.reason ? ` · motivo: ${handoff.data.reason}` : ''}
+            {handoff.data?.reason ? ` · motivo: ${handoffReasonLabel(handoff.data.reason)}` : ''}
             {!conv.ai_paused && !conv.human_replied_at ? ' · la IA sigue respondiendo hasta que escribas o la tomes' : ''}
           </span>
           {chanInline}

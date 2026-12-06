@@ -96,12 +96,12 @@ export function ChatLinksView() {
                       <code style={{ fontSize: 12 }}>/c/{l.slug}</code>
                     </td>
                     <td data-label="Bandeja">{inboxName.get(l.inbox_id) ?? '—'}</td>
-                    <td data-label="Bienvenida" style={{ maxWidth: 280 }}>
+                    <td data-label="Bienvenida" style={{ maxWidth: 280, minWidth: 180, whiteSpace: 'normal', padding: '6px 10px' }}>
                       <span className="faint" style={{ fontSize: 12.5 }}>
                         {l.welcome_text ? (l.welcome_text.length > 90 ? `${l.welcome_text.slice(0, 90)}…` : l.welcome_text) : 'La del agente'}
                       </span>
                     </td>
-                    <td data-label="Origen / UTM" style={{ fontSize: 12.5 }}>
+                    <td data-label="Origen / UTM" style={{ fontSize: 12.5, maxWidth: 220, whiteSpace: 'normal', overflowWrap: 'anywhere', padding: '6px 10px' }}>
                       {l.source ? <span className="tag">{l.source}</span> : null} <span className="faint">{utmText(l.utm)}</span>
                     </td>
                     <td data-label="Creado" className="faint" style={{ fontSize: 12.5 }}>

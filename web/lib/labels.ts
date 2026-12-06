@@ -82,3 +82,24 @@ export function cardEchoesTitle(body: string | null | undefined, cards: ProductC
     return !!t && (t === b || t.includes(b) || b.includes(t)) && b.length <= t.length + 40;
   });
 }
+
+/** Why the AI handed the conversation to a person (HANDOFF_REASONS in supabase/functions/_shared/agent/types.ts). */
+export const HANDOFF_REASON_LABEL: Record<string, string> = {
+  pide_persona: 'pide hablar con una persona',
+  enojo_reclamo: 'reclamo o cliente molesto',
+  garantia_reclamo: 'garantía',
+  pago_no_reflejado: 'pago no reflejado',
+  cambio_o_cancelacion: 'cambio o cancelación',
+  pedido_no_encontrado: 'pedido no encontrado',
+  identidad_no_verificada: 'identidad no verificada',
+  venta_especial: 'venta especial o al mayor',
+  pago_asistido: 'pago asistido',
+  kb_sin_respuesta: 'sin respuesta en la base de conocimiento',
+  fuera_de_alcance_repetido: 'fuera de alcance',
+  verificador_bloqueo: 'bloqueo del verificador',
+  nota_de_voz_ininteligible: 'nota de voz ininteligible',
+  refusal: 'la IA no pudo responder',
+  error_sistema: 'error del sistema',
+  otro: 'otro',
+};
+export const handoffReasonLabel = (r: string | null | undefined): string => (r ? (HANDOFF_REASON_LABEL[r] ?? r.replace(/_/g, ' ')) : '');

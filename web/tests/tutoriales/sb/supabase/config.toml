@@ -1,0 +1,48 @@
+# Local Supabase for the tutorial studio ONLY (demo data, never production).
+# Ports 556xx so it can run next to other local Supabase projects (54321 is often taken).
+# `node tests/tutoriales/estudio.mjs preparar` copies ../../../../supabase/migrations here and starts it.
+project_id = "kenex-tutoriales"
+
+[api]
+enabled = true
+port = 55621
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 55622
+shadow_port = 55620
+major_version = 17
+
+[db.seed]
+enabled = false
+
+[realtime]
+enabled = true
+
+[studio]
+enabled = false
+port = 55623
+
+[analytics]
+enabled = false
+port = 55627
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:3107"
+enable_signup = false
+
+[auth.email]
+# true = the email/password provider is ON (the CLI maps this to EXTERNAL_EMAIL_ENABLED);
+# public sign-up stays off through [auth] enable_signup = false.
+enabled = true
+enable_confirmations = false
+
+[edge_runtime]
+enabled = false
