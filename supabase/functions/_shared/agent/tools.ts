@@ -9,7 +9,7 @@
 // unverified person.
 
 import type Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
-import { type CatalogItem, cardName, compatibilityOf, fitsModel, waterLabelEs } from "../catalog.ts";
+import { type CatalogItem, cardName, compatibilityOf, detailMatches, fitsModel, waterLabelEs } from "../catalog.ts";
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
@@ -421,7 +421,11 @@ export class ToolExecutor {
         nota: "Sin productos disponibles con esos criterios. No inventes: ofrece alternativas buscando con menos filtros o pregunta qué prefiere.",
       };
     }
-    return { resultados: await Promise.all(items.map((i) => this.itemSummary(i))) };
+    const resultados = await Promise.all(items.map(async (i) => {
+      const enLaFicha = detailMatches(i, filters.q);
+      return enLaFicha.length ? { ...(await this.itemSummary(i)), en_la_ficha: enLaFicha } : await this.itemSummary(i);
+    }));
+    return { resultados };
   }
 
   private async catalogProduct(productId: string): Promise<ToolResult> {

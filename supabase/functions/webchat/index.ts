@@ -192,6 +192,29 @@ Deno.serve(async (req) => {
         if (!r.duplicate && (r.ai_active ?? r.handled_by === "ai")) wakeAgent(r.conversation_id, Number(r.debounce_ms ?? 2000));
         return json(req, { message: r.message ?? null, duplicate: !!r.duplicate });
       }
+      // Satisfaction survey (0448): answered from the chat buttons or from the /s/<token> page (WhatsApp, Instagram).
+      // The survey token is the only key (unguessable, 36 hex); no chat session needed.
+      case "csat_get":
+      case "csat_submit": {
+        const token = String(body.token ?? "").toLowerCase();
+        if (!/^[0-9a-f]{36}$/.test(token)) return json(req, { error: "Encuesta no encontrada" }, 404);
+        if (!(await rpc<boolean>("motor_rate_hit", { p_key: `wc-csat:${ip}`, p_window_s: 60, p_max: 30 }))) {
+          return json(req, { error: "Demasiados intentos. Espera un momento." }, 429);
+        }
+        if (body.action === "csat_get") {
+          const r = await rpc<any>("csat_get", { p_token: token });
+          if (r?.error) return json(req, { error: "Encuesta no encontrada" }, 404);
+          return json(req, r);
+        }
+        const score = Number(body.score);
+        const comment = typeof body.comment === "string" ? body.comment.slice(0, 1000) : null;
+        const r = await rpc<any>("csat_submit", { p_token: token, p_score: Number.isInteger(score) ? score : -1, p_comment: comment });
+        if (r?.error) {
+          const msg: Record<string, string> = { bad_score: "Elige un número del 0 al 10.", expired: "Esta encuesta ya venció.", closed: "Ya recibimos tu respuesta. ¡Gracias!" };
+          return json(req, { error: msg[r.error] ?? "Encuesta no encontrada" }, r.error === "bad_score" ? 400 : r.error === "not_found" ? 404 : 409);
+        }
+        return json(req, { ok: true, score: r.score });
+      }
       case "poll": {
         const token = String(body.session_token ?? "");
         if (!token) return json(req, { error: "Faltan datos" }, 400);

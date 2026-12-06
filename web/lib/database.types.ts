@@ -14,55 +14,6 @@ export type Database = {
   }
   public: {
     Tables: {
-      announcements: {
-        Row: {
-          active: boolean
-          brand: string | null
-          country: string
-          created_at: string
-          created_by: string | null
-          details: string
-          ends_on: string | null
-          id: string
-          kind: string
-          starts_on: string
-          title: string
-          updated_at: string
-          updated_by: string | null
-        }
-        ComputedFields: never
-        Insert: {
-          active?: boolean
-          brand?: string | null
-          country: string
-          created_at?: string
-          created_by?: string | null
-          details: string
-          ends_on?: string | null
-          id?: string
-          kind: string
-          starts_on: string
-          title: string
-          updated_at?: string
-          updated_by?: string | null
-        }
-        Update: {
-          active?: boolean
-          brand?: string | null
-          country?: string
-          created_at?: string
-          created_by?: string | null
-          details?: string
-          ends_on?: string | null
-          id?: string
-          kind?: string
-          starts_on?: string
-          title?: string
-          updated_at?: string
-          updated_by?: string | null
-        }
-        Relationships: []
-      }
       absences: {
         Row: {
           created_at: string
@@ -260,6 +211,77 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "countries"
             referencedColumns: ["code"]
+          },
+        ]
+      }
+      announcements: {
+        Row: {
+          active: boolean
+          brand: string | null
+          country: string
+          created_at: string
+          created_by: string | null
+          details: string
+          ends_on: string | null
+          id: string
+          kind: string
+          starts_on: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          brand?: string | null
+          country: string
+          created_at?: string
+          created_by?: string | null
+          details: string
+          ends_on?: string | null
+          id?: string
+          kind: string
+          starts_on: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          active?: boolean
+          brand?: string | null
+          country?: string
+          created_at?: string
+          created_by?: string | null
+          details?: string
+          ends_on?: string | null
+          id?: string
+          kind?: string
+          starts_on?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "announcements_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "announcements_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "announcements_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -1615,6 +1637,7 @@ export type Database = {
           ai_paused: boolean
           assigned_at: string | null
           assignee_user_id: string | null
+          awaiting_advisor: boolean | null
           brand: string | null
           campaign_id: string | null
           campaign_recipient_id: string | null
@@ -1626,6 +1649,7 @@ export type Database = {
           created_at: string
           first_reply_at: string | null
           handled_by: string
+          human_replied_at: string | null
           id: string
           identity_level: number
           inbox_id: string
@@ -1637,7 +1661,6 @@ export type Database = {
           last_message_direction: string | null
           last_message_kind: string | null
           last_message_preview: string | null
-          awaiting_advisor: boolean
           number: number
           order_refs: string[]
           outcome: string | null
@@ -1662,6 +1685,7 @@ export type Database = {
           ai_paused?: boolean
           assigned_at?: string | null
           assignee_user_id?: string | null
+          awaiting_advisor?: never
           brand?: string | null
           campaign_id?: string | null
           campaign_recipient_id?: string | null
@@ -1673,6 +1697,7 @@ export type Database = {
           created_at?: string
           first_reply_at?: string | null
           handled_by?: string
+          human_replied_at?: string | null
           id?: string
           identity_level?: number
           inbox_id: string
@@ -1707,6 +1732,7 @@ export type Database = {
           ai_paused?: boolean
           assigned_at?: string | null
           assignee_user_id?: string | null
+          awaiting_advisor?: never
           brand?: string | null
           campaign_id?: string | null
           campaign_recipient_id?: string | null
@@ -1718,6 +1744,7 @@ export type Database = {
           created_at?: string
           first_reply_at?: string | null
           handled_by?: string
+          human_replied_at?: string | null
           id?: string
           identity_level?: number
           inbox_id?: string
@@ -1905,6 +1932,145 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "countries"
             referencedColumns: ["code"]
+          },
+        ]
+      }
+      csat_insights: {
+        Row: {
+          brand: string
+          cost_usd: number | null
+          country: string
+          created_at: string
+          created_by: string | null
+          days: number | null
+          id: string
+          model: string | null
+          n_comments: number
+          result: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          brand?: string
+          cost_usd?: number | null
+          country: string
+          created_at?: string
+          created_by?: string | null
+          days?: number | null
+          id?: string
+          model?: string | null
+          n_comments: number
+          result: NonNullable<Json>
+        }
+        Update: {
+          brand?: string
+          cost_usd?: number | null
+          country?: string
+          created_at?: string
+          created_by?: string | null
+          days?: number | null
+          id?: string
+          model?: string | null
+          n_comments?: number
+          result?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "csat_insights_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      csat_surveys: {
+        Row: {
+          answered_at: string | null
+          assignee_user_id: string | null
+          brand: string | null
+          channel_kind: string
+          close_kind: string
+          comment: string | null
+          contact_id: string | null
+          conversation_id: string
+          country: string
+          created_at: string
+          due_at: string
+          handled_by: string | null
+          id: string
+          is_test: boolean
+          message_id: string | null
+          score: number | null
+          sent_at: string | null
+          skip_reason: string | null
+          stage_key: string | null
+          stage_name: string | null
+          status: string
+          token: string
+        }
+        ComputedFields: never
+        Insert: {
+          answered_at?: string | null
+          assignee_user_id?: string | null
+          brand?: string | null
+          channel_kind: string
+          close_kind: string
+          comment?: string | null
+          contact_id?: string | null
+          conversation_id: string
+          country: string
+          created_at?: string
+          due_at: string
+          handled_by?: string | null
+          id?: string
+          is_test?: boolean
+          message_id?: string | null
+          score?: number | null
+          sent_at?: string | null
+          skip_reason?: string | null
+          stage_key?: string | null
+          stage_name?: string | null
+          status?: string
+          token?: string
+        }
+        Update: {
+          answered_at?: string | null
+          assignee_user_id?: string | null
+          brand?: string | null
+          channel_kind?: string
+          close_kind?: string
+          comment?: string | null
+          contact_id?: string | null
+          conversation_id?: string
+          country?: string
+          created_at?: string
+          due_at?: string
+          handled_by?: string | null
+          id?: string
+          is_test?: boolean
+          message_id?: string | null
+          score?: number | null
+          sent_at?: string | null
+          skip_reason?: string | null
+          stage_key?: string | null
+          stage_name?: string | null
+          status?: string
+          token?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "csat_surveys_assignee_user_id_fkey"
+            columns: ["assignee_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "csat_surveys_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -2460,10 +2626,14 @@ export type Database = {
           created_at: string
           duration_s: number | null
           id: string
+          kind: string | null
           message_id: string | null
           mime: string | null
           purge_after: string | null
+          source: string | null
           storage_path: string | null
+          stt_confidence: number | null
+          stt_error: string | null
           stt_model: string | null
           stt_ms: number | null
           stt_status: string | null
@@ -2478,10 +2648,14 @@ export type Database = {
           created_at?: string
           duration_s?: number | null
           id?: string
+          kind?: string | null
           message_id?: string | null
           mime?: string | null
           purge_after?: string | null
+          source?: string | null
           storage_path?: string | null
+          stt_confidence?: number | null
+          stt_error?: string | null
           stt_model?: string | null
           stt_ms?: number | null
           stt_status?: string | null
@@ -2495,10 +2669,14 @@ export type Database = {
           created_at?: string
           duration_s?: number | null
           id?: string
+          kind?: string | null
           message_id?: string | null
           mime?: string | null
           purge_after?: string | null
+          source?: string | null
           storage_path?: string | null
+          stt_confidence?: number | null
+          stt_error?: string | null
           stt_model?: string | null
           stt_ms?: number | null
           stt_status?: string | null
@@ -3104,8 +3282,8 @@ export type Database = {
           file_path: string
           id: string
           module: string
-          poster_path: string | null
           position: number
+          poster_path: string | null
           title: string
           updated_at: string
         }
@@ -3117,8 +3295,8 @@ export type Database = {
           file_path: string
           id?: string
           module: string
-          poster_path?: string | null
           position?: number
+          poster_path?: string | null
           title: string
           updated_at?: string
         }
@@ -3129,12 +3307,101 @@ export type Database = {
           file_path?: string
           id?: string
           module?: string
-          poster_path?: string | null
           position?: number
+          poster_path?: string | null
           title?: string
           updated_at?: string
         }
         Relationships: []
+      }
+      user_invitations: {
+        Row: {
+          accepted_at: string | null
+          attempts: number
+          country: string | null
+          created_at: string
+          email: string
+          error: string | null
+          full_name: string | null
+          id: string
+          invited_by: string | null
+          link_issued_at: string | null
+          link_type: string
+          max_concurrent: number
+          queues: string[]
+          resend_id: string | null
+          role: string
+          sent_at: string | null
+          status: string
+          updated_at: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          accepted_at?: string | null
+          attempts?: number
+          country?: string | null
+          created_at?: string
+          email: string
+          error?: string | null
+          full_name?: string | null
+          id?: string
+          invited_by?: string | null
+          link_issued_at?: string | null
+          link_type?: string
+          max_concurrent?: number
+          queues?: string[]
+          resend_id?: string | null
+          role: string
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          accepted_at?: string | null
+          attempts?: number
+          country?: string | null
+          created_at?: string
+          email?: string
+          error?: string | null
+          full_name?: string | null
+          id?: string
+          invited_by?: string | null
+          link_issued_at?: string | null
+          link_type?: string
+          max_concurrent?: number
+          queues?: string[]
+          resend_id?: string | null
+          role?: string
+          sent_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_invitations_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "user_invitations_invited_by_fkey"
+            columns: ["invited_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "user_invitations_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_presence: {
         Row: {
@@ -3426,6 +3693,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_ai_usage: {
+        Args: { p_brand: string; p_country: string; p_days: number }
+        Returns: Json
+      }
+      admin_assign_queued: { Args: { p_country: string }; Returns: number }
+      admin_delete_contacts: {
+        Args: { p_contact_ids: string[] }
+        Returns: Json
+      }
       admin_directory: {
         Args: { p_country: string }
         Returns: {
@@ -3464,29 +3740,46 @@ export type Database = {
           reason: string
         }[]
       }
+      admin_round_robin: {
+        Args: { p_country: string }
+        Returns: {
+          absent: boolean
+          eligible: boolean
+          email: string
+          full_name: string
+          has_shifts: boolean
+          in_shift: boolean
+          last_assigned_at: string
+          last_seen_at: string
+          max_concurrent: number
+          next_pos: number
+          online: boolean
+          open_count: number
+          queues_active: number
+          queues_total: number
+          reason: string
+          role: string
+          rr_active: boolean
+          user_id: string
+        }[]
+      }
+      admin_set_round_robin: {
+        Args: { p_active: boolean; p_country: string; p_user_id: string }
+        Returns: number
+      }
       admin_stage_counts: {
-        Args: { p_brand?: string; p_country: string; p_owner?: string; p_vertical?: string }
+        Args: {
+          p_brand?: string
+          p_country: string
+          p_owner?: string
+          p_vertical?: string
+        }
         Returns: {
           ai_count: number
           oldest_entered_at: string
           open_count: number
           stage_id: string
-        }[]
-      }
-      admin_ai_usage: {
-        Args: { p_brand: string; p_country: string; p_days: number }
-        Returns: Json
-      }
-      conversation_transfer_targets: {
-        Args: { p_conversation_id: string }
-        Returns: {
-          absent: boolean
-          full_name: string
-          is_current: boolean
-          online: boolean
-          open_count: number
-          role: string
-          user_id: string
+          waiting_count: number
         }[]
       }
       admin_stage_funnel: {
@@ -3543,6 +3836,56 @@ export type Database = {
         }
       }
       contact_private: { Args: { p_contact_id: string }; Returns: Json }
+      conversation_transfer_targets: {
+        Args: { p_conversation_id: string }
+        Returns: {
+          absent: boolean
+          full_name: string
+          is_current: boolean
+          online: boolean
+          open_count: number
+          role: string
+          user_id: string
+        }[]
+      }
+      csat_dispatch: { Args: { p_limit?: number }; Returns: number }
+      csat_get: { Args: { p_token: string }; Returns: Json }
+      csat_responses: {
+        Args: {
+          p_brand?: string
+          p_country: string
+          p_days?: number
+          p_include_test?: boolean
+        }
+        Returns: {
+          answered_at: string
+          assignee_name: string
+          brand: string
+          channel_kind: string
+          close_kind: string
+          comment: string
+          contact_name: string
+          conversation_id: string
+          conversation_number: number
+          handled_by: string
+          id: string
+          score: number
+          stage_name: string
+        }[]
+      }
+      csat_stats: {
+        Args: {
+          p_brand?: string
+          p_country: string
+          p_days?: number
+          p_include_test?: boolean
+        }
+        Returns: Json
+      }
+      csat_submit: {
+        Args: { p_comment: string; p_score: number; p_token: string }
+        Returns: Json
+      }
       current_fx_rate: { Args: { p_country?: string }; Returns: Json }
       fx_incident: {
         Args: {
@@ -3595,6 +3938,7 @@ export type Database = {
           vertical: string
         }[]
       }
+      motor_ai_budget: { Args: { p_conversation_id: string }; Returns: Json }
       motor_call: {
         Args: { p_body?: Json; p_function: string; p_timeout_ms?: number }
         Returns: number
@@ -3697,6 +4041,17 @@ export type Database = {
       }
       motor_webchat_send: {
         Args: { p_client_msg_id: string; p_text: string; p_token_hash: string }
+        Returns: Json
+      }
+      motor_webchat_send_media: {
+        Args: {
+          p_client_msg_id: string
+          p_duration_s?: number
+          p_kind: string
+          p_storage_path: string
+          p_text?: string
+          p_token_hash: string
+        }
         Returns: Json
       }
       motor_webchat_session: { Args: { p_token_hash: string }; Returns: Json }

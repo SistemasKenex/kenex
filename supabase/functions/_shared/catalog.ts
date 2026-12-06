@@ -409,6 +409,42 @@ export interface CatalogItem {
 }
 
 /** Ranks in-memory items with the same logic the SQL RPC will implement: available → exact model → text score → price. */
+// English or loose words customers use for features -> how the Spanish product pages say them
+const FEATURE_SYNONYMS: Record<string, string[]> = {
+  music: ["musica"], offline: ["sin conexion", "offline"], musica: ["musica"], canciones: ["musica", "canciones"],
+  ai: ["vita ai", "inteligencia artificial"], ia: ["vita ai", "inteligencia artificial"], vita: ["vita ai"], asistente: ["asistente", "vita ai"],
+  hrv: ["hrv", "variabilidad"], variabilidad: ["variabilidad", "hrv"], sueno: ["sueno"], sleep: ["sueno"],
+  llamadas: ["llamadas"], calls: ["llamadas"], gps: ["gps"], mapas: ["mapas"], maps: ["mapas"], oxigeno: ["spo"], spo2: ["spo"],
+  natacion: ["natacion"], nadar: ["natacion"], swim: ["natacion"], voz: ["voz"], alexa: ["alexa"], nfc: ["nfc"], pagos: ["pagos"],
+  bateria: ["bateria"], dias: ["dias de bateria", "dias"], temperatura: ["temperatura"], brujula: ["brujula"], barometro: ["barometro"],
+  audifonos: ["audifonos", "tws"], tws: ["tws"], whatsapp: ["whatsapp"], notificaciones: ["notificaciones"],
+};
+/** Feature words of a query, expanded to how the product pages write them ("offline music" -> "sin conexion", "musica"). */
+export function featureTermsOf(query: string): string[] {
+  const out = new Set<string>();
+  for (const w of foldForSearch(query).split(/[^a-z0-9ñ]+/)) for (const t of FEATURE_SYNONYMS[w] ?? []) out.add(t);
+  return [...out];
+}
+/** Lines of the product page that mention the features the customer asked about (at most `max`), so Nova answers
+ *  from the page instead of the generic knowledge base. */
+export function detailMatches(item: { detail?: string }, query: string, max = 4): string[] {
+  const terms = featureTermsOf(query);
+  if (!terms.length || !item.detail) return [];
+  const lines = item.detail.split(/\s*[•\n]\s*|(?<=[.!?])\s+/).map((l) => l.trim()).filter((l) => l.length > 12);
+  const folded = lines.map((l) => foldForSearch(l));
+  const picked: number[] = [];
+  // every feature asked gets its line first ("HRV en el sueño": the HRV line was crowded out by sleep lines), then the
+  // lines that name the most features
+  for (const t of terms) {
+    const i = folded.findIndex((f, k) => f.includes(t) && !picked.includes(k));
+    if (i >= 0 && !folded.some((f, k) => picked.includes(k) && f.includes(t))) picked.push(i);
+  }
+  const rest = folded.map((f, k) => ({ k, n: terms.filter((t) => f.includes(t)).length })).filter((x) => x.n && !picked.includes(x.k))
+    .sort((x, y) => y.n - x.n || x.k - y.k);
+  for (const x of rest) picked.push(x.k);
+  return picked.slice(0, max).sort((x, y) => x - y).map((k) => (lines[k].length > 260 ? lines[k].slice(0, 257) + "…" : lines[k]));
+}
+
 export function searchCatalog(items: CatalogItem[], input: CatalogFilters): CatalogItem[] {
   const { filters, terms, modelCodes, wantsSmart, size } = expandQuery(input);
   const limit = Math.min(filters.limit ?? 5, 10);
@@ -449,6 +485,12 @@ export function searchCatalog(items: CatalogItem[], input: CatalogFilters): Cata
     for (const t of terms) {
       if (item.searchText.includes(t)) score += t.length > 3 ? 3 : 1;
       if (title.includes(t)) score += 4; // the product itself, not an accessory that lists it as compatible
+    }
+    // features that live only in the product page ("música sin conexión", "VITA AI", "HRV"; 1158, 6-dic)
+    const featureTerms = featureTermsOf(input.q ?? "");
+    if (featureTerms.length && item.detail) {
+      const detail = foldForSearch(item.detail);
+      for (const t of featureTerms) if (!item.searchText.includes(t) && detail.includes(t)) score += 1;
     }
     const accessory = /banda|correa|cargador|protector|cable/.test(foldForSearch(item.productType));
     if (accessory && !terms.some((t) => /banda|correa|cargador|protector|cable|repuesto|accesorio/.test(t))) score -= 3;

@@ -224,8 +224,12 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     if (m.kind !== "text") return { kind: "other", text: m.body ?? m.kind, at: m.created_at };
     return { kind: "text", text: m.body ?? "", at: m.created_at };
   });
-  const history: HistoryItem[] = messages.filter((m) => !m.is_new && AUTHOR[m.author_type])
-    .map((m) => ({ author: AUTHOR[m.author_type], text: messageText(m, mediaByMsg.get(m.id)), at: m.created_at }));
+  // The satisfaction survey (0448) is a system message: Nova sees it so a "9" or a comment right after makes sense.
+  const isCsat = (m: any) => m.author_type === "system" && m.direction === "out" && m.payload?.type === "csat";
+  const history: HistoryItem[] = messages.filter((m) => !m.is_new && (AUTHOR[m.author_type] || isCsat(m)))
+    .map((m) => isCsat(m)
+      ? { author: "agent" as const, text: `[encuesta de satisfacción automática] ${m.body ?? ""}`, at: m.created_at }
+      : { author: AUTHOR[m.author_type], text: messageText(m, mediaByMsg.get(m.id)), at: m.created_at });
 
   // Images go to the model only in the turn where they arrive (cost), plus the last earlier one when the customer
   // points at it ("¿y ese cuánto cuesta?") within 30 minutes.

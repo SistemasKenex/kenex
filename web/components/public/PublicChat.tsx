@@ -8,6 +8,7 @@ import { AGENT_PERSONA, cardEchoesTitle, storeName } from '@/lib/labels';
 import type { ProductCardPayload, WebchatMessage } from '@/lib/types';
 import { bodyHasCheckoutLink, checkoutOf, isCartEvent } from '@/lib/cart';
 import { CardCartActions, CartButton, CartSheet, CheckoutSummary, useWebchatCart, type CartCtl } from './Cart';
+import { CsatForm } from './Csat';
 import { AttachMenu, AudioBubble, ImageBubble, ImagePreviewSheet, Lightbox, mediaOf, prepareImage, RecordingBar, useVoiceRecorder, type Recording } from './Media';
 
 type Local = WebchatMessage & { local?: 'sending' | 'failed' | 'uploading'; progress?: number };
@@ -25,6 +26,12 @@ function brandFrom(slug: string, b?: string | null): 'cubitt' | 'casio' {
   const v = (b ?? '').toLowerCase();
   if (v === 'casio' || v === 'cubitt') return v;
   return slug.toLowerCase().startsWith('casio') ? 'casio' : 'cubitt';
+}
+/** Satisfaction survey message (0448): its payload carries the survey token. */
+function csatTokenOf(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as { type?: unknown; token?: unknown };
+  return p.type === 'csat' && typeof p.token === 'string' && /^[0-9a-f]{36}$/.test(p.token) ? p.token : null;
 }
 function cardsOf(payload: unknown): ProductCardPayload[] {
   if (!payload || typeof payload !== 'object') return [];
@@ -437,6 +444,8 @@ function Bubble({ m, onRetry, cart, onOpenCart, onZoom }: { m: Local; onRetry: (
       </>
     );
   }
+  const csat = csatTokenOf(m.payload);
+  if (csat) return <CsatForm token={csat} intro="¡Gracias por escribirnos!" compact />;
   if (m.kind === 'event' || m.author_type === 'system') return <div className="pub-ev">{m.body}</div>;
   if (m.kind === 'note') return null;
   const mine = m.direction === 'in';

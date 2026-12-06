@@ -82,6 +82,19 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
   return json as T;
 }
 
+/** Satisfaction survey (0448), keyed by the survey token: the chat card and the /s/<token> page use these. */
+export interface CsatState {
+  status: 'sent' | 'answered';
+  score: number | null;
+  comment: string | null;
+  brand: string | null;
+  brand_name: string;
+  expired: boolean;
+  editable: boolean;
+}
+export const csatGet = (token: string) => call<CsatState>({ action: 'csat_get', token });
+export const csatSubmit = (token: string, score: number, comment: string) => call<{ ok: boolean; score: number }>({ action: 'csat_submit', token, score, comment });
+
 const real: WebchatTransport = {
   mock: false,
   start: (i) => call<WebchatStartResponse>({ action: 'start', slug: i.slug, name: i.name || undefined, phone: i.phone || undefined }),

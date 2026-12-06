@@ -1,14 +1,14 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-const PUBLIC_PREFIXES = ['/login', '/c/', '/api/version'];
+const PUBLIC_PREFIXES = ['/login', '/c/', '/s/', '/api/version'];
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((p) => pathname === p.replace(/\/$/, '') || pathname.startsWith(p));
 }
 
 /**
- * Refreshes the Supabase session cookie and protects every route except /login and /c/* (public web chat).
+ * Refreshes the Supabase session cookie and protects every route except /login, /c/* (public web chat) and /s/* (satisfaction survey).
  * Authorization (who sees what) is enforced by RLS in the database, not here.
  */
 export async function proxy(request: NextRequest) {
