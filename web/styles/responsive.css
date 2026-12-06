@@ -28,7 +28,8 @@ svg.i.flip-x {
   .inbox,
   .inbox.side-closed {
     --side-w: 0px;
-    grid-template-columns: 300px minmax(0, 1fr);
+    --list-w: 300px;
+    grid-template-columns: var(--list-w) minmax(0, 1fr);
     transition: none;
   }
   .side-toggle {
@@ -602,5 +603,92 @@ svg.i.flip-x {
   }
   .drawer .db {
     padding: 12px 14px calc(14px + env(safe-area-inset-bottom));
+  }
+}
+
+/* ============ Collapsible nav and conversation list (Gabriel, 6-dic): an arrow on each edge, tablet and desktop ============ */
+.app {
+  position: relative;
+  transition: grid-template-columns 0.26s var(--ease, ease);
+}
+.nav-toggle,
+.list-toggle {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 22px;
+  height: 44px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: var(--sh-xs);
+  transition: left 0.26s var(--ease, ease), background 0.15s, color 0.15s;
+}
+.nav-toggle:hover,
+.list-toggle:hover {
+  background: var(--p50);
+  color: var(--p600);
+}
+.nav-toggle:focus-visible,
+.list-toggle:focus-visible {
+  outline: 2px solid var(--p500);
+  outline-offset: 2px;
+}
+.nav-toggle svg,
+.list-toggle svg {
+  transition: transform 0.26s var(--ease, ease);
+  transform: rotate(180deg);
+}
+.nav-toggle {
+  left: calc(var(--nav-w) - 11px);
+  z-index: 30;
+}
+.list-toggle {
+  left: calc(var(--list-w) - 11px);
+}
+@media (min-width: 768px) {
+  .app.nav-collapsed {
+    --nav-w: 0px;
+  }
+  .app.nav-collapsed .nav {
+    transition: visibility 0s linear 0.26s;
+    overflow: hidden;
+    border-right-color: transparent;
+    visibility: hidden;
+  }
+  .app.nav-collapsed .nav-toggle {
+    left: 4px;
+  }
+  .app.nav-collapsed .nav-toggle svg,
+  .inbox.list-closed .list-toggle svg {
+    transform: none;
+  }
+  .inbox.list-closed,
+  .inbox.list-closed.side-closed {
+    --list-w: 0px;
+  }
+  .inbox.list-closed .col.list {
+    transition: visibility 0s linear 0.26s;
+    overflow: hidden;
+    border-right-color: transparent;
+    visibility: hidden;
+  }
+  /* Closed list: the arrow moves off the nav's arrow (both sit at mid-height). */
+  .inbox.list-closed .list-toggle {
+    left: 14px;
+  }
+  .app.nav-collapsed .inbox.list-closed .list-toggle {
+    left: 30px;
+  }
+}
+@media (max-width: 767px) {
+  .nav-toggle,
+  .list-toggle {
+    display: none;
   }
 }

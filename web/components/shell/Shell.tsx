@@ -13,6 +13,8 @@ import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
 import { ACCESS, ROUTES, canAccess, routeFor, type RouteKey } from '@/lib/nav';
 import { ROLE_LABEL } from '@/lib/labels';
+import { useNavPref } from '@/lib/sidePanelPref';
+import { useMediaQuery } from '@/lib/hooks';
 
 export function AdminShell({ children }: { children: ReactNode }) {
   return (
@@ -33,6 +35,10 @@ function ShellInner({ children }: { children: ReactNode }) {
   // Phones: the nav is an off-canvas drawer opened from the top bar; it closes on every navigation.
   const [navOpen, setNavOpen] = useState(false);
   const [navPath, setNavPath] = useState(pathname);
+  // Tablet and desktop: the nav collapses to nothing from the arrow on its edge, for more room on small screens (Gabriel, 6-dic).
+  const [navShown, toggleNav] = useNavPref(s.userId);
+  const phone = useMediaQuery('(max-width: 767px)');
+  const navHidden = !navShown && !phone;
   if (navPath !== pathname) {
     setNavPath(pathname);
     setNavOpen(false);
@@ -99,8 +105,19 @@ function ShellInner({ children }: { children: ReactNode }) {
     );
 
   return (
-    <div className={`app ${navOpen ? 'nav-open' : ''}`}>
-      <Nav pathname={pathname} />
+    <div className={`app ${navOpen ? 'nav-open' : ''} ${navShown ? '' : 'nav-collapsed'}`}>
+      <Nav pathname={pathname} hidden={navHidden} />
+      <button
+        type="button"
+        className="nav-toggle"
+        onClick={toggleNav}
+        aria-controls="main-nav"
+        aria-expanded={navShown}
+        aria-label={navShown ? 'Ocultar menú' : 'Mostrar menú'}
+        title={navShown ? 'Ocultar menú' : 'Mostrar menú'}
+      >
+        <Icon name="right" size="xs" />
+      </button>
       {navOpen ? <div className="nav-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" /> : null}
       <div className="main">
         <TopBar routeKey={route?.key} title={route?.title ?? 'Kenex'} crumb={route?.crumb ?? ''} onSearch={() => setCmdk(true)} onMenu={() => setNavOpen((v) => !v)} navOpen={navOpen} />
@@ -114,7 +131,7 @@ function ShellInner({ children }: { children: ReactNode }) {
   );
 }
 
-function Nav({ pathname }: { pathname: string }) {
+function Nav({ pathname, hidden }: { pathname: string; hidden: boolean }) {
   const s = useSession();
   const items = ROUTES.filter((r) => canAccess(s.role, r.key));
   const sections: [string, typeof items][] = [
@@ -123,7 +140,7 @@ function Nav({ pathname }: { pathname: string }) {
     ['Supervisión', items.filter((r) => r.section === 'admin')],
   ];
   return (
-    <nav className="nav" id="main-nav" aria-label="Navegación principal">
+    <nav className="nav" id="main-nav" aria-label="Navegación principal" inert={hidden} aria-hidden={hidden || undefined}>
       <div className="brand">
         <span className="wordmark" aria-label="Kenex">
           ken<b>e</b>x

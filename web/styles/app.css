@@ -1015,8 +1015,8 @@
 .pub-lightbox .x{position:absolute;top:max(12px,env(safe-area-inset-top));right:12px;width:38px;height:38px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;cursor:pointer}
 
 /* ---- Inbox: collapsible contact panel ---- */
-.inbox{--side-w:328px;position:relative;grid-template-columns:352px minmax(0,1fr) var(--side-w);transition:grid-template-columns .26s var(--ease,ease)}
-@media (max-width:1380px){.inbox{--side-w:304px;grid-template-columns:332px minmax(0,1fr) var(--side-w)}}
+.inbox{--side-w:328px;--list-w:352px;position:relative;grid-template-columns:var(--list-w) minmax(0,1fr) var(--side-w);transition:grid-template-columns .26s var(--ease,ease)}
+@media (max-width:1380px){.inbox{--side-w:304px;--list-w:332px;grid-template-columns:var(--list-w) minmax(0,1fr) var(--side-w)}}
 .inbox.side-closed{--side-w:0px}
 .inbox .side{min-width:0;transition:opacity .2s ease}
 .inbox.side-closed .side{opacity:0;overflow:hidden;border-left-color:transparent}

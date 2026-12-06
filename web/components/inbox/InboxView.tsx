@@ -7,7 +7,7 @@ import { Thread } from './Thread';
 import { SidePanel } from './SidePanel';
 import { DeleteLeadsDialog, type LeadToDelete } from './DeleteLeadsDialog';
 import { useSession } from '@/lib/session';
-import { useSidePanelPref } from '@/lib/sidePanelPref';
+import { useListPanelPref, useSidePanelPref } from '@/lib/sidePanelPref';
 import { useAsync, useDebounced, useKeyset, useMediaQuery, useNow } from '@/lib/hooks';
 import { useMessageBroadcast, useRealtime } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase/client';
@@ -68,6 +68,8 @@ function StageChip({ conv, stages }: { conv: ConversationListItem; stages: Stage
 export function InboxView() {
   const s = useSession();
   const [sideOpen, toggleSide] = useSidePanelPref(s.userId);
+  // Conversation list collapsible from 768 px up, for more room in the chat on small screens (Gabriel, 6-dic).
+  const [listOpen, toggleList] = useListPanelPref(s.userId);
   const params = useSearchParams();
   const now = useNow(30000);
   const [tab, setTab] = useState<InboxTab>('all');
@@ -91,6 +93,8 @@ export function InboxView() {
   const [mOpen, setMOpen] = useState(() => !!params.get('c'));
   const [sheet, setSheet] = useState(false);
   const sideVisible = compact ? sheet : sideOpen;
+  const phone = useMediaQuery('(max-width: 767px)');
+  const listHidden = !listOpen && !phone;
 
   // Deep links (?c=, ?stage=) from ⌘K or Etapas.
   useEffect(() => {
@@ -283,8 +287,8 @@ export function InboxView() {
   const anyFilter = channel || vertical || stageId || status !== 'active' || q || assignee;
 
   return (
-    <div className={`inbox ${sideOpen ? '' : 'side-closed'} ${mOpen && selected ? 'm-thread' : ''} ${sheet ? 'sheet-open' : ''}`}>
-      <section className="col list" aria-label="Lista de conversaciones">
+    <div className={`inbox ${sideOpen ? '' : 'side-closed'} ${listOpen ? '' : 'list-closed'} ${mOpen && selected ? 'm-thread' : ''} ${sheet ? 'sheet-open' : ''}`}>
+      <section className="col list" id="inbox-list" aria-label="Lista de conversaciones" inert={listHidden} aria-hidden={listHidden || undefined}>
         <div className="list-h">
           <div className="row1">
             <h2>Conversaciones</h2>
@@ -562,6 +566,17 @@ export function InboxView() {
           }}
         />
       ) : null}
+      <button
+        type="button"
+        className="list-toggle"
+        onClick={toggleList}
+        aria-controls="inbox-list"
+        aria-expanded={listOpen}
+        aria-label={listOpen ? 'Ocultar lista de conversaciones' : 'Mostrar lista de conversaciones'}
+        title={`${listOpen ? 'Ocultar' : 'Mostrar'} lista de conversaciones ([)`}
+      >
+        <Icon name="right" size="xs" />
+      </button>
       <button
         type="button"
         className="side-toggle"
