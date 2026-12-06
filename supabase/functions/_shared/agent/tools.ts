@@ -9,7 +9,7 @@
 // unverified person.
 
 import type Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
-import { type CatalogItem, cardName, waterLabelEs } from "../catalog.ts";
+import { type CatalogItem, cardName, compatibilityOf, fitsModel, waterLabelEs } from "../catalog.ts";
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
@@ -341,6 +341,7 @@ export class ToolExecutor {
       ...(item.gender ? { genero: item.gender } : {}),
       ...(water ? { agua: water } : {}),
       specs: item.specs.bullets.slice(0, 3),
+      ...compatView(item),
       variantes: await this.variantView(item),
       ...(item.variants.length > 6 ? { mas_variantes: item.variants.length - 6 } : {}),
     };
@@ -384,17 +385,34 @@ export class ToolExecutor {
     if (!item) return { error: "Producto no encontrado en el catálogo." };
     const base = await this.itemSummary(item);
     const siblings = this.input.brand === "casio" ? await this.ports.catalog.siblings(item.productGid) : [];
+    const accessories = await this.compatibleAccessories(item);
     siblings.forEach((s) => this.remember(s));
     return {
       ...base,
       specs: item.specs.bullets,
       ...(item.specs.caseMm ? { caja: item.specs.caseMm } : {}),
+      ...(accessories.length ? { accesorios_compatibles: accessories } : {}),
       otros_colores: await Promise.all(siblings.slice(0, 6).map(async (s) => ({
         product_id: productIdOf(s.productGid),
         nombre: cardName(s),
         variantes: await this.variantView(s, 1),
       }))),
     };
+  }
+
+  /** Accessories of the store whose description lists this model (adaptador, pedal, base…). */
+  private async compatibleAccessories(item: CatalogItem) {
+    if (!item.modelNorm || compatibilityOf(item).codes.length) return []; // an accessory itself: no list
+    const code = item.variants[0]?.sku ?? item.modelNorm;
+    const found = await this.ports.catalog.search({ brand: this.input.brand, q: code, onlyAvailable: false, limit: 10 });
+    const fits = found.filter((x) => x.productGid !== item.productGid && fitsModel(compatibilityOf(x), item.modelNorm!));
+    fits.forEach((x) => this.remember(x));
+    return fits.map((x) => ({
+      product_id: productIdOf(x.productGid),
+      nombre: cardName(x),
+      precio_usd: x.variants[0]?.priceUsd ?? null,
+      disponible: x.variants.some((v) => v.available),
+    }));
   }
 
   private async findVariant(productId: string, variantId: string) {
@@ -858,4 +876,13 @@ function maskArgs(a: Record<string, any>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(a ?? {}) };
   if ("doc_last4" in out) out.doc_last4 = out.doc_last4 ? "****" : null;
   return out;
+}
+
+/** "compatible_con" for accessories (models listed in the store's own description). */
+function compatView(item: CatalogItem): { compatible_con?: string[]; compatible_con_series?: string[] } {
+  const c = compatibilityOf(item);
+  return {
+    ...(c.codes.length ? { compatible_con: c.codes.slice(0, 80) } : {}),
+    ...(c.series.length ? { compatible_con_series: c.series } : {}),
+  };
 }

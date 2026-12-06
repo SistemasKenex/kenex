@@ -130,11 +130,56 @@ export function familyCode(sku: string | null | undefined): string | null {
 export function extractModelCodes(query: string): string[] {
   const out = new Set<string>();
   const q = query.toUpperCase();
-  for (const m of q.matchAll(/\b([A-Z]{1,5})[\s-]?(\d{1,5}[A-Z]{0,5}(?:-[A-Z0-9]{1,4}|\s?\d[A-Z0-9]{0,3})?)\b/g)) {
+  // Optional letter after the dash: LK-S250, CT-S100, PX-S1000, AD-E95100L, GMW-B5000 (before: "S250", "B5000").
+  for (const m of q.matchAll(/\b([A-Z]{1,5})[\s-]?([A-Z]?\d{1,5}[A-Z]{0,5}(?:-[A-Z0-9]{1,4}|\s?\d[A-Z0-9]{0,3})?)\b/g)) {
     const norm = modelNorm(m[1] + m[2]);
     if (/\d/.test(norm) && norm.length >= 3) out.add(norm);
   }
   return [...out];
+}
+
+// ── accessory compatibility (from the store's own descriptions) ────────────
+
+export interface Compatibility {
+  codes: string[]; // display form, e.g. "LK-S250"
+  norms: Set<string>; // modelNorm of each code
+  series: string[]; // series the description names without a number, e.g. "CDP-S", "PX-S"
+}
+
+const COMPAT_MARKERS = /(?:para los siguientes modelos|compatible(?:s)? con|para privia|para los modelos|para el modelo|modelos compatibles)\s*:?\s*([^.]{3,1200})/g;
+const compatCache = new WeakMap<object, Compatibility>();
+
+/** Models an accessory lists as compatible ("Adaptador … para los siguientes modelos: ct-s100, lk-s250…", "compatible con
+ *  px-s1000 y px-s3000", "compatible con cdp-s, px-s"). Gabriel, 6-dic: Nova could not say which adapter fits the LK-S250
+ *  although the AD-E95100L description lists it. */
+export function compatibilityOf(item: { searchText: string }): Compatibility {
+  const hit = compatCache.get(item);
+  if (hit) return hit;
+  const codes: string[] = [];
+  const norms = new Set<string>();
+  const series: string[] = [];
+  for (const m of item.searchText.matchAll(COMPAT_MARKERS)) {
+    const seg = m[1].toUpperCase();
+    for (const t of seg.matchAll(/\b([A-Z]{1,5}-?[A-Z]?\d{1,5}[A-Z]{0,4}(?:IN)?)\b/g)) {
+      const n = modelNorm(t[1]);
+      if (/\d/.test(n) && !norms.has(n)) {
+        norms.add(n);
+        codes.push(t[1]);
+      }
+    }
+    for (const t of seg.matchAll(/\b([A-Z]{2,4})-([A-Z])\b(?![\d-])/g)) series.push(`${t[1]}-${t[2]}`);
+  }
+  const out = { codes, norms, series };
+  compatCache.set(item, out);
+  return out;
+}
+
+/** True when the accessory lists this model (exact or by series, e.g. "PX-S" covers PX-S1100). */
+export function fitsModel(c: Compatibility, norm: string): boolean {
+  if (c.norms.has(norm) || c.series.some((s) => norm.startsWith(modelNorm(s)))) return true;
+  // color suffix of the product SKU: the list says "ct-s200", the product is CT-S200BK / PX-S1000WE
+  for (const n of c.norms) if (norm.startsWith(n) && /^[A-Z]{1,3}$/.test(norm.slice(n.length))) return true;
+  return false;
 }
 
 // ── specs from description ────────────────────────────────────────────────
@@ -348,12 +393,17 @@ export function searchCatalog(items: CatalogItem[], input: CatalogFilters): Cata
     }
     if (filters.category && !categoryMatches(item, filters.category)) continue;
     let score = 0;
-    if (modelCodes.length && item.modelNorm) {
-      for (const c of modelCodes) {
-        if (item.modelNorm === c) score += 100;
-        else if (item.modelNorm.startsWith(c)) score += 60;
+    if (modelCodes.length) {
+      if (item.modelNorm) {
+        for (const c of modelCodes) {
+          if (item.modelNorm === c) score += 100;
+          else if (item.modelNorm.startsWith(c)) score += 60;
+        }
       }
-      if (score === 0 && modelCodes.length && !terms.some((t) => item.searchText.includes(t))) continue;
+      // accessory whose description lists the model the customer named
+      const compat = compatibilityOf(item);
+      if (modelCodes.some((c) => fitsModel(compat, c))) score += 50;
+      if (score === 0 && !terms.some((t) => item.searchText.includes(t))) continue;
     }
     const title = foldForSearch(item.title);
     for (const t of terms) {
