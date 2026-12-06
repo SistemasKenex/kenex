@@ -83,9 +83,9 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 
 ### Cobro por método de pago (decidido por Gabriel 6-dic, en producción)
 `cart_checkout(metodo, cliente)` (`_shared/agent/tools.ts`, `PAY_METHODS`). Nova pregunta cómo paga y:
-- **Pago Móvil, transferencia en Bs, Cashea, efectivo en divisas** → traspaso `pago_asistido` (lo hace la herramienta, con carrito, subtotal y datos en el resumen): el asesor envía datos y pide el comprobante, genera el link manual de Cashea o coordina el efectivo (solo Caracas).
+- **Pago Móvil, transferencia en Bs, Cashea, efectivo en divisas, Zelle/Venmo/Banesco Panamá y depósito (solo Casio)** (Zelle y depósito pasaron a asesor el 6-dic por pedido de Gabriel) → traspaso `pago_asistido` (lo hace la herramienta, con carrito, subtotal y datos en el resumen): el asesor envía datos y pide el comprobante, genera el link manual de Cashea o coordina el efectivo (solo Caracas).
 - **Débito inmediato, tarjeta nacional** → `bsCheckoutLink`: `/cart/clear?return_to=/cart/add?items[n][id]…&return_to=/pages/checkout` (vacía el carrito viejo y cae en el checkout en Bs de checkout-app). Esa página no acepta datos por URL: el cliente los llena.
-- **PayPal, Zelle/Venmo/Banesco Panamá, tarjeta en divisas y depósito (solo Casio)** → `usdCheckoutLink`: permalink sin `storefront=true` + `checkout[email]` y `checkout[shipping_address][…]` (correo, nombre, apellido, dirección, ciudad, estado → zona, código postal de 4 dígitos, teléfono). Probado en las dos tiendas: llegan todos los campos.
+- **PayPal y tarjeta en divisas (solo Casio)** → `usdCheckoutLink`: permalink sin `storefront=true` + `checkout[email]` y `checkout[shipping_address][…]` (correo, nombre, apellido, dirección, ciudad, estado → zona, código postal de 4 dígitos, teléfono). Probado en las dos tiendas: llegan todos los campos.
 - El link va en el payload `cart_checkout` (botón en la web; WhatsApp e Instagram lo agregan al final del texto). Si el modelo omite correo o teléfono se toman de lo que escribió el cliente; si omite la dirección se le pide que la copie. `tool_calls.args.cliente` guarda solo qué campos llegaron.
 - Shopify sigue en solo lectura (no se crean borradores). Pruebas automatizadas seguidas contra las tiendas disparan un 429 "Your connection needs to be verified" de Shopify por un rato.
 

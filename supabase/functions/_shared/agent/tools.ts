@@ -47,9 +47,11 @@ const PAY_METHODS: Record<string, { route: "asesor" | "bs" | "usd"; label: strin
   debito_inmediato: { route: "bs", label: "débito inmediato" },
   tarjeta_nacional: { route: "bs", label: "tarjeta nacional de débito o crédito" },
   paypal: { route: "usd", label: "PayPal" },
-  zelle: { route: "usd", label: "Zelle, Venmo o Banesco Panamá", after: "Después de pagar, confirma el pago por WhatsApp." },
+  // Zelle/Venmo/Banesco Panamá and bank deposit go to an advisor (Gabriel, 6-dic): they send the account details and
+  // check the payment by hand
+  zelle: { route: "asesor", label: "Zelle, Venmo o Banesco Panamá", customer: "Dile que un asesor le escribirá por aquí con los datos para pagar por Zelle, Venmo o Banesco Panamá y le pedirá el comprobante para procesar su pedido.", advisor: "Enviar los datos de Zelle, Venmo o Banesco Panamá, pedir el comprobante y procesar la orden en el admin." },
   tarjeta_usd: { route: "usd", label: "tarjeta en divisas (Sigma Pay)", onlyBrand: "casio", after: "Tu banco puede pedirte un código de autorización de la transacción." },
-  deposito_usd: { route: "usd", label: "depósito bancario", onlyBrand: "casio" },
+  deposito_usd: { route: "asesor", label: "depósito bancario", onlyBrand: "casio", customer: "Dile que un asesor le escribirá por aquí con los datos para el depósito y le pedirá el comprobante para procesar su pedido.", advisor: "Enviar los datos para el depósito bancario, pedir el comprobante y procesar la orden en el admin." },
 };
 
 const obj = (properties: Record<string, unknown>, required: string[] = [], description?: string) => ({
@@ -107,9 +109,9 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     name: "cart_checkout",
     description:
       "Cuando el cliente quiere pagar. Primero pregúntale cómo va a pagar y llama con ese método: " +
-      "pago_movil, transferencia_bs, cashea o efectivo_usd → pasa la conversación a un asesor, que cierra el pago (la herramienta hace el traspaso); " +
+      "pago_movil, transferencia_bs, cashea, efectivo_usd, zelle (también Venmo o Banesco Panamá) o deposito_usd → pasa la conversación a un asesor, que cierra el pago (la herramienta hace el traspaso); " +
       "debito_inmediato o tarjeta_nacional → link directo al pago en bolívares de la tienda; " +
-      "paypal, zelle (también Venmo o Banesco Panamá), tarjeta_usd o deposito_usd → link del pago en divisas con sus datos ya llenos (pide antes correo, nombre, apellido y teléfono, y la dirección si es envío). " +
+      "paypal o tarjeta_usd → link del pago en divisas con sus datos ya llenos (pide antes correo, nombre, apellido y teléfono, y la dirección si es envío). " +
       "Si el cliente eligió productos que aún no están en el carrito, agrégalos antes con cart_update. Verifica el carrito en vivo.",
     input_schema: obj({
       metodo: {

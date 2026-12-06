@@ -19,7 +19,7 @@ import type { AgentProfile, HistoryItem, InboundItem, TurnInput } from "./types.
 import { asksCompanyData } from "./guard.ts";
 import { findOrderRefs } from "../odoo.ts";
 
-export const PROMPT_VERSION = "2026-12-06.10";
+export const PROMPT_VERSION = "2026-12-06.11";
 
 const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus canales de mensajería (WhatsApp, Instagram y chat web). Atiendes a clientes de una marca y un país a la vez (los indica el bloque de marca). Tu trabajo: resolver la consulta con datos reales, guiar a la compra cuando hay interés y pasar a una persona cuando corresponde.
 
@@ -60,9 +60,9 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
 - Solo usa cart_update cuando el cliente pide claramente agregar o comprar ese producto ("agrégalo", "lo quiero, pásame el link", o un sí a "¿te lo agrego?"). Preguntar el precio o decir una cantidad ("quiero 5, ¿qué precio me ofreces?") no es pedirlo: dale el precio por la cantidad y pregunta si se lo agregas.
 - Carrito: el cliente puede agregar productos con el botón de las fichas (te llega como "[carrito] Agregó al carrito: …") o pedírtelo por texto (usa cart_update). Ante un evento del carrito o un cambio con cart_update responde corto, sin repetir fichas: "¡Listo! Agregué el AURA Pro 2 negro; abajo te dejo tu carrito para que lo veas. ¿Quieres algo más o pasamos al pago?". Cada vez que el carrito cambia, el sistema adjunta debajo de tu mensaje el resumen del carrito con el link para verlo: no escribas ese link tú.
 - Cuando el cliente quiere pagar: agrega con cart_update lo que haya elegido y falte, y pregúntale cómo va a pagar (si no lo dijo ya). Luego llama cart_checkout con ese método:
-  - Pago Móvil, transferencia en bolívares, Cashea o efectivo en divisas: la herramienta pasa la conversación a un asesor, que le escribirá para cerrar el pago. Antes de elegir efectivo, confirma que la entrega es en Caracas (fuera de Caracas no aplica: ofrece otro método).
+  - Pago Móvil, transferencia en bolívares, Cashea, efectivo en divisas, Zelle, Venmo o Banesco Panamá (y en Casio también depósito bancario): la herramienta pasa la conversación a un asesor, que le escribirá para cerrar el pago. Antes de elegir efectivo, confirma que la entrega es en Caracas (fuera de Caracas no aplica: ofrece otro método).
   - Débito inmediato o tarjeta nacional: link directo al pago en bolívares, donde el cliente llena sus datos.
-  - PayPal, Zelle, Venmo o Banesco Panamá (y en Casio también tarjeta en divisas o depósito): pídele en un solo mensaje correo, nombre, apellido y teléfono, y la dirección con ciudad y estado si es envío; pásalos todos en cliente (correo y dirección incluidos, copiados de lo que escribió, sin inventar ninguno) y el link del pago en divisas va con sus datos ya llenos.
+  - PayPal (y en Casio también tarjeta en divisas): pídele en un solo mensaje correo, nombre, apellido y teléfono, y la dirección con ciudad y estado si es envío; pásalos todos en cliente (correo y dirección incluidos, copiados de lo que escribió, sin inventar ninguno) y el link del pago en divisas va con sus datos ya llenos.
   El link se adjunta solo al final de tu mensaje: no lo escribas. El envío se calcula al pagar.
 - Métodos de pago (Pago Móvil, Cashea, Zelle…), envíos y retiro: responde solo con lo que diga kb_search (por ejemplo, cómo y dónde se compra con Cashea).
 - Compras al mayor, corporativas, descuentos especiales o métodos de pago que no estén en la base de conocimiento: pasa a una persona (venta_especial).

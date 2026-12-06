@@ -451,14 +451,26 @@ Deno.test("cart: checkout by payment method (Bs direct, divisas pre-filled, ases
   p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
   await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
   client = fakeClient([
-    toolUse("cart_checkout", { metodo: "zelle", cliente: { nombre: "Ana", apellido: "Pérez" } }, "tu_1"),
-    final({ text: "¡Listo! Subtotal USD 59. Pagas en divisas con Zelle, Venmo o Banesco Panamá.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+    toolUse("cart_checkout", { metodo: "paypal", cliente: { nombre: "Ana", apellido: "Pérez" } }, "tu_1"),
+    final({ text: "¡Listo! Subtotal USD 59. Pagas en divisas con PayPal.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
   ]);
   r = await new HaikuAgentEngine({ client }).runTurn(input("Ana Pérez, ana.perez@example.com, 0414-123-4567", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
   const co4 = new URL(r.reply!.cartCheckout!.url);
   assertEquals(co4.searchParams.get("checkout[email]"), "ana.perez@example.com");
   assertEquals(co4.searchParams.get("checkout[shipping_address][phone]"), "0414-123-4567");
   assertEquals(JSON.stringify(r.toolCalls[0].args).includes("Ana"), false);
+
+  // 5) Zelle / Venmo / Banesco Panamá go to an advisor (Gabriel, 6-dic): handoff, no link
+  p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
+  await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
+  client = fakeClient([
+    toolUse("cart_checkout", { metodo: "zelle" }, "tu_1"),
+    final({ text: "¡Perfecto! Un asesor te escribirá por aquí con los datos para pagar por Zelle y te pedirá el comprobante.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+  ]);
+  r = await new HaikuAgentEngine({ client }).runTurn(input("por zelle", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  assertEquals(r.handoff?.reason, "pago_asistido", JSON.stringify(r.guardFlags));
+  assert(r.handoff!.summary.includes("Zelle"), r.handoff!.summary);
+  assertEquals(r.reply?.cartCheckout ?? null, null);
 });
 
 Deno.test("cart: every change attaches the cart summary with the cart-page link", async () => {
