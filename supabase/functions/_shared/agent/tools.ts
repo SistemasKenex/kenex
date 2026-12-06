@@ -684,6 +684,10 @@ export class ToolExecutor {
       fecha: o.date,
       estado: o.stateEs,
       ...(access === "full" ? { monto_total: o.amountTotal, moneda: o.currency, facturacion: o.invoiceStatusEs } : {}),
+      // seen 6-dic: asked "¿ya tiene factura?", Nova answered "sí" with no number nor payment state
+      ...(access === "full" && (o.invoiceStatus === "invoiced" || o.invoiceStatus === "upselling")
+        ? { factura_detalle: "si el cliente pregunta por la factura, llama odoo_invoice_status y dale número, fecha y estado de pago" }
+        : {}),
     };
   }
 
