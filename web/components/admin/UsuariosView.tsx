@@ -6,7 +6,7 @@ import { effectiveRole, useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { fetchQueues, fetchTeam, ROLE_ORDER, setQueueMember, updateMembership, type TeamMember } from '@/lib/data/admin';
 import { dateTime, errMsg, fmt } from '@/lib/format';
-import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
+import { ROLE_LABEL, ROLE_PILL, brandLabel } from '@/lib/labels';
 import { supabase } from '@/lib/supabase/client';
 import type { Membership, Role } from '@/lib/types';
 import { PRESENCE_LABEL, PRESENCE_PILL, presenceOf } from './EquipoView';
@@ -254,6 +254,11 @@ export function UsuariosView() {
                           </span>
                         ))}
                         {m.profile.is_platform_admin ? <span className="pill line">Plataforma</span> : null}
+                        {ms.some((x) => x.role !== 'admin' && x.brands?.length === 1) ? (
+                          <span className="pill line" title="Solo ve esta marca">
+                            Solo {brandLabel(ms.find((x) => x.brands?.length === 1)!.brands![0])}
+                          </span>
+                        ) : null}
                       </td>
                       <td data-label="País" style={{ fontSize: 12.5 }}>{ms.map((x) => x.country ?? 'Todos').join(', ')}</td>
                       <td data-label="Tope" style={{ textAlign: 'right' }}>{fmt(Math.max(0, ...ms.map((x) => x.max_concurrent ?? 0)))}</td>
@@ -577,8 +582,10 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
       for (const r of rows) {
         const orig = member.memberships.find((x) => x.id === r.id);
         if (!orig) continue;
-        if (orig.role !== r.role || orig.max_concurrent !== r.max_concurrent || orig.active !== r.active) {
-          await updateMembership(r.id, { role: r.role, max_concurrent: r.max_concurrent, active: r.active });
+        const brands = r.role === 'admin' ? null : (r.brands?.length ? r.brands : null);
+        const brandsChanged = (orig.brands ?? null)?.join(',') !== brands?.join(',');
+        if (orig.role !== r.role || orig.max_concurrent !== r.max_concurrent || orig.active !== r.active || brandsChanged) {
+          await updateMembership(r.id, { role: r.role, max_concurrent: r.max_concurrent, active: r.active, ...(brandsChanged ? { brands } : {}) });
         }
       }
       onSaved();
@@ -602,7 +609,7 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
 
   return (
     <Modal title={member.profile.full_name ?? member.profile.email ?? 'Usuario'} onClose={onClose} width={560}>
-      <h4 style={{ margin: '0 0 8px' }}>Rol y tope</h4>
+      <h4 style={{ margin: '0 0 8px' }}>Rol, marcas y tope</h4>
       {rows.map((r) => (
         <div key={r.id} className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
           <span className="tag">{r.country ?? 'Todos los países'}</span>
@@ -626,6 +633,19 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
               onChange={(e) => patch(r.id, { max_concurrent: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })}
             />
           </label>
+          <select
+            className="sel"
+            style={{ width: 150 }}
+            value={r.role === 'admin' || !r.brands?.length ? 'all' : r.brands.length > 1 ? 'all' : r.brands[0]}
+            disabled={!s.isAdmin || isSelf || r.role === 'admin'}
+            onChange={(e) => patch(r.id, { brands: e.target.value === 'all' ? null : [e.target.value] })}
+            aria-label="Marcas que ve"
+            title={r.role === 'admin' ? 'Un admin siempre ve ambas marcas' : 'Con una sola marca solo ve esa marca en todo el sistema y el reparto solo le asigna esa marca'}
+          >
+            <option value="all">Ambas marcas</option>
+            <option value="cubitt">Solo Cubitt</option>
+            <option value="casio">Solo Casio</option>
+          </select>
           <label className="row" style={{ gap: 6, fontSize: 12.5 }}>
             <Toggle checked={r.active} onChange={(v) => patch(r.id, { active: v })} label="Membresía activa" disabled={!s.isAdmin || isSelf} />
             Activa
@@ -666,7 +686,7 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
           Cerrar
         </button>
         <button className="btn pri" onClick={saveMemberships} disabled={busy || !s.canSupervise}>
-          {busy ? 'Guardando…' : 'Guardar rol y tope'}
+          {busy ? 'Guardando…' : 'Guardar cambios'}
         </button>
       </div>
     </Modal>

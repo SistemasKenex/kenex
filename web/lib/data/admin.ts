@@ -237,7 +237,7 @@ export async function fetchAssignmentEvents(country: string, limit = 30): Promis
   if (error) throw error;
   return (data ?? []) as AssignmentEvent[];
 }
-export async function updateMembership(id: string, patch: Partial<Pick<Membership, 'role' | 'max_concurrent' | 'active' | 'country'>>): Promise<void> {
+export async function updateMembership(id: string, patch: Partial<Pick<Membership, 'role' | 'max_concurrent' | 'active' | 'country' | 'brands'>>): Promise<void> {
   const { error } = await supabase().from('memberships').update(patch).eq('id', id);
   if (error) throw error;
 }

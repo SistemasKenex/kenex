@@ -187,11 +187,12 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
     }
   };
   const name = s.profile?.full_name || s.email || (s.status === 'preview' ? 'Vista previa' : '…');
-  const brands: [BrandFilter, string][] = [
+  // Only the brands this user may see (0446): one brand = one tab; "Todas" only with both.
+  const brands = ([
     ['all', 'Todas'],
     ['cubitt', 'Cubitt'],
     ['casio', 'Casio'],
-  ];
+  ] as [BrandFilter, string][]).filter(([k]) => !s.allowedBrands || (k === 'all' ? s.allowedBrands.length > 1 : s.allowedBrands.includes(k)));
   const showPresence = s.role === 'agent' || s.role === 'supervisor';
   return (
     <header className="top">

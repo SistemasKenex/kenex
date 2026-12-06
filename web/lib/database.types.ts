@@ -2525,6 +2525,7 @@ export type Database = {
       memberships: {
         Row: {
           active: boolean
+          brands: string[] | null
           country: string | null
           created_at: string
           id: string
@@ -2536,6 +2537,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           active?: boolean
+          brands?: string[] | null
           country?: string | null
           created_at?: string
           id?: string
@@ -2546,6 +2548,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          brands?: string[] | null
           country?: string | null
           created_at?: string
           id?: string

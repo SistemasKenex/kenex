@@ -14,6 +14,8 @@ export interface Session {
   email: string | null;
   profile: Profile | null;
   memberships: Membership[];
+  /** Brands this user may see in the selected country (0446); null = both. */
+  allowedBrands: string[] | null;
   countries: Country[]; // countries the user can operate (active ones first)
   allCountries: Country[];
   country: string; // selected country code
@@ -103,7 +105,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const uid = u.user.id;
         const [p, m, c] = await Promise.all([
           sb.from('profiles').select('id, full_name, email, avatar_url, is_platform_admin, active').eq('id', uid).maybeSingle(),
-          sb.from('memberships').select('id, user_id, country, role, max_concurrent, active').eq('user_id', uid).eq('active', true),
+          sb.from('memberships').select('id, user_id, country, role, max_concurrent, active, brands').eq('user_id', uid).eq('active', true),
           sb.from('countries').select('code, name, timezone, currency, locale, ai_enabled, marketing_enabled, active').order('active', { ascending: false }).order('code'),
         ]);
         if (p.error) throw p.error;
@@ -147,6 +149,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const role: Role | null = status === 'preview' ? 'admin' : effectiveRole(profile, memberships, country);
 
+  // Brand scope (0446, enforced by RLS too): admins and memberships without brands see both; otherwise only theirs.
+  const allowedBrands = useMemo<string[] | null>(() => {
+    if (status !== 'ready' || profile?.is_platform_admin) return null;
+    const ms = memberships.filter((m) => m.active && (m.country === null || m.country === country));
+    if (!ms.length || ms.some((m) => m.role === 'admin' || !m.brands?.length)) return null;
+    return [...new Set(ms.flatMap((m) => m.brands ?? []))];
+  }, [status, profile, memberships, country]);
+  // A one-brand user always works in that brand; a stored "all" or the other brand is corrected.
+  useEffect(() => {
+    if (!allowedBrands) return;
+    if (brand === 'all' ? allowedBrands.length === 1 : !allowedBrands.includes(brand)) {
+      const b = (allowedBrands.length === 1 ? allowedBrands[0] : 'all') as BrandFilter;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- correct a brand outside the user's scope
+      setBrandState(b);
+      writeLS('kenex.brand', b);
+    }
+  }, [allowedBrands, brand]);
+
   // Presence heartbeat every 30 s (PLAN §5b.2). Requires RLS: user can upsert their own user_presence row.
   useEffect(() => {
     if (status !== 'ready' || !userId) return;
@@ -189,6 +209,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     email,
     profile,
     memberships,
+    allowedBrands,
     countries,
     allCountries,
     country,

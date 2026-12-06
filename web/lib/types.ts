@@ -78,6 +78,7 @@ export interface Membership {
   role: Role;
   max_concurrent: number;
   active: boolean;
+  brands?: string[] | null; // 0446: null = both brands (admins always see both)
 }
 export interface UserPresence {
   user_id: UUID;
