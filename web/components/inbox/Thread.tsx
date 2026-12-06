@@ -15,6 +15,7 @@ import {
   fetchMessages,
   fetchNewerMessages,
   moveStage,
+  reassignConversation,
   releaseToAi,
   sendImageReply,
   sendReply,
@@ -25,6 +26,7 @@ import {
 } from '@/lib/data/conversations';
 import type { StageWithPipeline } from '@/lib/data/stages';
 import { StagePicker } from './StagePicker';
+import { AssigneePicker } from './AssigneePicker';
 import { prepareImage } from '../public/Media';
 import { uuid } from '@/lib/format';
 import { dateLabel, errMsg, minutesSince, waitTxt } from '@/lib/format';
@@ -237,6 +239,13 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   };
   const take = () =>
     s.userId && act(() => takeConversation(conv.id), { handled_by: 'human', ai_paused: true, assignee_user_id: s.userId, status: 'open' }, 'Tomaste la conversación · la IA queda en pausa');
+  // Pass it to another advisor or back to the queue (admin/supervisor, or the advisor who holds it; 0445)
+  const reassign = (userId: string | null, name: string | null) =>
+    act(
+      () => reassignConversation(conv.id, userId),
+      { assignee_user_id: userId, handled_by: 'human' },
+      userId ? (userId === s.userId ? 'Ahora la atiendes tú' : `Reasignada a ${name ?? 'otro asesor'}`) : 'Devuelta a la cola',
+    );
   const giveBack = () => act(() => releaseToAi(conv.id), { handled_by: 'ai', ai_paused: false }, 'Devuelta a la IA');
   const resolve = () =>
     act(() => setStatus(conv.id, conv.status === 'resolved' ? 'open' : 'resolved'), { status: conv.status === 'resolved' ? 'open' : 'resolved' }, conv.status === 'resolved' ? 'Conversación reabierta' : 'Conversación resuelta');
@@ -385,12 +394,15 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           </div>
         </div>
         <div className="acts">
-          {conv.assignee_user_id ? (
-            <span className="btn sm" style={{ cursor: 'default' }} title="Asignada a">
-              <Avatar name={assigneeName ?? '?'} size="xs" />
-              <span>{mine ? 'Tú' : (assigneeName ?? 'Asignada').split(' ')[0]}</span>
-            </span>
-          ) : null}
+          <AssigneePicker
+            conversationId={conv.id}
+            assigneeId={conv.assignee_user_id}
+            assigneeName={assigneeName}
+            mine={mine}
+            canChange={s.canSupervise || mine}
+            busy={busy}
+            onPick={reassign}
+          />
           {conv.vertical && vstages.length ? (
             <StagePicker stages={vstages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
           ) : null}

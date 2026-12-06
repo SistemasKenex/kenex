@@ -3474,6 +3474,18 @@ export type Database = {
         Args: { p_brand: string; p_country: string; p_days: number }
         Returns: Json
       }
+      conversation_transfer_targets: {
+        Args: { p_conversation_id: string }
+        Returns: {
+          absent: boolean
+          full_name: string
+          is_current: boolean
+          online: boolean
+          open_count: number
+          role: string
+          user_id: string
+        }[]
+      }
       admin_stage_funnel: {
         Args: {
           p_brand: string

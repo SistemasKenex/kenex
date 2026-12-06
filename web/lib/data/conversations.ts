@@ -228,6 +228,22 @@ export async function takeConversation(id: string): Promise<void> {
   if (error) throw error;
 }
 /** Supervisor: assign to a specific person (null = back to the queue). */
+export interface TransferTarget {
+  user_id: string;
+  full_name: string;
+  role: string | null;
+  online: boolean;
+  absent: boolean;
+  open_count: number;
+  is_current: boolean;
+}
+/** Who can receive this conversation (RPC conversation_transfer_targets, 0445): admin/supervisor of the country or the
+ *  advisor who holds it may ask. */
+export async function fetchTransferTargets(id: string): Promise<TransferTarget[]> {
+  const { data, error } = await supabase().rpc('conversation_transfer_targets', { p_conversation_id: id });
+  if (error) throw error;
+  return (data ?? []) as TransferTarget[];
+}
 export async function reassignConversation(id: string, userId: string | null): Promise<void> {
   const { error } = await supabase().rpc('reassign_conversation', { p_conversation_id: id, p_user_id: userId as string /* null = back to the queue */ });
   if (error) throw error;
