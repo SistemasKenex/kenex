@@ -106,6 +106,9 @@ Deno.test("catalog: instrument codes and accessory compatibility (Gabriel, 6-dic
   const sp34 = compatibilityOf({ searchText: "pedal sp-34 instrumentos musicales pedal sp-34 sp34 compatible con cdp-s, px-s" });
   assertEquals(sp34.series, ["CDP-S", "PX-S"]);
   assert(fitsModel(sp34, "PXS1100BK"));
+  const sp34real = compatibilityOf({ modelNorm: "SP34", searchText: "pedal sp-34 compatible con cdp-s, px-s" });
+  assertFalse(fitsModel(sp34real, "CDPS110BK")); // official Casio: no PEDAL UNIT jack
+  assert(fitsModel(sp34real, "CDPS160BK"));
   assertFalse(fitsModel(sp34, "CTS100"));
   const cs68 = compatibilityOf({ searchText: "base para teclado cs-68pbk stand compatible con px-s1000 y px-s3000" });
   assertEquals(cs68.codes, ["PX-S1000", "PX-S3000"]);

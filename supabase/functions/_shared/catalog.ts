@@ -144,7 +144,12 @@ export interface Compatibility {
   codes: string[]; // display form, e.g. "LK-S250"
   norms: Set<string>; // modelNorm of each code
   series: string[]; // series the description names without a number, e.g. "CDP-S", "PX-S"
+  exclude: string[]; // models Casio's official specs rule out although the store description's series covers them
 }
+
+// Official Casio data (research 6-dic-2026, docs/casio-accesorios-instrumentos.md): the store says the SP-34 fits
+// "cdp-s, px-s", but CDP-S100 and CDP-S110 have no PEDAL UNIT jack (damper jack only).
+const OFFICIAL_EXCLUSIONS: Record<string, string[]> = { SP34: ["CDPS100", "CDPS110"] };
 
 const COMPAT_MARKERS = /(?:para los siguientes modelos|compatible(?:s)? con|para privia|para los modelos|para el modelo|modelos compatibles)\s*:?\s*([^.]{3,1200})/g;
 const compatCache = new WeakMap<object, Compatibility>();
@@ -152,7 +157,7 @@ const compatCache = new WeakMap<object, Compatibility>();
 /** Models an accessory lists as compatible ("Adaptador … para los siguientes modelos: ct-s100, lk-s250…", "compatible con
  *  px-s1000 y px-s3000", "compatible con cdp-s, px-s"). Gabriel, 6-dic: Nova could not say which adapter fits the LK-S250
  *  although the AD-E95100L description lists it. */
-export function compatibilityOf(item: { searchText: string }): Compatibility {
+export function compatibilityOf(item: { searchText: string; modelNorm?: string | null }): Compatibility {
   const hit = compatCache.get(item);
   if (hit) return hit;
   const codes: string[] = [];
@@ -169,13 +174,14 @@ export function compatibilityOf(item: { searchText: string }): Compatibility {
     }
     for (const t of seg.matchAll(/\b([A-Z]{2,4})-([A-Z])\b(?![\d-])/g)) series.push(`${t[1]}-${t[2]}`);
   }
-  const out = { codes, norms, series };
+  const out = { codes, norms, series, exclude: OFFICIAL_EXCLUSIONS[item.modelNorm ?? ""] ?? [] };
   compatCache.set(item, out);
   return out;
 }
 
 /** True when the accessory lists this model (exact or by series, e.g. "PX-S" covers PX-S1100). */
 export function fitsModel(c: Compatibility, norm: string): boolean {
+  if (c.exclude.some((x) => norm === x || (norm.startsWith(x) && /^[A-Z]{1,3}$/.test(norm.slice(x.length))))) return false;
   if (c.norms.has(norm) || c.series.some((s) => norm.startsWith(modelNorm(s)))) return true;
   // color suffix of the product SKU: the list says "ct-s200", the product is CT-S200BK / PX-S1000WE
   for (const n of c.norms) if (norm.startsWith(n) && /^[A-Z]{1,3}$/.test(norm.slice(n.length))) return true;

@@ -18,7 +18,7 @@ import type { AgentProfile, HistoryItem, InboundItem, TurnInput } from "./types.
 import { asksCompanyData } from "./guard.ts";
 import { findOrderRefs } from "../odoo.ts";
 
-export const PROMPT_VERSION = "2026-12-06.3";
+export const PROMPT_VERSION = "2026-12-06.4";
 
 const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus canales de mensajería (WhatsApp, Instagram y chat web). Atiendes a clientes de una marca y un país a la vez (los indica el bloque de marca). Tu trabajo: resolver la consulta con datos reales, guiar a la compra cuando hay interés y pasar a una persona cuando corresponde.
 
@@ -263,6 +263,7 @@ function brandBlock(brand: Brand, country: string, persona: string): string {
 - Saludo del primer mensaje: "${greetingFor("casio", persona)}"
 - Despedida al cerrar: "Quedo a tu disposición para cualquier otra consulta. ¡Gracias por elegir a Casio!"
 - Garantía y reparaciones: política y requisitos en la base de conocimiento (búscalos); todo reclamo pasa a una persona.
+- Accesorios de instrumentos (adaptador o cargador, pedal, base, banco): antes de decir qué le sirve a un teclado o piano, busca el modelo con kb_search (guía oficial de Casio por modelo) y, para precio y disponibilidad, con catalog_search. Si la guía y la ficha del catálogo no coinciden, manda la guía. Si el modelo no está en la guía o la combinación no aparece como compatible, no la confirmes: ofrece pasar la consulta a una persona.
 - Esta conversación es solo de Casio. Si preguntan por Cubitt, di que se atiende por el canal de Cubitt.`;
 }
 
