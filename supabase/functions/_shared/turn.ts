@@ -91,6 +91,7 @@ function normIdentity(raw: any): IdentityState {
     phoneChecked: !!raw?.phoneChecked,
     humanVerified: !!raw?.humanVerified,
     lookupMisses: Number(raw?.lookupMisses ?? 0) || 0,
+    lookedUpRefs: Array.isArray(raw?.lookedUpRefs) ? raw.lookedUpRefs.map(String).slice(0, 20) : [],
   };
 }
 
@@ -219,6 +220,8 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     forbiddenTokens: Array.isArray(ctx.forbidden_tokens) ? ctx.forbidden_tokens.map(String) : [],
     images: images.map((i) => ({ source: i.source, label: i.label })),
     voiceFailuresInRow,
+    // handed off, nobody answered yet: the AI keeps attending in the meantime (0430)
+    waitingForHuman: conv.handled_by === "human" && !conv.human_replied_at,
   };
 
   const ports: AgentPorts = {

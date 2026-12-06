@@ -14,6 +14,7 @@ import { type OrderRecord, parseOrderRef } from "../odoo.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
+import { MAX_UNVERIFIED_ORDER_LOOKUPS } from "./guard.ts";
 import {
   type AgentPorts,
   type CartCheckout,
@@ -195,6 +196,7 @@ export class TurnState {
   ignoredHandoff = false;
   stage: { vertical: Vertical; key: string } | null = null;
   logs: ToolCallLog[] = [];
+  guardNotes: string[] = []; // vigilante events from tools (copied to guardFlags)
   fx: { rate: number; validOn: string; source: string } | null | undefined = undefined;
 
   constructor(identity: IdentityState) {
@@ -580,8 +582,26 @@ export class ToolExecutor {
       return { error: { error: "Número de pedido con formato no reconocido (ejemplos: SCU30123, SCA9200, S75151 o el número de orden de Cashea de 9 dígitos). Pide que lo revise." } as ToolResult };
     }
     const order = await this.needCommerce().findOrderByRef(parsed.ref);
+    const access = order ? this.access(order) : null;
+    // Vigilante (guard.ts): order numbers are sequential; past the cap a new unverified number needs verification,
+    // and the answer is the same whether the order exists or not (no enumeration of other customers' orders).
+    const id = this.state.identity;
+    const seen = id.lookedUpRefs ?? [];
+    if (access !== "full" && !seen.includes(parsed.ref) && seen.length >= MAX_UNVERIFIED_ORDER_LOOKUPS) {
+      this.state.guardNotes.push("vigilante:order_lookup_cap");
+      return {
+        error: {
+          acceso: "requiere_verificacion",
+          motivo: "limite_de_consultas",
+          instruccion:
+            `En esta conversación ya se consultaron ${seen.length} pedidos distintos sin verificar. Para este número pide los últimos 4 dígitos de la cédula o RIF del titular y usa request_identity con el número de pedido. ` +
+            "No digas si el pedido existe ni des su estado antes de verificar.",
+        } as ToolResult,
+      };
+    }
     if (!order) return { notFound: true as const, ref: parsed.ref };
-    return { order, access: this.access(order) };
+    if (access === "status" && !seen.includes(parsed.ref)) id.lookedUpRefs = [...seen, parsed.ref];
+    return { order, access: access! };
   }
 
   /** Read-only check in Cashea for a recent order that is not in Odoo yet (investigacion/11). */

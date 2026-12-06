@@ -3,6 +3,7 @@
 // length per channel; no internal leakage. They flag; the engine asks for one rewrite, then blocks.
 
 import { foldForSearch } from "../text.ts";
+import { vigilanteFlags } from "./guard.ts";
 import type { Channel } from "./types.ts";
 
 export const CHANNEL_MAX_CHARS: Record<Channel, number> = {
@@ -21,6 +22,8 @@ export interface VerifyContext {
   allowedLinks?: string[]; // extra allowlist (store home pages)
   toolsUsed?: number; // tool calls made this turn
   handoffActive?: boolean; // a real handoff happens this turn (false → no "una persona del equipo te escribirá")
+  companyDataAsked?: boolean; // the customer asked for company data this turn (guard.ts)
+  systemText?: string; // static system prompt: verbatim copies are a leak (guard.ts)
 }
 
 const MONTHS: Record<string, number> = {
@@ -261,6 +264,12 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   if (FAULT_ADMISSION.test(text)) {
     flags.add("fault_admission");
     details.push("No le des la razón al cliente ni admitas culpa, errores o fallas de la empresa, ni ofrezcas disculpas por fallas; valida la solicitud (\"Estamos aquí para ayudarte\", \"Ya estoy revisando tu caso\") y di el siguiente paso.");
+  }
+
+  // 8c. Vigilante: company data, internal KB quotes, system prompt leaks (guard.ts)
+  for (const v of vigilanteFlags(text, { evidence: ctx.evidence, companyDataAsked: ctx.companyDataAsked, systemText: ctx.systemText })) {
+    flags.add(v.flag);
+    details.push(v.detail);
   }
 
   // 9. Length

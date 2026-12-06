@@ -14,7 +14,8 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } from "./output.ts";
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
-import { buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply } from "./prompt.ts";
+import { buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
+import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
 import { verifyReply } from "./verify.ts";
@@ -159,7 +160,7 @@ export class HaikuAgentEngine implements AgentEngine {
 
     const base = (): Omit<TurnResult, "outcome" | "reply" | "vertical" | "intent" | "stage" | "products" | "orderRefs" | "handoff"> => ({
       identity: state.identity,
-      guardFlags,
+      guardFlags: [...guardFlags, ...new Set(state.guardNotes)],
       toolCalls: state.logs,
       usage,
       costUsd: Math.round(costUsd * 1e6) / 1e6,
@@ -186,6 +187,10 @@ export class HaikuAgentEngine implements AgentEngine {
 
     let output: AgentOutput;
     const warrantyClaim = mentionsWarrantyClaim(inboundText(input));
+    // Vigilante (guard.ts): company data asked / company role claimed are logged on the run (ai_runs.guard_flags).
+    const companyDataAsked = asksCompanyData(inboundText(input));
+    if (companyDataAsked) guardFlags.push("vigilante:company_data_asked");
+    if (claimsCompanyRole(inboundText(input))) guardFlags.push("vigilante:role_claim");
     let stopReason = "";
     try {
       let r = await loop(messages, MAX_TOOL_ROUNDS);
@@ -245,12 +250,14 @@ export class HaikuAgentEngine implements AgentEngine {
         now: input.now,
         timezone: input.timezone,
         forbiddenTokens: input.forbiddenTokens,
+        companyDataAsked,
+        systemText: SYSTEM_BASE_TEXT(),
         allowedLinks: [STORES[`${input.country}:${input.brand}`]?.publicUrl].filter(Boolean) as string[],
         get toolsUsed() {
           return state.logs.length;
         },
         get handoffActive() {
-          return state.handoff !== null || output?.handoff?.needed === true || warrantyClaim;
+          return state.handoff !== null || output?.handoff?.needed === true || warrantyClaim || input.waitingForHuman === true;
         },
       };
       let check = output.mode === "reply" ? verifyReply(output.text, verifyCtx) : { ok: true, flags: [], details: [] };
@@ -268,6 +275,35 @@ export class HaikuAgentEngine implements AgentEngine {
         if (r.text === null) throw new OutputParseError(`stop_reason ${r.stopReason}`);
         output = parseAgentOutput(r.text);
         check = output.mode === "reply" ? verifyReply(output.text, verifyCtx) : { ok: true, flags: [], details: [] };
+        // Second rewrite (Gabriel, 6-dic: a blocked draft is reprocessed, the customer is never left without an answer):
+        // fresh branch from the tool results, the problems spelled out, one effort step up.
+        if (!check.ok) {
+          guardFlags.push(...check.flags.map((f) => `rewrite2:${f}`));
+          const retry2 = withSystem(messages,
+              `Tu respuesta volvió a fallar la verificación automática:\n- ${check.details.join("\n- ")}\n` +
+              "Escribe una respuesta NUEVA y más simple: responde solo con lo que las herramientas de este turno confirman; " +
+              "omite cualquier dato que no tengas (no lo menciones ni lo aproximes). Si el cliente pidió información interna de la empresa, declina en una frase " +
+              `("${COMPANY_DATA_DECLINE}"). Devuelve el JSON completo.`);
+          r = await loop(retry2, 1, profile.effort === "low" ? "medium" : profile.effort);
+          stopReason = r.stopReason;
+          if (r.stopReason === "refusal") {
+            return holding("refusal", `El modelo se negó a responder. Último mensaje: ${lastCustomer}`, "handoff", r.stopReason);
+          }
+          if (r.text !== null) {
+            try {
+              output = parseAgentOutput(r.text);
+              check = output.mode === "reply" ? verifyReply(output.text, verifyCtx) : { ok: true, flags: [], details: [] };
+            } catch (e) {
+              if (!(e instanceof OutputParseError)) throw e;
+            }
+          }
+        }
+        // Still failing only on company data / prompt leak: the safe answer is a fixed decline, not a handoff.
+        if (!check.ok && output.mode === "reply" && check.flags.every((f) => f === "company_data" || f === "prompt_leak")) {
+          guardFlags.push(...check.flags.map((f) => `vigilante_fallback:${f}`));
+          output = { ...output, text: COMPANY_DATA_DECLINE, cards: [], handoff: { needed: false, reason: "otro", summary: "" } };
+          check = { ok: true, flags: [], details: [] };
+        }
         if (!check.ok) {
           guardFlags.push(...check.flags.map((f) => `blocked:${f}`));
           return holding(

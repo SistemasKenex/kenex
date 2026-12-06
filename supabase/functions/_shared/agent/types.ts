@@ -75,6 +75,8 @@ export interface IdentityState {
   phoneChecked?: boolean;
   /** Order numbers looked up this conversation that did not exist (2 → person, pedido_no_encontrado). */
   lookupMisses?: number;
+  /** Distinct orders looked up by number without verification (status access); capped (guard.ts). */
+  lookedUpRefs?: string[];
   /** An advisor verified this customer in the admin (conversations.identity_level = 2 set by a person): full access
    *  to orders and invoices of partnerIds (the contact's Odoo partner). */
   humanVerified?: boolean;
@@ -113,6 +115,8 @@ export interface TurnInput {
   humanHours?: string | null; // "lunes a viernes de 9:00 a. m. a 5:00 p. m.; sábados …" (business_hours, 0107)
   humanAvailableNow?: boolean | null; // inside service hours now
   humanNextOpen?: string | null; // "el lunes 7 de diciembre a partir de las 9:00 a. m." (null when open)
+  /** Already handed off to a person who has not replied yet: the AI keeps answering meanwhile (0430). */
+  waitingForHuman?: boolean;
   humanHolidays?: string[]; // upcoming holidays without service
   /** Current conversation cart (conversation_cart_items), mirror prices. */
   cart?: Array<{ title: string; variant_title: string | null; qty: number; price_usd: number | null; variant_gid: string }>;

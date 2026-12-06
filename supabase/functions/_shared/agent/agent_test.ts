@@ -194,17 +194,31 @@ Deno.test("engine: tool loop → card built from tool data, cost and cache setti
   assertEquals(bodies[1].messages[1].role, "assistant");
 });
 
-Deno.test("engine: invented price → one rewrite → still invented → blocked + handoff", async () => {
+Deno.test("engine: invented price → two rewrites → still invented → blocked + handoff", async () => {
   const bodies: any[] = [];
   const client = fakeClient([
     final({ text: "Cuesta $99." }),
     final({ text: "Cuesta $98." }),
+    final({ text: "Cuesta $97." }),
   ], bodies);
   const r = await new HaikuAgentEngine({ client }).runTurn(input("cuanto cuesta el aura pro"), ports(), PROFILE);
   assertEquals(r.outcome, "blocked");
   assertEquals(r.reply?.text, SAFE_FALLBACK_TEXT);
   assertEquals(r.handoff?.reason, "verificador_bloqueo");
   assertEquals(bodies[1].messages.at(-1).role, "system");
+  assertEquals(bodies[2].effort ?? bodies[2].output_config.effort, "medium"); // second rewrite one step up
+});
+
+Deno.test("engine: second rewrite rescues a blocked draft (Gabriel 6-dic: reprocess, never leave without an answer)", async () => {
+  const client = fakeClient([
+    final({ text: "Cuesta $99." }),
+    final({ text: "Cuesta $98." }),
+    final({ text: "No tengo ese precio confirmado ahora mismo. ¿Te muestro los modelos disponibles?" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(input("cuanto cuesta el aura pro"), ports(), PROFILE);
+  assertEquals(r.outcome, "answered");
+  assert(r.guardFlags.includes("rewrite2:unbacked_price"));
+  assertFalse(r.reply!.text.includes("$"));
 });
 
 Deno.test("engine: rewrite that fixes the problem is sent", async () => {
