@@ -236,6 +236,9 @@ const CATEGORY_SYNONYMS: Array<[RegExp, string]> = [
   [/\b(audifono|audifonos|auriculares|earbuds|cascos|headphones?)\b/, "audifonos"],
   [/\b(corneta|cornetas|bocina|bocinas|parlante|parlantes|speaker)\b/, "bocina"],
   [/\b(termo|termos|botella|vaso)\b/, "termo"],
+  // "pesa corporal" got "no tenemos" while the store sells "Báscula Corporal Inteligente" (Gabriel, 6-dic)
+  // Not bare "pesa"/"peso": "¿cuánto pesa el reloj?" must stay a watch question.
+  [/\b(basculas?|balanzas?|scales?|pesas|(una|la|el|de|tienen|hay|venden) pesa|pesa (corporal|digital|de cocina|inteligente|de bano))\b/, "bascula"],
   [/\b(banda|bandas|correa|correas|malla|pulso)\b/, "banda"],
   [/\b(calculadora|calculadoras)\b/, "calculadora"],
   [/\b(piano|pianos|teclado|teclados|organo)\b/, "piano"],
@@ -378,6 +381,8 @@ function categoryMatches(item: CatalogItem, category: string): boolean {
       return /bocina|speaker/.test(t);
     case "termo":
       return /termo|bottle/.test(t);
+    case "bascula":
+      return /bascula|balanza|scale/.test(t);
     case "banda":
       return /banda|correa/.test(t);
     case "calculadora":

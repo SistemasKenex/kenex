@@ -49,7 +49,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
       "Por defecto devuelve solo productos disponibles para la venta online, ordenados por relevancia. Devuelve product_id y variant_id que debes usar en catalog_product, cart_update y en `cards`.",
     input_schema: obj({
       query: { type: "string", description: "Texto del cliente: modelo, uso, tipo de producto." },
-      category: { type: "string", enum: ["reloj", "banda", "audifonos", "bocina", "termo", "calculadora", "piano", "otro"] },
+      category: { type: "string", enum: ["reloj", "banda", "audifonos", "bocina", "termo", "bascula", "calculadora", "piano", "otro"] },
       line: { type: "string", description: "Línea o familia: AURA, VIVA, G-Shock, Baby-G, Edifice, Vintage…" },
       gender: { type: "string", enum: ["caballero", "dama", "ninos", "unisex"] },
       color: { type: "string", description: "Color en español (negro, azul, dorado…)." },
@@ -347,7 +347,7 @@ export class ToolExecutor {
   }
 
   private async catalogSearch(a: Record<string, any>): Promise<ToolResult> {
-    const items = await this.ports.catalog.search({
+    const filters = {
       brand: this.input.brand,
       q: String(a.query ?? ""),
       category: a.category && a.category !== "otro" ? a.category : undefined,
@@ -358,7 +358,18 @@ export class ToolExecutor {
       priceMax: typeof a.price_max_usd === "number" ? a.price_max_usd : undefined,
       onlyAvailable: a.include_unavailable !== true,
       limit: 5,
-    });
+    };
+    const items = await this.ports.catalog.search(filters);
+    if (!items.length && filters.onlyAvailable) {
+      // Sold out is not "we don't sell it": Nova said "no tenemos pesas" while the scale was only out of stock (6-dic).
+      const soldOut = await this.ports.catalog.search({ ...filters, onlyAvailable: false });
+      if (soldOut.length) {
+        return {
+          resultados: await Promise.all(soldOut.map((i) => this.itemSummary(i))),
+          nota: "Estos productos sí son de la tienda, pero ahora están agotados. No digas que no los vendemos: di que están agotados por ahora y ofrece avisarle o pasarlo con el equipo para confirmar reposición. No envíes tarjeta ni link de compra.",
+        };
+      }
+    }
     if (!items.length) {
       return {
         resultados: [],
