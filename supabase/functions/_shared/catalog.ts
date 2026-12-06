@@ -418,6 +418,10 @@ const FEATURE_SYNONYMS: Record<string, string[]> = {
   natacion: ["natacion"], nadar: ["natacion"], swim: ["natacion"], voz: ["voz"], alexa: ["alexa"], nfc: ["nfc"], pagos: ["pagos"],
   bateria: ["bateria"], dias: ["dias de bateria", "dias"], temperatura: ["temperatura"], brujula: ["brujula"], barometro: ["barometro"],
   audifonos: ["audifonos", "tws"], tws: ["tws"], whatsapp: ["whatsapp"], notificaciones: ["notificaciones"],
+  personalizar: ["personalizar", "personalizable"], personalizable: ["personalizar", "personalizable"], personalizado: ["personalizar", "personalizable"],
+  personalizacion: ["personalizar", "personalizable"], grabar: ["personalizar", "personalizable"], grabado: ["personalizar", "personalizable"],
+  rotular: ["personalizar", "personalizable"], nombre: ["personalizar"], nuevo: ["colores nuevos", "nuevo"], nuevos: ["colores nuevos", "nuevo"],
+  pantalla: ["pantalla"], digital: ["tipo de pantalla"], analogico: ["tipo de pantalla"], analogo: ["tipo de pantalla"],
 };
 /** Feature words of a query, expanded to how the product pages write them ("offline music" -> "sin conexion", "musica"). */
 export function featureTermsOf(query: string): string[] {

@@ -232,7 +232,33 @@ export class ShopifyReadOnlyClient {
 
 // ── catalog mirror ──────────────────────────────────────────────────────────
 
-const CATALOG_QUERY = `query Catalog($first: Int!, $after: String, $q: String, $vfirst: Int!) {
+// Everything the product page shows as text (Gabriel, 6-dic: "Shopify es la fuente de la verdad"). Audited 6-dic over
+// every product metafield definition in use: images-only blocks (Casio icon_with_text, mosaic, feature images) are left
+// out; Shopify's own category attributes (shopify.*) come as metaobject display names.
+const TAXONOMY_KEYS = ["smart-watch-features", "connectivity-technology", "watch-display", "earphone-features", "speaker-features", "audio-connectivity"];
+const BRAND_PRODUCT_FIELDS: Record<Brand, string> = {
+  cubitt: `
+      badges: metafield(namespace: "custom", key: "badges") { value }
+      feature1Title: metafield(namespace: "custom", key: "feature_1_title") { value }
+      feature1Text: metafield(namespace: "custom", key: "feature_1_text") { value }
+      feature2Title: metafield(namespace: "custom", key: "feature_2_title") { value }
+      feature2Text: metafield(namespace: "custom", key: "feature_2_text") { value }
+      potencia: metafield(namespace: "custom", key: "potencia") { value }
+${TAXONOMY_KEYS.map((k) => `      tx_${k.replace(/-/g, "_")}: metafield(namespace: "shopify", key: "${k}") { references(first: 12) { nodes { ... on Metaobject { displayName } } } }`).join("\n")}`,
+  casio: `
+      tipoPantalla: metafield(namespace: "custom", key: "tipo_pantalla") { value }
+      imageWithText: metafield(namespace: "custom", key: "image_with_text") { reference { ... on Metaobject { fields { key value } } } }
+      faqs: metafield(namespace: "custom", key: "faqs") { references(first: 6) { nodes { ... on Metaobject { fields { key value } } } } }`,
+};
+const BRAND_VARIANT_FIELDS: Record<Brand, string> = {
+  cubitt: `
+          personalizable: metafield(namespace: "custom", key: "personalizable") { value }
+          nuevo: metafield(namespace: "custom", key: "nuevo") { value }`,
+  casio: "",
+};
+
+export function catalogQuery(brand: Brand): string {
+  return `query Catalog($first: Int!, $after: String, $q: String, $vfirst: Int!) {
   products(first: $first, after: $after, query: $q, sortKey: ID) {
     pageInfo { hasNextPage endCursor }
     nodes {
@@ -247,17 +273,18 @@ const CATALOG_QUERY = `query Catalog($first: Int!, $after: String, $q: String, $
       specifications: metafield(namespace: "custom", key: "specifications") { value }
       genero: metafield(namespace: "custom", key: "genero") { value }
       colorReloj: metafield(namespace: "custom", key: "color_reloj") { value }
-      material: metafield(namespace: "custom", key: "material_correa") { value }
+      material: metafield(namespace: "custom", key: "material_correa") { value }${BRAND_PRODUCT_FIELDS[brand]}
       variants(first: $vfirst) {
         nodes {
           id legacyResourceId sku title price compareAtPrice availableForSale inventoryQuantity
           selectedOptions { name value }
-          image { url }
+          image { url }${BRAND_VARIANT_FIELDS[brand]}
         }
       }
     }
   }
 }`;
+}
 
 const CASIO_LINES: Record<string, string> = {
   GSHOCK: "G-Shock",
@@ -329,6 +356,8 @@ export function normalizeProduct(node: any, store: StoreConfig): CatalogItem | n
     isCasio ? `${sku ?? ""} ${modelNorm(sku)} ${modelNorm(fam)}` : variants.map((v) => v.sku).join(" "),
     htmlToText(node.descriptionHtml ?? "").slice(0, 600),
     node.heroText?.value,
+    parseListValue(node.badges?.value).join(" "),
+    node.tipoPantalla?.value,
     richTextToText(node.specifications?.value).slice(0, 400),
   ].filter(Boolean).join(" "));
   return {
@@ -359,10 +388,46 @@ export function productDetail(node: any): string {
   const parts = [
     htmlToText(node.descriptionHtml ?? ""),
     [node.heroText?.value, node.heroSubtitle?.value].filter(Boolean).join(". "),
+    ...extraPageText(node),
     richTextToText(node.keyBenefits?.value),
     richTextToText(node.specifications?.value),
   ].map((x) => (x ?? "").trim()).filter(Boolean);
-  return parts.join("\n").slice(0, 3500);
+  // 28 Casio pages passed 3500 characters and lost their spec tables (audit 6-dic)
+  return parts.join("\n").slice(0, DETAIL_MAX);
+}
+export const DETAIL_MAX = 9000;
+
+const refNames = (m: any): string[] => (m?.references?.nodes ?? []).map((n: any) => n?.displayName).filter(Boolean);
+const fieldsOf = (o: any): Record<string, string> => Object.fromEntries((o?.fields ?? []).map((f: any) => [f.key, f.value ?? ""]));
+
+/** Text blocks of the product page outside the description: badges, feature blocks, display type, image-with-text,
+ *  FAQs, Shopify category attributes and, per color, personalizable / new. */
+export function extraPageText(node: any): string[] {
+  const out: string[] = [];
+  const badges = parseListValue(node.badges?.value).filter((b) => b && b !== "False");
+  if (badges.length) out.push(`Destacado en la página: ${badges.join(", ")}.`);
+  for (const [t, x] of [[node.feature1Title, node.feature1Text], [node.feature2Title, node.feature2Text]]) {
+    const line = [t?.value, x?.value].filter(Boolean).join(" ").trim();
+    if (line) out.push(line);
+  }
+  if (node.potencia?.value) out.push(`Potencia: ${node.potencia.value}.`);
+  if (node.tipoPantalla?.value) out.push(`Tipo de pantalla: ${node.tipoPantalla.value}.`);
+  const iwt = fieldsOf(node.imageWithText?.reference);
+  const iwtLine = [iwt.heading, richTextToText(iwt.subheading)].filter(Boolean).join(": ").trim();
+  if (iwtLine) out.push(iwtLine);
+  for (const f of (node.faqs?.references?.nodes ?? []).map(fieldsOf)) {
+    const q = (f.question ?? "").trim();
+    const a = richTextToText(f.answer) || (f.answer ?? "").trim();
+    if (q && a) out.push(`Pregunta frecuente: ${q} Respuesta: ${a}`);
+  }
+  const tax = TAXONOMY_KEYS.flatMap((k) => refNames(node[`tx_${k.replace(/-/g, "_")}`]));
+  if (tax.length) out.push(`Atributos de la categoría en Shopify (en inglés): ${[...new Set(tax)].join(", ")}.`);
+  const vs = node.variants?.nodes ?? [];
+  const pers = vs.filter((v: any) => v.personalizable?.value === "true").map((v: any) => v.title);
+  if (pers.length) out.push(`Colores que se pueden personalizar: ${pers.join(", ")}.`);
+  const nuevos = vs.filter((v: any) => parseListValue(v.nuevo?.value).some((x) => /^true$/i.test(x))).map((v: any) => v.title);
+  if (nuevos.length) out.push(`Colores nuevos: ${nuevos.join(", ")}.`);
+  return out;
 }
 
 export interface FetchCatalogOptions {
@@ -376,7 +441,7 @@ export async function fetchCatalog(client: ShopifyReadOnlyClient, store: StoreCo
   const out: CatalogItem[] = [];
   let after: string | null = null;
   for (let page = 0; page < (opts.maxPages ?? 200); page++) {
-    const data: any = await client.query(CATALOG_QUERY, {
+    const data: any = await client.query(catalogQuery(store.brand), {
       first: store.productsPerPage,
       after,
       q: opts.query ?? "status:active",

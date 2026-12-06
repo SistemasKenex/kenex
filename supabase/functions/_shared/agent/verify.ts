@@ -167,6 +167,9 @@ const DENIES_PRODUCT =
 
 const PROMISED_LOOKUP =
   /\b(perm[ií]t[ae]me|d[eé]j[ae]me|voy a|vamos a|un momento|ya mismo|enseguida)\b[^.?!\n]{0,20}\b(buscar|revisar|consultar|verificar|confirmar|chequear|averiguar)/i;
+// "Sí, revisemos los termos disponibles para ti. Un momento." and the turn ended with no tool (conv 1152, 6-dic)
+const PROMISED_LOOKUP_2 =
+  /\b(revisemos|busquemos|consultemos|verifiquemos|chequeemos|lo reviso|lo busco|ya (lo )?reviso|ya (lo )?busco|ya te (digo|confirmo|aviso))\b|\b(un|dame un|deme un|regálame un) (momento|momentico|segundo|minuto)\b/i;
 
 export interface VerifyResult {
   ok: boolean;
@@ -298,7 +301,7 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   }
 
   // 8a. Announcing a lookup without doing it ("permítame buscar…" and the turn ends)
-  if ((ctx.toolsUsed ?? 1) === 0 && PROMISED_LOOKUP.test(text)) {
+  if ((ctx.toolsUsed ?? 1) === 0 && (PROMISED_LOOKUP.test(text) || PROMISED_LOOKUP_2.test(text))) {
     flags.add("promised_without_tool");
     details.push("Dijiste que ibas a buscar o revisar algo, pero no llamaste ninguna herramienta. Llámala ahora y responde con el resultado.");
   }

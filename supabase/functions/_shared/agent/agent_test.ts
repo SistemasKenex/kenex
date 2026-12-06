@@ -127,6 +127,15 @@ Deno.test("verify: amounts parse in both locales", () => {
   assertEquals(extractAmounts("Cuesta $59 o 59 USD, ref. Bs. 1.234,50"), [59, 59, 1234.5]);
 });
 
+Deno.test("verify: announcing a search without a tool is flagged (conv 1152)", () => {
+  const ctx = { channel: "webchat" as const, evidence: [], customerText: "tienen termos de 1litro?", now: new Date(), timezone: "America/Caracas", toolsUsed: 0 };
+  for (const t of ["Sí, revisemos los termos disponibles para ti. Un momento.", "Dame un segundo y te digo.", "Permíteme buscarlo.", "Ya lo reviso."]) {
+    assert(verifyReply(t, ctx).flags.includes("promised_without_tool"), t);
+  }
+  assertFalse(verifyReply("Sí, revisemos los termos disponibles para ti. Un momento.", { ...ctx, toolsUsed: 1 }).flags.includes("promised_without_tool"));
+  assertFalse(verifyReply("Tenemos el Tumbler de 40 oz. ¿Te lo muestro?", ctx).flags.includes("promised_without_tool"));
+});
+
 Deno.test("verify: unbacked price, link, code, status are flagged", () => {
   const ctx = { channel: "webchat" as const, evidence: ['{"precio_usd":59,"link":"https://cubitt.com.ve/cart/222:1?utm_source=kenex"}'], customerText: "", now: new Date(), timezone: "America/Caracas" };
   assert(verifyReply("Cuesta $59. Aquí su link: https://cubitt.com.ve/cart/222:1?utm_source=kenex", ctx).ok);

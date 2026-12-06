@@ -1,6 +1,7 @@
 // Full mirror of the Shopify catalogs (read only) into catalog_products / catalog_variants.
 // Auth: internal secret (nightly cron) or a user JWT with admin/supervisor role in the connection's country.
-// Body: {connection_id} | {all: true}.
+// Body: {connection_id} | {all: true}; optional since_minutes = incremental (only products Shopify updated in that
+// window, no removal pass): cron every 5 min, plus the full pass every 30 min that also drops what left the store.
 import { hasInternalSecret, json, preflight } from "../_shared/http.ts";
 import { itemToRow } from "../_shared/catalog_db.ts";
 import { fetchCatalog, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES } from "../_shared/shopify.ts";
@@ -20,7 +21,7 @@ async function allowedCountries(req: Request): Promise<Set<string> | "all" | nul
   return new Set((ms ?? []).map((m) => m.country).filter(Boolean));
 }
 
-async function syncConnection(conn: any) {
+async function syncConnection(conn: any, sinceMinutes: number | null) {
   const store = STORES[`${conn.country}:${conn.brand}`];
   if (!store) throw new Error(`sin configuración de tienda para ${conn.country}:${conn.brand}`);
   const client = new ShopifyReadOnlyClient(shopifyCredentialsFromEnv(conn.secret_prefix ?? store.envPrefix));
@@ -35,7 +36,9 @@ async function syncConnection(conn: any) {
   const t0 = performance.now();
   // onPage keeps memory low: rows are written page by page
   const writes: Promise<void>[] = [];
+  const since = sinceMinutes ? new Date(Date.now() - sinceMinutes * 60_000).toISOString().replace(/\.\d+Z$/, "Z") : null;
   await fetchCatalog(client, store, {
+    query: since ? `status:active AND updated_at:>'${since}'` : undefined,
     onPage: (items) => {
       for (const it of items) {
         seen.push(it.productGid);
@@ -46,6 +49,7 @@ async function syncConnection(conn: any) {
   });
   await Promise.all(writes);
   await flush();
+  if (since) return { connection_id: conn.id, brand: conn.brand, country: conn.country, since, fetched: seen.length, shopify_calls: client.calls, ms: Math.round(performance.now() - t0) };
   const fin = await rpc<any>("motor_catalog_finish", { p_connection_id: conn.id, p_seen: seen });
   return { connection_id: conn.id, brand: conn.brand, country: conn.country, fetched: seen.length, shopify_calls: client.calls, ms: Math.round(performance.now() - t0), ...fin };
 }
@@ -67,7 +71,7 @@ Deno.serve(async (req) => {
   const results = [];
   for (const c of targets) {
     try {
-      results.push(await syncConnection(c));
+      results.push(await syncConnection(c, Number(body.since_minutes) > 0 ? Math.min(Number(body.since_minutes), 1440) : null));
     } catch (e) {
       results.push({ connection_id: c.id, brand: c.brand, error: String((e as Error).message).slice(0, 300) });
     }

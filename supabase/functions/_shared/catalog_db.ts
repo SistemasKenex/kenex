@@ -14,7 +14,7 @@ export function itemToRow(item: CatalogItem) {
     tags: item.tags,
     status: item.status,
     url: item.url,
-    description_text: (item.detail || item.specs.bullets.join("\n")).slice(0, 4000),
+    description_text: (item.detail || item.specs.bullets.join("\n")).slice(0, 9000), // = DETAIL_MAX in shopify.ts
     specs: { ...item.specs, line: item.line, gender: item.gender, model_norm: item.modelNorm, brand: item.brand },
     family_code: item.familyCode,
     image_url: item.imageUrl,
