@@ -74,6 +74,26 @@ export function budgetEchoes(text: string, customerNums: Set<string>): Set<strin
   return out;
 }
 
+const QTY_WORDS: Record<string, number> = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, quince: 15, veinte: 20, treinta: 30, cincuenta: 50, cien: 100 };
+
+/** Quantities the customer wrote (2–100, digits or words): a total "5 × 189 = 945" may be quoted (seen 6-dic). */
+export function customerQuantities(customerText: string): number[] {
+  const out = new Set<number>();
+  for (const m of foldForSearch(customerText).matchAll(/\b(\d{1,3}|[a-z]+)\b/g)) {
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : QTY_WORDS[m[1]];
+    if (n && n >= 2 && n <= 100) out.add(n);
+  }
+  return [...out];
+}
+
+/** n is a unit amount from the evidence times a quantity the customer wrote. */
+function isQuantityTotal(n: number, qtys: number[], evNums: Set<string>): boolean {
+  return qtys.some((q) => {
+    const unit = n / q;
+    return Math.abs(unit * 100 - Math.round(unit * 100)) < 1e-6 && evNums.has(unit.toFixed(2));
+  });
+}
+
 function evidenceNumbers(evidence: string): Set<string> {
   const set = new Set<string>();
   for (const m of evidence.matchAll(/-?\d+(?:\.\d+)?/g)) {
@@ -170,8 +190,9 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   // 1. Money. The customer's own budget may be echoed ("con tus 100 USD", "hasta 100 $"): it blocked a whole
   // recommendation on 6-dic. Only with a budget phrase before it, so "cuesta 100 $" still needs a tool.
   const budget = budgetEchoes(text, evidenceNumbers(ctx.customerText));
+  const qtys = customerQuantities(ctx.customerText);
   for (const n of extractAmounts(text)) {
-    if (!evNums.has(n.toFixed(2)) && !budget.has(n.toFixed(2))) {
+    if (!evNums.has(n.toFixed(2)) && !budget.has(n.toFixed(2)) && !isQuantityTotal(n, qtys, evNums)) {
       flags.add("unbacked_price");
       details.push(`El monto ${n} no sale de ninguna herramienta de este turno.`);
     }

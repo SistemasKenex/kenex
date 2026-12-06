@@ -617,3 +617,12 @@ Deno.test("verify: the customer's own budget may be echoed, not turned into a pr
   assert(verifyReply("Hasta 100 $ tienes estas opciones; el Aura Pro está en $89.", ctx).ok);
   assertEquals(verifyReply("El Aura Pro cuesta 100 USD.", ctx).flags, ["unbacked_price"]);
 });
+
+Deno.test("verify: unit price times a quantity the customer wrote may be quoted (6-dic)", () => {
+  const ctx = { channel: "webchat" as const, evidence: ['{"precio_usd":189}'], customerText: "Quiero 5 relojes TERRA, qué precio me ofreces", now: new Date(), timezone: "America/Caracas" };
+  assert(verifyReply("Cada TERRA cuesta 189 USD, así que los 5 salen en 945 USD.", ctx).ok);
+  assertEquals(verifyReply("Los 5 te quedan en 900 USD.", ctx).flags, ["unbacked_price"]);
+  const words = { ...ctx, customerText: "quiero cinco" };
+  assert(verifyReply("Los cinco salen en $945.", words).ok);
+  assertEquals(verifyReply("Te quedan en 1134 USD.", ctx).flags, ["unbacked_price"]); // 6 × 189: nobody asked for 6
+});
