@@ -64,6 +64,12 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - Tokens de Meta; credenciales Shopify Casio VE; usuario bot de solo lectura en Odoo (hoy se usa la clave de un admin real).
 - Contacto en Cashea; SLAs y turnos; logística de garantías VE.
 
+### Checkout con datos del cliente (investigado 6-dic, pendiente de decisión)
+- Pedidos en Bs: los crea `checkout-app` (servidor checkout-bs en Heroku, otro equipo) en `/pages/checkout`, ya PAGADOS, con etiquetas: referencia, monto Bs, tasa, método (`debito_inmediato`, `cashea`, `Tarjeta`) y envío (`mrw`, `delivery_caracas`). Los últimos 40 pedidos de Cubitt entraron así. Esa página no lee datos desde la URL.
+- Permalink directo al checkout de Shopify (sin `storefront=true`): prellena correo, nombre, apellido, dirección y ciudad (probado). Si pasa por el carrito, solo queda el correo.
+- Pedido borrador (`draftOrderCreate`; la app tiene `write_draft_orders`): prueba #D5000 creada y borrada con permiso de Gabriel. El link de pago lleva al checkout de Shopify con los datos cargados, pero solo ofrece PayPal y divisas manuales: no hay métodos en Bs. Pago Móvil = borrador + soporte + el vendedor lo completa en el admin. Débito inmediato y tarjeta en Bs requieren cambios en checkout-app. No se completó ningún borrador: un pedido completado entra a Odoo.
+- Esperando: quién lleva checkout-app; qué etiquetas lee el conector de Odoo; si se levanta "Shopify solo lectura" para los borradores.
+
 ## 4. Reglas que no cambian
 
 - **Odoo: SOLO LECTURA** (search_read/read/search_count/fields_get). **Shopify: solo lectura**; nunca usar `SHOPIFY_CUBITT_VE_PIPELINE_*` (app de otro equipo). **Cashea: solo GET.**
