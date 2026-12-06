@@ -4,7 +4,8 @@ import { CtxFxPort, DbCartPort, DbCatalogPort, DbKbPort, kbAssetUrl, usableRate 
 import type { AgentPorts, AgentProfile, HistoryItem, IdentityState, InboundItem, TurnInput, TurnResult } from "./agent/types.ts";
 import type { Brand } from "./catalog.ts";
 import { type OdooCommerce, odooFromEnv } from "./odoo.ts";
-import { rpc } from "./supa.ts";
+import { rpc, serviceClient } from "./supa.ts";
+import type { Announcement } from "./agent/announcements.ts";
 import { bsLabel } from "./agent/tools.ts";
 import { hoursText } from "./agent/hours.ts";
 import { imageSourceFor } from "./media.ts";
@@ -121,6 +122,31 @@ export interface TurnSummary {
   error?: string;
 }
 
+/** Novedades (0441) of the country for this brand or both: current and upcoming, plus the ones that ended or were
+ *  turned off in the last 45 days (Nova says they no longer apply). A failure never blocks the turn. */
+async function loadAnnouncements(country: string, brand: string): Promise<Announcement[]> {
+  try {
+    const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
+    const until = new Date(Date.now() + 120 * 86400000).toISOString().slice(0, 10);
+    const { data, error } = await serviceClient()
+      .from("announcements")
+      .select("kind,title,details,brand,starts_on,ends_on,active,updated_at")
+      .eq("country", country)
+      .lte("starts_on", until)
+      .or(`ends_on.is.null,ends_on.gte.${from}`)
+      .order("starts_on", { ascending: false })
+      .limit(40);
+    if (error) throw error;
+    return (data ?? [])
+      // turned off long ago: drop it even if its dates are recent
+      .filter((r: any) => (!r.brand || r.brand === brand) && (r.active || r.updated_at >= `${from}T00:00:00`))
+      .map((r: any) => ({ kind: r.kind, title: r.title, details: r.details, brand: r.brand, startsOn: r.starts_on, endsOn: r.ends_on, active: r.active }));
+  } catch (e) {
+    console.warn("novedades no disponibles:", (e as Error).message);
+    return [];
+  }
+}
+
 export async function runConversationTurn(conversationId: string, dueAt: string | null): Promise<TurnSummary> {
   const ctx = await rpc<any>("motor_context", { p_conversation_id: conversationId });
   if (!ctx) {
@@ -192,6 +218,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
 
   // service hours of people (business_hours, 0107); assignment keeps using each advisor's shifts
   const hours = hoursText(ctx.hours ?? null, new Date());
+  const announcements = await loadAnnouncements(conv.country, conv.brand);
 
   const input: TurnInput = {
     conversationId,
@@ -218,6 +245,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
       price_usd: c.price_usd === null ? null : Number(c.price_usd), variant_gid: c.variant_gid,
     })),
     forbiddenTokens: Array.isArray(ctx.forbidden_tokens) ? ctx.forbidden_tokens.map(String) : [],
+    announcements,
     images: images.map((i) => ({ source: i.source, label: i.label })),
     voiceFailuresInRow,
     // handed off, nobody answered yet: the AI keeps attending in the meantime (0430)

@@ -1094,3 +1094,26 @@
 /* Inbox row, 3rd line: the owner (or «Sin asignar») and the wait always fit; the stage name gives way. */
 .cv .l3 .stg{flex:0 1 auto;min-width:0;overflow:hidden}
 .cv .l3>.faint{flex:0 1000 auto}
+/* Novedades (0441) */
+.nov-group{margin-bottom:14px;padding:0}
+.nov-gh{display:flex;align-items:baseline;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line-2);flex-wrap:wrap}
+.nov-gh b{font-size:14px}
+.nov-gh .faint{font-size:12.5px}
+.nov-list{list-style:none;margin:0;padding:0}
+.nov{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line-2);align-items:start}
+.nov:last-child{border-bottom:0}
+.nov.terminada,.nov.apagada{opacity:.72}
+.nov-ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--p50);color:var(--p600)}
+.nov-ico.k-evento{background:var(--info-bg);color:var(--info)}
+.nov-ico.k-situacion{background:var(--warn-bg);color:var(--warn)}
+.nov-l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nov-l1 b{font-size:14.5px}
+.nov-dates{font-size:12.5px;color:var(--text-2);margin-top:4px;display:flex;align-items:center;gap:5px}
+.nov-det{margin:6px 0 4px;font-size:13px;line-height:1.55;white-space:pre-wrap;color:var(--text)}
+.nov-meta{font-size:11.5px}
+.nov-acts{display:flex;align-items:center;gap:6px}
+.nov-st{height:20px;font-size:11px}
+.nov-st.vigente{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+.nov-st.proxima{background:var(--info-bg);color:var(--info);border-color:transparent}
+.nov-st.terminada,.nov-st.apagada{background:var(--sunk);color:var(--text-3);border-color:transparent}
+@media (max-width:767px){.nov{grid-template-columns:34px minmax(0,1fr)}.nov-acts{grid-column:2;justify-content:flex-start}}

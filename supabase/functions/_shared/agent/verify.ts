@@ -19,6 +19,7 @@ export interface VerifyContext {
   now: Date;
   timezone: string;
   forbiddenTokens?: string[];
+  allowedCodes?: string[]; // codes published in a VIGENTE promotion (Novedades, 0441)
   allowedLinks?: string[]; // extra allowlist (store home pages)
   toolsUsed?: number; // tool calls made this turn
   catalogSearched?: boolean; // catalog_search ran this turn
@@ -250,8 +251,9 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
     }
   }
 
-  // 7. Discount codes
-  if (/\b(c[oó]digo|cup[oó]n)\b/i.test(text) && /\b[A-Z][A-Z0-9]{2,}[-_]?[A-Z0-9]{2,}\b/.test(text.replace(/\b(SC[UA]\d+|S\d{5,6}|USD|MRW|ZOOM|IP\d\d|AMOLED|GPS)\b/g, ""))) {
+  // 7. Discount codes (except the ones a vigente promotion published in Novedades)
+  const textNoPromo = (ctx.allowedCodes ?? []).reduce((t, c) => t.split(c).join(" "), text);
+  if (/\b(c[oó]digo|cup[oó]n)\b/i.test(text) && /\b[A-Z][A-Z0-9]{2,}[-_]?[A-Z0-9]{2,}\b/.test(textNoPromo.replace(/\b(SC[UA]\d+|S\d{5,6}|USD|MRW|ZOOM|IP\d\d|AMOLED|GPS)\b/g, ""))) {
     flags.add("discount_code");
     details.push("Nunca menciones códigos de descuento.");
   }

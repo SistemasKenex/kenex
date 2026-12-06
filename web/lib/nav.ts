@@ -1,7 +1,7 @@
 import type { IconName } from '@/components/Icon';
 import type { Role } from './types';
 
-export type RouteKey = 'inbox' | 'etapas' | 'conocimiento' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'usuarios';
+export type RouteKey = 'inbox' | 'etapas' | 'conocimiento' | 'novedades' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'usuarios';
 
 export interface RouteDef {
   key: RouteKey;
@@ -17,6 +17,7 @@ export const ROUTES: RouteDef[] = [
   { key: 'inbox', href: '/inbox', label: 'Inbox', title: 'Inbox', crumb: 'Atención', icon: 'inbox', section: 'trabajo' },
   { key: 'etapas', href: '/etapas', label: 'Etapas', title: 'Etapas', crumb: 'Atención', icon: 'funnel', section: 'trabajo' },
   { key: 'conocimiento', href: '/conocimiento', label: 'Conocimiento', title: 'Base de conocimiento', crumb: 'Agente IA', icon: 'book', section: 'config' },
+  { key: 'novedades', href: '/novedades', label: 'Novedades', title: 'Novedades', crumb: 'Agente IA', icon: 'bell', section: 'config' },
   { key: 'agente', href: '/agente', label: 'Agente IA', title: 'Agente IA', crumb: 'Configuración', icon: 'spark', section: 'config' },
   { key: 'catalogo', href: '/catalogo', label: 'Catálogo', title: 'Catálogo Shopify', crumb: 'Comercio', icon: 'bag', section: 'config' },
   { key: 'chat-links', href: '/chat-links', label: 'Chat links', title: 'Chat links', crumb: 'Captación', icon: 'link', section: 'config' },
@@ -26,10 +27,10 @@ export const ROUTES: RouteDef[] = [
 
 /** What each role sees in the menu. The database (RLS) is the real gate; this only hides screens. */
 export const ACCESS: Record<Role, RouteKey[]> = {
-  agent: ['inbox', 'etapas', 'conocimiento'],
-  supervisor: ['inbox', 'etapas', 'conocimiento', 'agente', 'catalogo', 'chat-links', 'equipo'],
-  admin: ['inbox', 'etapas', 'conocimiento', 'agente', 'catalogo', 'chat-links', 'equipo', 'usuarios'],
-  campaigns: ['catalogo'],
+  agent: ['inbox', 'etapas', 'conocimiento', 'novedades'],
+  supervisor: ['inbox', 'etapas', 'conocimiento', 'novedades', 'agente', 'catalogo', 'chat-links', 'equipo'],
+  admin: ['inbox', 'etapas', 'conocimiento', 'novedades', 'agente', 'catalogo', 'chat-links', 'equipo', 'usuarios'],
+  campaigns: ['catalogo', 'novedades'],
 };
 
 export function routeFor(pathname: string): RouteDef | undefined {

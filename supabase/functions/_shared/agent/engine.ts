@@ -11,6 +11,7 @@
 // no prefill, no budget_tokens; refusals have no server-side fallback (we hand off); assistant content is
 // passed back unchanged (thinking blocks included); forced tool_choice is avoided because it skips thinking.
 
+import { allowedPromoCodes, announcementEvidence } from "./announcements.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } from "./output.ts";
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
@@ -93,6 +94,9 @@ export class HaikuAgentEngine implements AgentEngine {
     if (input.humanHours) {
       state.evidence.push(JSON.stringify({ horario_atencion: input.humanHours, proxima_atencion: input.humanNextOpen ?? null }));
     }
+    // Novedades (0441): their dates, amounts and published codes may be cited
+    const novedades = announcementEvidence(input.announcements, input.brand, input.now, input.timezone);
+    if (novedades) state.evidence.push(novedades);
     // the current cart (from the database) may be cited too
     if (input.cart?.length) state.evidence.push(JSON.stringify({ carrito: input.cart }));
     const system = buildSystem(input, profile);
@@ -253,6 +257,7 @@ export class HaikuAgentEngine implements AgentEngine {
         now: input.now,
         timezone: input.timezone,
         forbiddenTokens: input.forbiddenTokens,
+        allowedCodes: allowedPromoCodes(input.announcements, input.brand, input.now, input.timezone),
         companyDataAsked,
         systemText: SYSTEM_BASE_TEXT(),
         allowedLinks: [STORES[`${input.country}:${input.brand}`]?.publicUrl].filter(Boolean) as string[],

@@ -14,6 +14,55 @@ export type Database = {
   }
   public: {
     Tables: {
+      announcements: {
+        Row: {
+          active: boolean
+          brand: string | null
+          country: string
+          created_at: string
+          created_by: string | null
+          details: string
+          ends_on: string | null
+          id: string
+          kind: string
+          starts_on: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          brand?: string | null
+          country: string
+          created_at?: string
+          created_by?: string | null
+          details: string
+          ends_on?: string | null
+          id?: string
+          kind: string
+          starts_on: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          active?: boolean
+          brand?: string | null
+          country?: string
+          created_at?: string
+          created_by?: string | null
+          details?: string
+          ends_on?: string | null
+          id?: string
+          kind?: string
+          starts_on?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       absences: {
         Row: {
           created_at: string
