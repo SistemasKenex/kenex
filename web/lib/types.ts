@@ -404,6 +404,28 @@ export interface StageCountRow {
   /** Conversations a person owes a reply (0435). */
   waiting_count?: number;
 }
+/** Result of RPC admin_ai_usage (0444): AI spend for a period, days cut in the country's timezone. */
+export interface AiUsage {
+  tz: string;
+  from: string;
+  to: string;
+  elapsed_days: number;
+  active_days: number; // since the first turn of the period
+  month_days: number;
+  turns: number;
+  convs: number;
+  cost: number;
+  tokens_in: number;
+  tokens_out: number;
+  cache_read: number;
+  cache_write: number;
+  latency_avg: number | null;
+  latency_p90: number | null;
+  days: { d: string; turns: number; cost: number; convs: number }[];
+  models: { model: string; turns: number; cost: number }[];
+  outcomes: { outcome: AiOutcome; n: number }[];
+  brands: { brand: string | null; turns: number; cost: number }[];
+}
 /** Row of RPC admin_stage_funnel. */
 export interface StageFunnelRow {
   stage_id: UUID;

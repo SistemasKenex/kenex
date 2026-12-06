@@ -1118,3 +1118,6 @@
 .nov-st.proxima{background:var(--info-bg);color:var(--info);border-color:transparent}
 .nov-st.terminada,.nov-st.apagada{background:var(--sunk);color:var(--text-3);border-color:transparent}
 @media (max-width:767px){.nov{grid-template-columns:34px minmax(0,1fr)}.nov-acts{grid-column:2;justify-content:flex-start}}
+
+/* Consumo IA (/agente): KPI values fit two per row on phones */
+@media (max-width:767px){.kpi{padding:12px}.kpi .v{font-size:20px}}

@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Icon } from '../Icon';
+import { ConsumoIA } from './ConsumoIA';
 import { BrandTag, Chan, Empty, ErrorState, LoadMore, Loading, SkeletonRows, Toggle, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { useAsync, useKeyset } from '@/lib/hooks';
@@ -74,9 +75,10 @@ export function AgenteView() {
       <div className="ph-title">
         <div>
           <h2>Agente IA</h2>
-          <p>Modo por bandeja, interruptores de emergencia y cada turno del agente con sus herramientas, costo y latencia.</p>
+          <p>Consumo y gasto en IA, modo por bandeja, interruptores de emergencia y cada turno del agente con sus herramientas, costo y latencia.</p>
         </div>
       </div>
+      <ConsumoIA />
       <div className="grid split-t" style={{ gridTemplateColumns: 'minmax(520px, 0.9fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
         <div style={{ display: 'grid', gap: 16 }}>
           <section className="card">

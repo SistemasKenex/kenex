@@ -3470,6 +3470,10 @@ export type Database = {
           stage_id: string
         }[]
       }
+      admin_ai_usage: {
+        Args: { p_brand: string; p_country: string; p_days: number }
+        Returns: Json
+      }
       admin_stage_funnel: {
         Args: {
           p_brand: string

@@ -3,6 +3,7 @@ import type { Json as DbJson, TablesInsert } from '../database.types';
 import { supabase } from '../supabase/client';
 import type { Page } from '../hooks';
 import type {
+  AiUsage,
   AiMode,
   AiRun,
   AssignmentEvent,
@@ -105,6 +106,16 @@ export async function fetchAiRuns(country: string, brand: BrandFilter, outcome: 
   const rows = (data ?? []) as AiRun[];
   const last = rows[rows.length - 1];
   return { rows, next: rows.length === RUN_PAGE && last ? { ts: last.created_at, id: last.id } : null };
+}
+/** AI spend for the last `days` days, or the current month when `days` is null (RPC admin_ai_usage). */
+export async function fetchAiUsage(country: string, brand: BrandFilter, days: number | null): Promise<AiUsage> {
+  const { data, error } = await supabase().rpc('admin_ai_usage', {
+    p_country: country,
+    p_brand: (brand === 'all' ? null : brand) as string,
+    p_days: days as number /* null = this month */,
+  });
+  if (error) throw error;
+  return data as unknown as AiUsage;
 }
 export async function fetchToolCalls(run: Pick<AiRun, 'id' | 'created_at'>): Promise<ToolCall[]> {
   const t = new Date(run.created_at).getTime();
