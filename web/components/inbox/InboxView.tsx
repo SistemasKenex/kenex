@@ -5,6 +5,7 @@ import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, LoadMore, SkeletonRows } from '../ui';
 import { Thread } from './Thread';
 import { SidePanel } from './SidePanel';
+import { DeleteLeadsDialog, type LeadToDelete } from './DeleteLeadsDialog';
 import { useSession } from '@/lib/session';
 import { useSidePanelPref } from '@/lib/sidePanelPref';
 import { useAsync, useDebounced, useKeyset, useMediaQuery, useNow } from '@/lib/hooks';
@@ -77,6 +78,10 @@ export function InboxView() {
   const dq = useDebounced(q.trim(), 350);
   const [sel, setSel] = useState<string | null>(params.get('c'));
   const [selConv, setSelConv] = useState<ConversationListItem | null>(null);
+  // Select several conversations to delete their whole leads (admin, 0436)
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [toDelete, setToDelete] = useState<LeadToDelete[] | null>(null);
   // Phones (≤767 px): master-detail, the list or the thread fills the screen. Tablets and phones (≤1024 px): the contact
   // card is a slide-over sheet opened from the thread header instead of a third column (Gabriel, 6-dic).
   const compact = useMediaQuery('(max-width: 1024px)');
@@ -363,12 +368,52 @@ export function InboxView() {
             </button>
           ) : null}
         </div>
-        <div className="list-meta">
-          <span className="tnum">
-            {list.loading || searching ? 'Cargando…' : `${fmt(list.items.length)}${list.hasMore ? '+' : ''} en esta vista`}
-          </span>
-          <span>Más recientes primero</span>
-        </div>
+        {picking ? (
+          <div className="list-meta pickbar">
+            <label className="row" style={{ gap: 6 }}>
+              <input
+                type="checkbox"
+                aria-label="Seleccionar todas las de esta vista"
+                checked={list.items.length > 0 && list.items.every((c) => picked.has(c.id))}
+                onChange={(e) => setPicked(e.target.checked ? new Set(list.items.map((c) => c.id)) : new Set())}
+              />
+              <b className="tnum">{fmt(picked.size)} seleccionadas</b>
+            </label>
+            <span className="row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn sm danger"
+                disabled={!picked.size}
+                onClick={() =>
+                  setToDelete(
+                    list.items
+                      .filter((c) => picked.has(c.id) && c.contact_id)
+                      .map((c) => ({ contactId: c.contact_id as string, name: contactLabel(c) })),
+                  )
+                }
+              >
+                <Icon name="trash" size="xs" />
+                Eliminar
+              </button>
+              <button type="button" className="btn sm ghost" onClick={() => (setPicking(false), setPicked(new Set()))}>
+                Cancelar
+              </button>
+            </span>
+          </div>
+        ) : (
+          <div className="list-meta">
+            <span className="tnum">
+              {list.loading || searching ? 'Cargando…' : `${fmt(list.items.length)}${list.hasMore ? '+' : ''} en esta vista`}
+            </span>
+            {s.isAdmin && list.items.length ? (
+              <button type="button" className="lnk" onClick={() => setPicking(true)}>
+                Seleccionar
+              </button>
+            ) : (
+              <span>Más recientes primero</span>
+            )}
+          </div>
+        )}
         <div className="convs" role="list">
           {list.error ? <ErrorState error={`No se pudieron cargar las conversaciones: ${list.error}`} onRetry={list.reload} /> : null}
           {(list.loading || searching) && !list.items.length ? <SkeletonRows n={7} /> : null}
@@ -387,10 +432,33 @@ export function InboxView() {
             const assignee = names(c.assignee_user_id);
             const preview = conversationPreview(c);
             return (
-              <button key={c.id} className={`cv ${sel === c.id ? 'on' : ''} ${awaiting ? 'await' : ''}`} onClick={() => selectConv(c.id)} aria-current={sel === c.id}>
+              <button
+                key={c.id}
+                className={`cv ${sel === c.id && !picking ? 'on' : ''} ${awaiting ? 'await' : ''} ${picking && picked.has(c.id) ? 'picked' : ''}`}
+                onClick={() =>
+                  picking
+                    ? setPicked((x) => {
+                        const n = new Set(x);
+                        if (n.has(c.id)) n.delete(c.id);
+                        else n.add(c.id);
+                        return n;
+                      })
+                    : selectConv(c.id)
+                }
+                aria-current={sel === c.id}
+                aria-pressed={picking ? picked.has(c.id) : undefined}
+              >
                 <span className="avwrap" style={{ display: 'block' }}>
-                  <Avatar name={nm} />
-                  <Chan kind={c.channel_kind} title={false} />
+                  {picking ? (
+                    <span className={`pickbox ${picked.has(c.id) ? 'on' : ''}`} aria-hidden="true">
+                      {picked.has(c.id) ? <Icon name="check" size="xs" /> : null}
+                    </span>
+                  ) : (
+                    <>
+                      <Avatar name={nm} />
+                      <Chan kind={c.channel_kind} title={false} />
+                    </>
+                  )}
                 </span>
                 <span style={{ display: 'block', minWidth: 0 }}>
                   <span className="l1">
@@ -452,6 +520,21 @@ export function InboxView() {
           </div>
         )}
       </section>
+      {toDelete ? (
+        <DeleteLeadsDialog
+          leads={toDelete}
+          onClose={() => setToDelete(null)}
+          onDone={(ids) => {
+            const gone = new Set(ids);
+            list.setItems((items) => items.filter((x) => !x.contact_id || !gone.has(x.contact_id)));
+            if (selected?.contact_id && gone.has(selected.contact_id)) setSel(null);
+            setToDelete(null);
+            setPicking(false);
+            setPicked(new Set());
+            counts.reload();
+          }}
+        />
+      ) : null}
       <button
         type="button"
         className="side-toggle"
@@ -474,7 +557,11 @@ export function InboxView() {
           </div>
         ) : null}
         {selected ? (
-          <SidePanel conv={selected} onChanged={() => fetchConversation(selected.id).then((r) => r && mergeRow(r)).catch(() => undefined)} />
+          <SidePanel
+            conv={selected}
+            onChanged={() => fetchConversation(selected.id).then((r) => r && mergeRow(r)).catch(() => undefined)}
+            onDeleteLead={s.isAdmin && selected.contact_id ? () => setToDelete([{ contactId: selected.contact_id as string, name: contactLabel(selected) }]) : undefined}
+          />
         ) : (
           <div className="sb faint" style={{ fontSize: 12.5 }}>
             La ficha del contacto aparece al elegir una conversación.

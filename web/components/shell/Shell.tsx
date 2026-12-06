@@ -7,6 +7,7 @@ import { Avatar, ErrorState, Loading, Menu, ToastProvider, useToast } from '../u
 import { ChangePassword } from './ChangePassword';
 import { CommandK } from './CommandK';
 import { FxRateBadge } from './FxRate';
+import { RoundRobinWidget } from './RoundRobin';
 import { NewVersionBanner } from './NewVersion';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
 import { ACCESS, ROUTES, canAccess, routeFor } from '@/lib/nav';
@@ -227,6 +228,7 @@ function TopBar({ title, crumb, onSearch, onMenu, navOpen }: { title: string; cr
         <kbd>Ctrl K</kbd>
       </button>
       <span className="sp" />
+      <RoundRobinWidget />
       <FxRateBadge />
       {s.status === 'preview' ? (
         <span className="proto" title="Supabase aún no está configurado en este entorno: la app muestra estados vacíos">

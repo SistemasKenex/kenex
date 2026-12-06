@@ -95,7 +95,7 @@ interface Draft {
   verified: boolean;
 }
 
-export function ContactCard({ conv, contact, loading, onSaved, onCanEdit }: { conv: ConversationListItem; contact: Contact | null; loading: boolean; onSaved: () => void; onCanEdit?: (v: boolean) => void }) {
+export function ContactCard({ conv, contact, loading, onSaved, onCanEdit, onDelete }: { conv: ConversationListItem; contact: Contact | null; loading: boolean; onSaved: () => void; onCanEdit?: (v: boolean) => void; onDelete?: () => void }) {
   const toast = useToast();
   const priv = useAsync(() => fetchContactPrivate(contact!.id), [contact?.id, contact?.updated_at], null, !!contact);
   const canEdit = !!priv.data?.can_edit;
@@ -216,6 +216,11 @@ export function ContactCard({ conv, contact, loading, onSaved, onCanEdit }: { co
           <button type="button" className="btn sm ghost" onClick={open} aria-label="Editar ficha del contacto" disabled={loading || priv.loading}>
             <Icon name="edit" size="sm" />
             Editar
+          </button>
+        ) : null}
+        {onDelete && !edit ? (
+          <button type="button" className="btn sm ghost danger" onClick={onDelete} aria-label="Eliminar lead con todas sus conversaciones" title="Eliminar lead">
+            <Icon name="trash" size="sm" />
           </button>
         ) : null}
       </div>

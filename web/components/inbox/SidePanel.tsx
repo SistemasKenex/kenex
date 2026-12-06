@@ -12,7 +12,7 @@ import { errMsg, shortTime, usd } from '@/lib/format';
 import { STATUS_LABEL } from '@/lib/labels';
 import type { ConversationListItem } from '@/lib/types';
 
-export function SidePanel({ conv, onChanged }: { conv: ConversationListItem; onChanged?: () => void }) {
+export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: ConversationListItem; onChanged?: () => void; onDeleteLead?: () => void }) {
   const s = useSession();
   const toast = useToast();
   const [canEditContact, setCanEditContact] = useState(false);
@@ -40,6 +40,7 @@ export function SidePanel({ conv, onChanged }: { conv: ConversationListItem; onC
         contact={c ?? null}
         loading={panel.loading}
         onCanEdit={setCanEditContact}
+        onDelete={onDeleteLead}
         onSaved={() => {
           panel.reload();
           onChanged?.();

@@ -98,3 +98,22 @@ export const VE_STATES = [
   'Amazonas', 'Anzoátegui', 'Apure', 'Aragua', 'Barinas', 'Bolívar', 'Carabobo', 'Cojedes', 'Delta Amacuro', 'Distrito Capital', 'Falcón', 'Guárico',
   'La Guaira', 'Lara', 'Mérida', 'Miranda', 'Monagas', 'Nueva Esparta', 'Portuguesa', 'Sucre', 'Táchira', 'Trujillo', 'Yaracuy', 'Zulia',
 ];
+
+// ---------- Delete whole leads (0436, admin only) ----------
+export interface DeleteContactsResult {
+  contacts: number;
+  conversations: number;
+  messages: number;
+}
+/** Deletes the contacts with every conversation, message and media file (irreversible; audited in audit_log). */
+export async function deleteContacts(contactIds: string[]): Promise<DeleteContactsResult> {
+  const sb = supabase();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (sb.rpc as any)('admin_delete_contacts', { p_contact_ids: contactIds });
+  if (error) throw error;
+  const r = (data ?? {}) as DeleteContactsResult & { storage_paths?: string[] };
+  const paths = (r.storage_paths ?? []).filter(Boolean);
+  // Files of the deleted conversations; a failure here only leaves orphan files (rows are already gone).
+  for (let i = 0; i < paths.length; i += 100) await sb.storage.from('media').remove(paths.slice(i, i + 100)).catch(() => undefined);
+  return { contacts: r.contacts ?? 0, conversations: r.conversations ?? 0, messages: r.messages ?? 0 };
+}

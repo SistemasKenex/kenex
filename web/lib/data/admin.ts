@@ -246,3 +246,53 @@ export async function globalSearch(country: string, q: string, limit = 10, filte
   const r = (data ?? {}) as Partial<SearchResult>;
   return { query: r.query ?? q, contacts: r.contacts ?? [], conversations: r.conversations ?? [], messages: r.messages ?? [], products: r.products ?? [] };
 }
+
+// ---------- Round-robin widget (0437) ----------
+export interface RoundRobinRow {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+  role: string;
+  rr_active: boolean;
+  queues_active: number;
+  queues_total: number;
+  online: boolean;
+  last_seen_at: string | null;
+  has_shifts: boolean;
+  in_shift: boolean;
+  absent: boolean;
+  open_count: number;
+  max_concurrent: number | null;
+  last_assigned_at: string | null;
+  eligible: boolean;
+  next_pos: number | null;
+  reason: string | null;
+}
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export async function fetchRoundRobin(country: string): Promise<RoundRobinRow[]> {
+  const { data, error } = await (supabase().rpc as any)('admin_round_robin', { p_country: country });
+  if (error) throw error;
+  return (data ?? []) as RoundRobinRow[];
+}
+export async function setRoundRobin(country: string, userId: string, active: boolean): Promise<void> {
+  const { error } = await (supabase().rpc as any)('admin_set_round_robin', { p_country: country, p_user_id: userId, p_active: active });
+  if (error) throw error;
+}
+/** Hands out the conversations waiting without an advisor; returns how many were assigned. */
+export async function assignQueued(country: string): Promise<number> {
+  const { data, error } = await (supabase().rpc as any)('admin_assign_queued', { p_country: country });
+  if (error) throw error;
+  return Number(data ?? 0);
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+export async function countUnassigned(country: string): Promise<number> {
+  const { count, error } = await supabase()
+    .from('conversations')
+    .select('id', { count: 'exact', head: true })
+    .eq('country', country)
+    .eq('handled_by', 'human')
+    .is('assignee_user_id', null)
+    .in('status', ['open', 'pending']);
+  if (error) throw error;
+  return count ?? 0;
+}
