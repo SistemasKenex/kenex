@@ -11,6 +11,7 @@ source_file:
   - https://casiostore.rower.com.ve/cart (pantalla de pago en bolívares y en divisas, verificada en vivo el 5-dic-2026)
   - https://casiostore.rower.com.ve/pages/terminos-y-condiciones
   - https://casiostore.rower.com.ve/pages/ahora-puedes-pagar-con-cashea
+  - Decisión de Gabriel (Telegram, 6-dic-2026) - Cashea en la web: 3 cuotas, sin reducción de inicial
 source_version: páginas consultadas el 5-dic-2026
 tags: [pago, formas de pago, cashea, cupon, factura, casio]
 ---
@@ -46,13 +47,15 @@ Formas de pago que Nova puede ofrecer en Casio Store Venezuela (lista cerrada, v
 <!-- key: cashea | tags: cashea, cuotas, pagar en cuotas, sin intereses, inicial -->
 Sí. Puedes comprar productos Casio con Cashea de dos formas:
 
-- **En la web:** en el carrito eliges "Pago en bolívares", seleccionas Cashea y continúas en el portal oficial de Cashea.
+- **En la web:** en el carrito eliges "Pago en bolívares", seleccionas Cashea y continúas en el portal oficial de Cashea. En la web Cashea funciona como método de pago: **solo 3 cuotas y sin reducción de la inicial** (no aplican inicial más baja ni 0 % de inicial).
 - **En nuestras tiendas físicas.**
 
 Según casiostore.rower.com.ve, Cashea permite llevarte el producto hoy y pagarlo luego: haces un pago inicial al momento de la compra y **tres cuotas iguales cada dos semanas, sin intereses**.
 
 - Compra mínima: USD 10.
 - El monto de la inicial y de las cuotas lo define Cashea según tu nivel en Cashea.
+
+Beneficios como una inicial más baja o más cuotas pueden estar disponibles solo en la app de Cashea o en las tiendas físicas, no en la web: si te interesan, consúltalos ahí.
 
 ## Cupones, impuestos, facturas y precios
 <!-- key: cupones-impuestos-facturas | tags: cupon, descuento, divisas, impuestos, iva, factura, cambio de precio -->

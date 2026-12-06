@@ -12,6 +12,7 @@ source_file:
   - https://cubitt.com.ve/pages/faq
   - https://cubitt.com.ve/policies/terms-of-service
   - https://cubitt.com.ve/pages/tiendas
+  - Decisión de Gabriel (Telegram, 6-dic-2026) - Cashea en la web: 3 cuotas, sin reducción de inicial
 source_version: páginas consultadas el 5-dic-2026
 tags: [pago, metodos de pago, como pagar, cashea, zelle, pago movil, descuento]
 ---
@@ -45,11 +46,13 @@ Formas de pago que Nova puede ofrecer en Cubitt Venezuela (lista cerrada, verifi
 <!-- key: cashea | tags: cashea, cuotas, pagar en cuotas, financiamiento, inicial, credito -->
 Sí. Puedes comprar productos Cubitt con Cashea de dos formas:
 
-- **En la web:** en el carrito eliges "Pago en bolívares", seleccionas Cashea y continúas en el portal oficial de Cashea.
+- **En la web:** en el carrito eliges "Pago en bolívares", seleccionas Cashea y continúas en el portal oficial de Cashea. En la web Cashea funciona como método de pago: **solo 3 cuotas y sin reducción de la inicial** (no aplican inicial más baja ni 0 % de inicial).
 - **En nuestras tiendas físicas.**
 
 - Compra mínima: USD 10.
 - La inicial y las cuotas las define Cashea según tu nivel en Cashea.
+
+Beneficios como una inicial más baja o más cuotas pueden estar disponibles solo en la app de Cashea o en las tiendas físicas, no en la web: si te interesan, consúltalos ahí.
 
 Si tienes una duda sobre tu cuenta, tu nivel o tus cuotas, la responde Cashea; si es sobre el producto o el pedido, un asesor del equipo te ayuda.
 
