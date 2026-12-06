@@ -20,6 +20,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - **Nova sigue atendiendo después del traspaso** (0430): hasta que un asesor escriba su primer mensaje público o pulse "Tomar". `app.ai_active()`, `conversations.human_replied_at`; un segundo traspaso mientras espera agrega nota sin reasignar.
 - **"Quiero hablar con una persona"** siempre traspasa (forzado en código si el modelo solo saluda).
 - **Imágenes desde el inbox** cuando una persona atiende (clip, pegar o arrastrar; `send-message` con `upload_url` + `kind:'image'`). Ver `docs/CAMBIOS-CONTRATO.md`.
+- **Responsive** (`521a832`): admin usable en teléfono y tablet (login, menú en cajón, inbox lista → hilo → ficha deslizable, etapas, KB, catálogo, equipo, Ctrl+K a pantalla completa); sin scroll horizontal de 360 a 1440 px, verificado con Playwright en producción.
 - **KB:** los pedidos online y de Cashea en la web no se retiran en tiendas: se retiran en la sede de Boleíta (dirección, referencia y mapa), Cubitt y Casio (0431–0432).
 
 ### Funciona hoy (probado en producción)
@@ -54,6 +55,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - Si las cuentas de pago cruzadas entre marcas (Cubitt/Casio) en la web son correctas.
 - Confirmar que el sábado se abre a las 9:00 (hoy asumido).
 - Horario de retiro en la sede de Boleíta (hoy Nova pide escribir con el número de pedido antes de ir; no da horario).
+- **2FA:** el login dice que admin y supervisión confirman con código de 6 dígitos, pero no hay pantalla para activarlo ni se exige (solo se pide si la cuenta ya tiene TOTP). Decidir: quitar la frase o construir activación obligatoria.
 - Vigilante con un segundo modelo (juez) además del determinista: más cobertura a cambio de ~1–2 s y un costo extra por turno. Hoy no está.
 - Regla: ¿Nova dicta números de cuenta para pagos o no?
 - Dominio verificado en Resend (luego: `npx supabase secrets set RESEND_FROM=...`, sin redesplegar).
