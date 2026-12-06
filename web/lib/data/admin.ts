@@ -165,7 +165,9 @@ export async function fetchProductsByRefs(country: string, refs: string[]): Prom
     .from('catalog_products')
     .select('*, variants:catalog_variants(id, sku, color_es, price_usd, compare_at_usd, available, low_stock, image_url)')
     .eq('country', country)
-    .or(`handle.in.(${list}),product_gid.in.(${list})`)
+    // conversations.products holds catalog titles (motor) or handles/GIDs; anything else (e.g. "Cashea") simply doesn't match.
+    .or(`handle.in.(${list}),product_gid.in.(${list}),title.in.(${list})`)
+    .eq('status', 'ACTIVE')
     .limit(6);
   if (error) throw error;
   return (data ?? []) as CatalogProductWithVariants[];

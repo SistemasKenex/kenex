@@ -11,10 +11,12 @@
 import type Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type CatalogItem, cardName, waterLabelEs } from "../catalog.ts";
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
-import { cartLink, jpegImageUrl, productLink } from "../shopify.ts";
+import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
 import {
   type AgentPorts,
+  type CartCheckout,
+  type CartView,
   HANDOFF_REASONS,
   type HandoffReason,
   type IdentityState,
@@ -25,6 +27,9 @@ import {
   type TurnInput,
   type Vertical,
 } from "./types.ts";
+
+// "otro" is reserved for the motor (kill switches); the model must pick a concrete reason.
+const MODEL_HANDOFF_REASONS = HANDOFF_REASONS.filter((r) => r !== "otro");
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object" as const,
@@ -39,14 +44,14 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     description:
       "Busca productos en el catálogo de la tienda de esta marca (espejo de Shopify). Úsala SIEMPRE antes de mencionar un producto, precio, color o disponibilidad. " +
       "Pasa en `query` las palabras del cliente tal cual (modelos como 'aura pro', 'GA2100', 'f91w'; usos como 'para nadar', 'para correr'); los filtros son opcionales y solo si el cliente los dijo. " +
-      "Por defecto devuelve solo productos disponibles para la venta online, ordenados por relevancia. Devuelve product_id y variant_id que debes usar en catalog_product, catalog_cart_link y en `cards`.",
+      "Por defecto devuelve solo productos disponibles para la venta online, ordenados por relevancia. Devuelve product_id y variant_id que debes usar en catalog_product, cart_update y en `cards`.",
     input_schema: obj({
       query: { type: "string", description: "Texto del cliente: modelo, uso, tipo de producto." },
       category: { type: "string", enum: ["reloj", "banda", "audifonos", "bocina", "termo", "calculadora", "piano", "otro"] },
       line: { type: "string", description: "Línea o familia: AURA, VIVA, G-Shock, Baby-G, Edifice, Vintage…" },
       gender: { type: "string", enum: ["caballero", "dama", "ninos", "unisex"] },
       color: { type: "string", description: "Color en español (negro, azul, dorado…)." },
-      water_min_m: { type: "integer", description: "Resistencia al agua mínima en metros (nadar = 100, bucear = 200)." },
+      water_min_m: { type: "integer", description: "Resistencia al agua mínima en metros (piscina o natación ligera = 50, snorkel = 100, buceo = 200)." },
       price_max_usd: { type: "number" },
       include_unavailable: { type: "boolean", description: "true solo para confirmar que algo está agotado." },
     }, ["query"]),
@@ -59,16 +64,29 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     input_schema: obj({ product_id: { type: "string" } }, ["product_id"]),
   },
   {
-    name: "catalog_cart_link",
+    name: "cart_view",
+    description: "Muestra el carrito de esta conversación (lo que el cliente fue agregando con los botones o por texto), con precio y stock verificados en vivo.",
+    input_schema: obj({}),
+  },
+  {
+    name: "cart_update",
     description:
-      "Arma el link de compra (carrito prellenado con seguimiento) cuando el cliente ya eligió producto y color y quiere comprar. " +
-      "Verifica disponibilidad y precio en vivo. Usa exactamente el link que devuelve; nunca escribas links a mano.",
+      "Agrega, cambia la cantidad o quita productos del carrito cuando el cliente lo pide por texto (\"agrégame también la bocina azul\", \"quita el negro\", \"ponme 2\"). " +
+      "mode add suma la cantidad; mode set la fija (0 = quitar). variant_id tal como salió de catalog_search, catalog_product o cart_view. Máximo 10 por producto.",
     input_schema: obj({
       items: {
         type: "array",
-        items: obj({ product_id: { type: "string" }, variant_id: { type: "string" }, qty: { type: "integer" } }, ["product_id", "variant_id", "qty"]),
+        items: obj({ variant_id: { type: "string" }, qty: { type: "integer" } }, ["variant_id", "qty"]),
       },
-    }, ["items"]),
+      mode: { type: "string", enum: ["add", "set"] },
+    }, ["items", "mode"]),
+  },
+  {
+    name: "cart_checkout",
+    description:
+      "Cuando el cliente quiere pagar: verifica el carrito en vivo y devuelve el link del carrito de la tienda con todos los productos (allí elige pagar en bolívares o en divisas). " +
+      "Si el cliente eligió productos que aún no están en el carrito, agrégalos antes con cart_update. Usa exactamente el link que devuelve; nunca escribas links a mano.",
+    input_schema: obj({}),
   },
   {
     name: "odoo_identify",
@@ -85,13 +103,14 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "odoo_order_by_ref",
     description:
-      "Estado de un pedido por su número (SCU…, SCA…, S…, o 'Orden 12345-001-0001' de tienda). " +
-      "Si el cliente no está verificado para ese pedido, la herramienta te dirá qué pedir; nunca digas si el pedido existe antes de verificar.",
+      "Busca un pedido por su número: SCU…, SCA…, S…, número de orden de Cashea (9 dígitos, a veces con -628/-638) u 'Orden 12345-001-0001' de tienda. " +
+      "Con el número basta para buscar: llámala apenas el cliente dé el número, antes de pedir cualquier otro dato. Si lo encuentra trae estado y despacho (agencia y guía); " +
+      "montos, factura y datos personales requieren verificar con request_identity. Si no lo encuentra, te lo dice.",
     input_schema: obj({ order_ref: { type: "string" } }, ["order_ref"]),
   },
   {
     name: "odoo_dispatch",
-    description: "Despacho de un pedido: agencia (MRW, ZOOM, Tealca, Yummy, mensajero), número de guía, estado del envío y fecha de salida.",
+    description: "Despacho de un pedido por su número (mismos formatos que odoo_order_by_ref): agencia (MRW, ZOOM, Tealca, Yummy, mensajero), número de guía, estado del envío y fecha de salida.",
     input_schema: obj({ order_ref: { type: "string" } }, ["order_ref"]),
   },
   {
@@ -124,7 +143,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "request_identity",
     description:
-      "Verificación de nivel 2: número de pedido + últimos 4 dígitos de la cédula o RIF del titular. Obligatoria en web e Instagram para cualquier dato de pedido, y en WhatsApp para montos y facturas o si el número no identifica al cliente. " +
+      "Verificación de nivel 2: número de pedido + últimos 4 dígitos de la cédula o RIF del titular. Solo hace falta para información sensible de un pedido ya encontrado (montos, factura, datos personales); nunca antes de buscar el pedido. " +
       "Llámala sin parámetros para saber qué pedir; llámala con ambos datos cuando el cliente los dé. No repitas la cédula en tu respuesta.",
     input_schema: obj({
       order_ref: { type: "string" },
@@ -135,11 +154,17 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     name: "handoff_to_human",
     description:
       "Pasa la conversación a una persona del equipo. Úsala cuando el cliente lo pide, está molesto o reclama, abre un reclamo de garantía, reporta un pago no reflejado, pide cambio o cancelación, " +
-      "pide compra al mayor o descuentos especiales, la identidad no se pudo verificar tras 2 intentos, o no tienes la respuesta en la base de conocimiento.",
+      "pide compra al mayor o descuentos especiales, la identidad no se pudo verificar tras 2 intentos, o no tienes la respuesta en la base de conocimiento. " +
+      "Llamarla traspasa de verdad la conversación (la IA deja de responder): nunca la llames si no hace falta traspasar.",
     input_schema: obj({
-      reason: { type: "string", enum: [...HANDOFF_REASONS] },
+      reason: { type: "string", enum: MODEL_HANDOFF_REASONS },
       summary: { type: "string", description: "Resumen para el asesor: qué quiere el cliente, datos ya recogidos y qué falta." },
     }, ["reason", "summary"]),
+  },
+  {
+    name: "business_hours",
+    description: "Horario de atención de las personas del equipo (asesores), si hay alguien ahora y cuándo vuelven a atender. Úsala si el cliente pregunta el horario de atención o cuándo le responde una persona.",
+    input_schema: obj({}),
   },
   {
     name: "set_stage",
@@ -156,8 +181,10 @@ export class TurnState {
   kbHits = new Map<string, KbHit>();
   assets: KbAssetRef[] = [];
   cartLinks: string[] = [];
+  cartCheckout: CartCheckout | null = null;
   evidence: string[] = []; // JSON of every tool result this turn (verifiers read it)
   handoff: { reason: HandoffReason; summary: string } | null = null;
+  ignoredHandoff = false;
   stage: { vertical: Vertical; key: string } | null = null;
   logs: ToolCallLog[] = [];
   fx: { rate: number; validOn: string; source: string } | null | undefined = undefined;
@@ -165,6 +192,13 @@ export class TurnState {
   constructor(identity: IdentityState) {
     this.identity = structuredClone(identity);
   }
+}
+
+/** Handoff calls whose own summary says no handoff is needed. */
+export function isNoopHandoff(reason: string, summary: string): boolean {
+  const f = summary.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return /\b(no se necesita|no hace falta|no requiere|no es necesario|sin traspaso|todavia no|aun no|no amerita|no se usa|no aplica|solo se consulta|solo consulta|solo para consultar|es una prueba|de prueba)\b/.test(f) ||
+    (reason === "otro" && f.trim().length < 15);
 }
 
 export const productIdOf = (gid: string) => gid.split("/").pop() ?? gid;
@@ -228,8 +262,12 @@ export class ToolExecutor {
         return { result: await this.catalogSearch(a) };
       case "catalog_product":
         return { result: await this.catalogProduct(String(a.product_id ?? "")) };
-      case "catalog_cart_link":
-        return { result: await this.cartLinkTool(Array.isArray(a.items) ? a.items : []) };
+      case "cart_view":
+        return { result: await this.cartViewTool() };
+      case "cart_update":
+        return { result: await this.cartUpdateTool(Array.isArray(a.items) ? a.items : [], a.mode === "set" ? "set" : "add") };
+      case "cart_checkout":
+        return { result: await this.cartCheckoutTool() };
       case "odoo_identify":
         return { result: await this.identify() };
       case "odoo_orders":
@@ -252,6 +290,8 @@ export class ToolExecutor {
         return { result: this.handoffTool(a.reason, String(a.summary ?? "")) };
       case "set_stage":
         return { result: this.setStage(String(a.stage ?? "")) };
+      case "business_hours":
+        return { result: this.hoursTool() };
       default:
         throw new Error(`unknown tool ${name}`);
     }
@@ -343,25 +383,81 @@ export class ToolExecutor {
     return v ? { item, v } : null;
   }
 
-  private async cartLinkTool(items: Array<Record<string, any>>): Promise<ToolResult> {
+  // ── cart (conversation_cart_items; Shopify read only, the link is a storefront cart permalink) ──
+
+  private cartLines(view: CartView) {
+    return view.items.map((i) => ({
+      variant_id: String(i.legacy_id),
+      nombre: [i.title, i.variant_title].filter(Boolean).join(" · "),
+      cantidad: i.qty,
+      precio_usd: i.price_usd,
+      disponible: i.available,
+    }));
+  }
+
+  private async cartViewTool(): Promise<ToolResult> {
+    if (!this.ports.cart) return { error: "El carrito no está disponible en este canal." };
+    const v = await this.ports.cart.view(true);
+    if (!v.items.length) return { carrito: "vacío" };
+    return {
+      items: this.cartLines(v),
+      subtotal_usd: v.subtotal_usd,
+      ...(v.bs_label ? { ref_bs_texto: v.bs_label } : {}),
+      ...(v.unavailable.length ? { agotados: v.unavailable } : {}),
+    };
+  }
+
+  private async cartUpdateTool(items: Array<Record<string, any>>, mode: "add" | "set"): Promise<ToolResult> {
+    if (!this.ports.cart) return { error: "El carrito no está disponible en este canal." };
     if (!items.length) return { error: "Indica al menos un producto." };
-    const lines = [];
-    const cart = [];
+    const done: string[] = [];
+    const errors: string[] = [];
     for (const it of items.slice(0, 5)) {
-      const found = await this.findVariant(String(it.product_id ?? ""), String(it.variant_id ?? ""));
-      if (!found) return { error: `Variante ${it.variant_id} no encontrada. Búscala primero con catalog_search.` };
-      const live = await this.ports.catalog.liveCheck?.(found.v.variantGid).catch(() => null);
-      const available = live ? live.sellable : found.v.available;
-      const price = live?.priceUsd ?? found.v.priceUsd;
-      if (!available) return { error: `${cardName(found.item, found.v)} está agotado ahora mismo. Ofrece otro color o un modelo parecido.` };
-      const qty = Math.min(Math.max(1, Number(it.qty) || 1), 10);
-      cart.push({ legacyId: found.v.legacyId, qty });
-      lines.push({ nombre: cardName(found.item, found.v), cantidad: qty, precio_usd: price });
+      const digits = String(it.variant_id ?? "").replace(/\D/g, "");
+      if (!digits) {
+        errors.push(`variant_id inválido: ${it.variant_id}`);
+        continue;
+      }
+      const qty = Math.min(Math.max(mode === "add" ? 1 : 0, Math.trunc(Number(it.qty) || 0)), 10);
+      const r = await this.ports.cart.change(`gid://shopify/ProductVariant/${digits}`, qty, mode);
+      if (r.ok) done.push(digits);
+      else errors.push(r.error === "variant_not_found" ? `La variante ${digits} no existe en esta tienda; búscala con catalog_search.` : `No se pudo actualizar ${digits}.`);
     }
-    const url = cartLink(this.ports.catalog.store, cart, this.input.conversationId);
-    this.state.cartLinks.push(url);
-    const total = round2(lines.reduce((s, l) => s + l.precio_usd * l.cantidad, 0));
-    return { link: url, items: lines, total_usd: total, ...(await this.bsRef(total)), nota: "El envío se calcula en el checkout." };
+    const v = await this.ports.cart.view(false);
+    return {
+      ok: done.length > 0,
+      ...(errors.length ? { errores: errors } : {}),
+      items: this.cartLines(v),
+      subtotal_usd: v.subtotal_usd,
+      instruccion: "Confirma en una línea lo que cambió y pregunta si quiere algo más o el link para pagar (cart_checkout).",
+    };
+  }
+
+  private async cartCheckoutTool(): Promise<ToolResult> {
+    if (!this.ports.cart) return { error: "El carrito no está disponible en este canal." };
+    const v = await this.ports.cart.view(true);
+    if (!v.items.length) return { error: "El carrito está vacío. Agrega los productos con cart_update primero." };
+    if (!v.checkout_url) return { error: "Todo lo del carrito está agotado ahora mismo.", agotados: v.unavailable, instruccion: "Ofrece alternativas disponibles con catalog_search." };
+    const ok = v.items.filter((i) => i.available);
+    this.state.cartLinks.push(v.checkout_url);
+    this.state.cartCheckout = {
+      url: v.checkout_url,
+      items: ok.map((i) => ({ variant_gid: i.variant_gid, title: i.title, variant_title: i.variant_title, qty: i.qty, price_usd: i.price_usd, image_url: i.image_url })),
+      subtotal_usd: v.subtotal_usd,
+      bs_label: v.bs_label,
+      unavailable: v.unavailable,
+      payment_note: v.payment_note,
+    };
+    return {
+      link: v.checkout_url,
+      items: this.cartLines({ ...v, items: ok }),
+      subtotal_usd: v.subtotal_usd,
+      ...(v.bs_label ? { ref_bs_texto: v.bs_label } : {}),
+      ...(v.unavailable.length ? { agotados_excluidos: v.unavailable } : {}),
+      pago: v.payment_note,
+      nota: "El envío se calcula al pagar.",
+      instruccion: "Envía el link tal cual, el subtotal y la frase de pago (pago). Si hubo agotados, dilo y ofrece una alternativa.",
+    };
   }
 
   /** Builds the cards the model chose, only from products seen in this turn, re-checked live. */
@@ -387,6 +483,7 @@ export class ToolExecutor {
       cards.push({
         productId: pid,
         variantId: String(v.legacyId),
+        variantGid: v.variantGid,
         name: cardName(item, v),
         colorEs: v.colorEs,
         priceUsd: price,
@@ -409,11 +506,16 @@ export class ToolExecutor {
     return this.ports.commerce;
   }
 
-  private access(order: OrderRecord): "full" | "status" | "none" {
+  /**
+   * full = verified (order + last 4 of the ID, or an advisor) → amounts and invoices.
+   * status = the customer gave the order number (or WhatsApp identified the owner) → state, dispatch, agency, tracking
+   * ("pedido conocido", Gabriel 5-dic-2026). Never amounts, invoices or personal data.
+   */
+  private access(order: OrderRecord): "full" | "status" {
     const id = this.state.identity;
     if (id.verifiedRefs.includes(order.ref)) return "full";
-    if (id.level >= 1 && order.partnerId && id.partnerIds.includes(order.partnerId)) return "status";
-    return "none";
+    if (id.humanVerified && order.partnerId && id.partnerIds.includes(order.partnerId)) return "full";
+    return "status";
   }
 
   private orderView(o: OrderRecord, access: "full" | "status") {
@@ -429,7 +531,7 @@ export class ToolExecutor {
     return {
       acceso: "requiere_verificacion",
       instruccion:
-        "Pide el número de pedido y los últimos 4 dígitos de la cédula o RIF del titular, y llama a request_identity con ambos. No confirmes ni niegues que el pedido exista.",
+        "Para esto hace falta verificar: pide el número de pedido (si no lo dio) y los últimos 4 dígitos de la cédula o RIF del titular, y llama a request_identity con ambos. Si el cliente solo quiere el estado o el despacho, búscalo con odoo_order_by_ref usando el número de pedido.",
     };
   }
 
@@ -461,16 +563,38 @@ export class ToolExecutor {
     return { result: { pedidos: list.map((o) => this.orderView(o, this.access(o) === "full" ? "full" : "status")) }, orderLookup };
   }
 
+  /** The order number is enough to look an order up (Gabriel 5-dic-2026): search first, verify only for sensitive data. */
   private async loadOrder(ref: string) {
     const parsed = parseOrderRef(ref);
-    if (!parsed) return { error: { error: "Número de pedido con formato no reconocido (ejemplos: SCU30123, SCA9200, S75151)." } as ToolResult };
-    // Unverified, no identity at all: do not even look it up (no existence oracle).
-    if (this.state.identity.level === 0 && !this.state.identity.verifiedRefs.length) return { needVerify: true as const, ref: parsed.ref };
+    if (!parsed) {
+      return { error: { error: "Número de pedido con formato no reconocido (ejemplos: SCU30123, SCA9200, S75151 o el número de orden de Cashea de 9 dígitos). Pide que lo revise." } as ToolResult };
+    }
     const order = await this.needCommerce().findOrderByRef(parsed.ref);
-    if (!order) return { notFoundOrNoAccess: true as const, ref: parsed.ref };
-    const access = this.access(order);
-    if (access === "none") return { notFoundOrNoAccess: true as const, ref: parsed.ref };
-    return { order, access };
+    if (!order) return { notFound: true as const, ref: parsed.ref };
+    return { order, access: this.access(order) };
+  }
+
+  private notFoundResult(ref: string): ToolResult {
+    const id = this.state.identity;
+    id.lookupMisses = (id.lookupMisses ?? 0) + 1;
+    return {
+      resultado: "no_encontrado",
+      pedido_buscado: ref,
+      intentos: id.lookupMisses,
+      instruccion: id.lookupMisses >= 2
+        ? "Tampoco aparece. Dilo con amabilidad y traspasa con handoff_to_human (pedido_no_encontrado), con los números que dio el cliente en el resumen."
+        : "No aparece con ese número. Dilo con amabilidad y pide que lo verifique (SCU…, SCA…, S… o el número de orden de Cashea). No pidas la cédula para buscarlo.",
+    };
+  }
+
+  private statusNote(access: "full" | "status") {
+    return access === "full"
+      ? {}
+      : {
+        acceso: "pedido_conocido",
+        nota: "Puedes dar estado, despacho, agencia y guía. Para montos, factura o datos personales pide los últimos 4 dígitos de la cédula o RIF del titular y usa request_identity. " +
+          "Si quiere cancelar o cambiar el pedido: explica que lo gestiona un asesor, pide el motivo si no lo dio y traspasa (cambio_o_cancelacion), sin prometer reembolso ni anulación.",
+      };
   }
 
   private lookupLog(ref: string, found: boolean) {
@@ -480,13 +604,16 @@ export class ToolExecutor {
   private async orderByRef(ref: string) {
     const r = await this.loadOrder(ref);
     if ("error" in r && r.error) return { result: r.error };
-    if ("needVerify" in r || "notFoundOrNoAccess" in r) {
-      return { result: this.verifyInstruction(), orderLookup: this.lookupLog((r as any).ref, false) };
-    }
+    if ("notFound" in r) return { result: this.notFoundResult(r.ref!), orderLookup: this.lookupLog(r.ref!, false) };
     const { order, access } = r as { order: OrderRecord; access: "full" | "status" };
     const d = await this.needCommerce().dispatchForOrder(order);
     return {
-      result: { ...this.orderView(order, access), despacho: dispatchView(d) },
+      result: {
+        ...this.orderView(order, access),
+        ...(order.casheaRef ? { orden_cashea: order.casheaRef } : {}),
+        despacho: dispatchView(d),
+        ...this.statusNote(access),
+      },
       orderLookup: this.lookupLog(order.ref, true),
     };
   }
@@ -494,7 +621,7 @@ export class ToolExecutor {
   private async dispatchTool(ref: string) {
     const r = await this.loadOrder(ref);
     if ("error" in r && r.error) return { result: r.error };
-    if ("needVerify" in r || "notFoundOrNoAccess" in r) return { result: this.verifyInstruction(), orderLookup: this.lookupLog((r as any).ref, false) };
+    if ("notFound" in r) return { result: this.notFoundResult(r.ref!), orderLookup: this.lookupLog(r.ref!, false) };
     const { order } = r as { order: OrderRecord };
     const d = await this.needCommerce().dispatchForOrder(order);
     return { result: { pedido: order.ref, despacho: dispatchView(d) }, orderLookup: this.lookupLog(order.ref, true) };
@@ -503,11 +630,13 @@ export class ToolExecutor {
   private async invoice(ref: string) {
     const parsed = parseOrderRef(ref);
     if (!parsed) return { result: { error: "Número de pedido con formato no reconocido." } };
-    if (!this.state.identity.verifiedRefs.includes(parsed.ref)) {
+    const id = this.state.identity;
+    if (!id.verifiedRefs.length && !(id.humanVerified && id.partnerIds.length)) {
       return { result: this.verifyInstruction(), orderLookup: this.lookupLog(parsed.ref, false) };
     }
     const order = await this.needCommerce().findOrderByRef(parsed.ref);
-    if (!order) return { result: { error: "No se pudo leer el pedido." } };
+    if (!order) return { result: this.notFoundResult(parsed.ref), orderLookup: this.lookupLog(parsed.ref, false) };
+    if (this.access(order) !== "full") return { result: this.verifyInstruction(), orderLookup: this.lookupLog(parsed.ref, false) };
     const inv = await this.needCommerce().invoiceStatus(order);
     return {
       result: {
@@ -545,7 +674,7 @@ export class ToolExecutor {
     const parsed = parseOrderRef(orderRef ?? "");
     const digits = String(last4 ?? "").replace(/\D/g, "");
     if (!parsed || digits.length !== 4) {
-      const falta = [!parsed ? "número de pedido (SCU…, SCA… o S…)" : null, digits.length !== 4 ? "últimos 4 dígitos de la cédula o RIF del titular" : null].filter(Boolean);
+      const falta = [!parsed ? "número de pedido (SCU…, SCA…, S… o el número de orden de Cashea)" : null, digits.length !== 4 ? "últimos 4 dígitos de la cédula o RIF del titular" : null].filter(Boolean);
       return { result: { resultado: "faltan_datos", pide: falta, intentos_fallidos: id.failedAttempts } };
     }
     const commerce = this.needCommerce();
@@ -605,15 +734,32 @@ export class ToolExecutor {
 
   // ── conversation control ──
 
+  private hoursTool(): ToolResult {
+    if (!this.input.humanHours) return { horario_atencion: null, instruccion: "No hay horario cargado; ofrece pasar con una persona sin dar horarios." };
+    return {
+      horario_atencion: this.input.humanHours,
+      hay_personas_ahora: this.input.humanAvailableNow ?? null,
+      proxima_atencion: this.input.humanNextOpen ?? null,
+      feriados_sin_atencion: this.input.humanHolidays?.length ? this.input.humanHolidays : undefined,
+    };
+  }
+
   private handoffTool(reason: unknown, summary: string): ToolResult {
     const r = (HANDOFF_REASONS as readonly string[]).includes(String(reason)) ? (reason as HandoffReason) : "otro";
+    // A "probe" call ("no se necesita traspaso todavía") must not move the conversation to people (seen 5-dic).
+    if (isNoopHandoff(r, summary)) {
+      this.state.ignoredHandoff = true;
+      return { ok: false, traspaso: "no realizado", instruccion: "No hace falta traspasar: sigue atendiendo tú y no menciones a personas del equipo." };
+    }
     this.state.handoff = { reason: r, summary: summary.slice(0, 1200) };
+    const closed = this.input.humanAvailableNow === false && !!this.input.humanHours;
     return {
       ok: true,
-      horario_humano: this.input.humanHours ?? null,
-      hay_personas_ahora: this.input.humanAvailableNow ?? null,
-      instruccion: this.input.humanAvailableNow === false && this.input.humanHours
-        ? "Dile que una persona del equipo te escribirá en el horario indicado (cítalo tal cual)."
+      dentro_del_horario: this.input.humanAvailableNow ?? null,
+      horario_atencion: this.input.humanHours ?? null,
+      proxima_atencion: closed ? this.input.humanNextOpen ?? null : null,
+      instruccion: closed
+        ? `Ahora estamos fuera del horario de atención. Dile que una persona del equipo le responderá por aquí ${this.input.humanNextOpen ?? "en el próximo horario de atención"} y menciona el horario (${this.input.humanHours}). No inventes otro horario.`
         : "Dile que lo pasas con una persona del equipo que te escribirá por aquí. No prometas tiempos.",
     };
   }

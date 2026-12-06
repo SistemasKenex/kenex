@@ -1,12 +1,13 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar } from '../ui';
 import { clockTime, fmt, usd } from '@/lib/format';
 import { fetchToolCalls } from '@/lib/data/admin';
 import { cardEchoesTitle } from '@/lib/labels';
+import { bodyHasCheckoutLink, cartEventText, checkoutOf, isCartEvent } from '@/lib/cart';
 import { supabase } from '@/lib/supabase/client';
-import type { Json, Media, Message, ProductCardPayload, ToolCall } from '@/lib/types';
+import type { CartCheckoutPayload, Json, Media, Message, ProductCardPayload, ToolCall } from '@/lib/types';
 
 function asObj(j: Json | undefined): Record<string, Json | undefined> {
   return j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, Json | undefined>) : {};
@@ -58,6 +59,39 @@ export function ProductCard({ p }: { p: ProductCardPayload }) {
   );
 }
 
+function CheckoutCard({ c }: { c: CartCheckoutPayload }) {
+  return (
+    <article className="cocard" aria-label="Carrito enviado al cliente">
+      <div className="hd">
+        <Icon name="receipt" size="sm" />
+        <b>Carrito · link de pago</b>
+      </div>
+      {c.items.map((i, k) => (
+        <div className="li" key={k}>
+          <span className="tnum">{i.qty}×</span>
+          <span className="ell">
+            {i.title ?? i.product_title ?? 'Producto'}
+            {i.variant_title ? ` · ${i.variant_title}` : ''}
+          </span>
+          <span className="tnum">{i.price_usd != null ? usd(Number(i.price_usd) * (Number(i.qty) || 1)) : ''}</span>
+        </div>
+      ))}
+      {c.subtotal_usd != null ? (
+        <div className="li tot">
+          <span />
+          <span>Subtotal</span>
+          <b className="tnum">{usd(c.subtotal_usd)}</b>
+        </div>
+      ) : null}
+      {c.bs_label ? <div className="bs">{c.bs_label}</div> : null}
+      <a className="btn pri sm" href={c.url} target="_blank" rel="noreferrer" style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}>
+        <Icon name="ext" size="sm" />
+        Abrir checkout
+      </a>
+    </article>
+  );
+}
+
 function ToolsDetails({ m }: { m: Message }) {
   const [calls, setCalls] = useState<ToolCall[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -102,65 +136,106 @@ function ToolsDetails({ m }: { m: Message }) {
 }
 
 function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
+  const p = asObj(m.payload);
+  const path = media?.storage_path ?? (typeof p.storage_path === 'string' ? p.storage_path : null);
+  const transcript = media?.transcript ?? (typeof p.transcript === 'string' ? p.transcript : null);
+  const duration = media?.duration_s ?? (typeof p.duration_s === 'number' ? p.duration_s : null);
   const [url, setUrl] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const open = async () => {
-    if (!media?.storage_path || busy) return;
-    setBusy(true);
-    const { data } = await supabase().storage.from('media').createSignedUrl(media.storage_path, 600);
-    setBusy(false);
-    if (data?.signedUrl) setUrl(data.signedUrl);
+  const [failed, setFailed] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  // Private bucket: sign on mount (1 h). Images and audio load directly; documents/video keep the button.
+  useEffect(() => {
+    if (!path || !['image', 'audio'].includes(m.kind)) return;
+    let live = true;
+    supabase()
+      .storage.from('media')
+      .createSignedUrl(path, 3600)
+      .then(({ data, error }) => {
+        if (!live) return;
+        if (data?.signedUrl) setUrl(data.signedUrl);
+        else if (error) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [path, m.kind]);
+  useEffect(() => {
+    if (!zoom) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setZoom(false);
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [zoom]);
+  const openDoc = async () => {
+    if (!path) return;
+    const { data } = await supabase().storage.from('media').createSignedUrl(path, 600);
+    if (data?.signedUrl) window.open(data.signedUrl, '_blank', 'noopener');
   };
   if (m.kind === 'audio')
     return (
-      <div>
+      <div className="mblk">
         <div className="audio">
           {url ? (
-            <audio src={url} controls autoPlay style={{ height: 32, flex: 1 }} />
+            <audio src={url} controls preload="metadata" style={{ height: 34, flex: 1, minWidth: 200 }} aria-label="Nota de voz" />
           ) : (
-            <>
-              <button className="play" onClick={open} aria-label="Reproducir nota de voz" disabled={!media?.storage_path}>
-                <Icon name="play" />
-              </button>
-              <span className="faint" style={{ fontSize: 12 }}>
-                {media?.storage_path ? 'Nota de voz' : 'Audio no disponible (vencido o en proceso)'}
-              </span>
-            </>
+            <span className="faint" style={{ fontSize: 12 }}>
+              <Icon name="mic" size="xs" /> {!path || failed ? 'Audio no disponible (vencido o en proceso)' : 'Cargando nota de voz…'}
+            </span>
           )}
-          {media?.duration_s ? <span className="dur">{Math.floor(media.duration_s / 60)}:{String(Math.round(media.duration_s % 60)).padStart(2, '0')}</span> : null}
+          {duration ? <span className="dur">{Math.floor(duration / 60)}:{String(Math.round(duration % 60)).padStart(2, '0')}</span> : null}
         </div>
-        {media?.transcript ? (
+        {transcript ? (
           <div className="transcript">
             <div className="th">
               <Icon name="mic" size="xs" />
-              Transcripción{media.stt_model ? ` · ${media.stt_model}` : ''}
+              Transcripción{media?.stt_model ? ` · ${media.stt_model}` : ''}
             </div>
-            {media.transcript}
+            {transcript}
           </div>
-        ) : media?.stt_status ? (
-          <div className="transcript faint">Transcripción: {media.stt_status}</div>
+        ) : media?.stt_status && media.stt_status !== 'done' ? (
+          <div className="transcript faint">Transcripción: {media.stt_status === 'failed' ? 'no se pudo transcribir' : 'en proceso…'}</div>
         ) : null}
       </div>
     );
-  const label = m.kind === 'image' ? 'Imagen' : m.kind === 'video' ? 'Video' : 'Documento';
+  if (m.kind === 'image')
+    return (
+      <div className="mblk">
+        {url ? (
+          <button type="button" className="mthumb" onClick={() => setZoom(true)} aria-label="Ver imagen ampliada">
+            {/* eslint-disable-next-line @next/next/no-img-element -- signed URL from private bucket */}
+            <img src={url} alt={m.body ?? 'Imagen del cliente'} loading="lazy" onError={() => setFailed(true)} />
+          </button>
+        ) : (
+          <div className="mthumb ph">
+            <Icon name="image" size="lg" />
+            <span>{!path || failed ? 'Imagen no disponible' : 'Cargando…'}</span>
+          </div>
+        )}
+        {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{m.body}</div> : null}
+        {zoom && url ? (
+          <div className="lightbox" role="dialog" aria-modal="true" aria-label="Imagen ampliada" onClick={() => setZoom(false)}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- signed URL */}
+            <img src={url} alt={m.body ?? 'Imagen del cliente'} />
+            <div className="lb-bar" onClick={(e) => e.stopPropagation()}>
+              <a className="btn sm" href={url} target="_blank" rel="noreferrer">
+                <Icon name="ext" size="sm" />
+                Abrir original
+              </a>
+              <button type="button" className="btn sm" onClick={() => setZoom(false)} autoFocus>
+                <Icon name="x" size="sm" />
+                Cerrar
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  const label = m.kind === 'video' ? 'video' : 'documento';
   return (
-    <div>
-      {url && m.kind === 'image' ? (
-        // eslint-disable-next-line @next/next/no-img-element -- signed URL from private bucket
-        <img src={url} alt={m.body ?? 'Imagen'} style={{ maxWidth: 260, borderRadius: 10, display: 'block' }} />
-      ) : url && m.kind === 'video' ? (
-        <video src={url} controls style={{ maxWidth: 280, borderRadius: 10 }} />
-      ) : (
-        <button className="btn sm" onClick={open} disabled={!media?.storage_path || busy}>
-          <Icon name={m.kind === 'image' ? 'image' : m.kind === 'video' ? 'video' : 'file'} size="sm" />
-          {busy ? 'Abriendo…' : url ? 'Abrir' : `Ver ${label.toLowerCase()}`}
-        </button>
-      )}
-      {url && m.kind === 'document' ? (
-        <a href={url} target="_blank" rel="noreferrer" className="lnk" style={{ marginLeft: 8 }}>
-          Abrir documento
-        </a>
-      ) : null}
+    <div className="mblk">
+      <button className="btn sm" onClick={openDoc} disabled={!path}>
+        <Icon name={m.kind === 'video' ? 'video' : 'file'} size="sm" />
+        Abrir {label}
+      </button>
       {m.body ? <div style={{ marginTop: 6 }}>{m.body}</div> : null}
     </div>
   );
@@ -168,6 +243,17 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
 
 export function MessageItem({ m, media, authorName }: { m: Message; media?: Media; authorName?: string | null }) {
   const time = clockTime(m.created_at);
+  const checkout = checkoutOf(m.payload);
+  if (isCartEvent(m.payload)) {
+    return (
+      <div className="ev cart">
+        <span>
+          <Icon name="bag" size="sm" />
+          {m.body || cartEventText(m.payload)} · {time}
+        </span>
+      </div>
+    );
+  }
   if (m.kind === 'event' || m.author_type === 'system') {
     const p = asObj(m.payload);
     const cls = p.type === 'handoff' ? 'warn' : p.type === 'assignment' ? 'rr' : p.type === 'ai' ? 'ai' : '';
@@ -217,7 +303,8 @@ export function MessageItem({ m, media, authorName }: { m: Message; media?: Medi
     <div className={`m out ${ai ? 'ai' : 'human'}`}>
       {ai ? <Avatar ai size="sm" /> : <Avatar name={authorName ?? 'Equipo'} size="sm" />}
       <div className="bw">
-        {(m.body && !(cards.length && cardEchoesTitle(m.body, cards))) || isMedia ? <div className="b">{bubble}</div> : null}
+        {(m.body && !(cards.length && cardEchoesTitle(m.body, cards)) && !(checkout && bodyHasCheckoutLink(m.body, checkout.url))) || isMedia ? <div className="b">{bubble}</div> : null}
+        {checkout ? <CheckoutCard c={checkout} /> : null}
         {cards.length ? (
           <div className="pcards">
             {cards.map((p, i) => (

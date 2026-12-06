@@ -48,6 +48,20 @@ No hay variable para la URL de las Edge Functions: se deriva de `NEXT_PUBLIC_SUP
 - Mensajes (tabla particionada): Broadcast privado desde la base (0017/0020). Hilo → `conversation:<id>` (fila completa); lista → `inbox:<PAÍS>` (admin/supervisor) o `user:<uid>` + `queue:<id>` por cola (asesor). Antes de suscribir se llama `supabase.realtime.setAuth(access_token)`; supabase-js lo renueva al refrescar la sesión (`lib/realtime.ts`, `useMessageBroadcast`).
 - Respaldo: el `UPDATE` de `conversations` que dispara cada mensaje y un sondeo de 60 s.
 
+## Chat público: carrito, notas de voz e imágenes
+
+- Carrito: `components/public/Cart.tsx` (`useWebchatCart`: optimista, operaciones en cola, `client_op_id`). Se apaga solo si `cart_get` responde 400.
+- Medios: `components/public/Media.tsx` (grabadora con MediaRecorder, `prepareImage` → JPEG ≤ 1600 px, burbujas y vista ampliada). Flujo: `upload_url` → PUT con progreso (`xhrPut`) → `send` con `storage_path`.
+- Mock local: `NEXT_PUBLIC_WEBCHAT_MOCK=1 npx next dev -p 3011` simula start/send/poll, carrito (gid con `/fail/` → 409), subidas y transcripción. En consola: `window.__kenexMockUploadFail = 1` (falla la próxima subida) y `window.__kenexMockStartFail = 1` (falla el próximo inicio con el texto 429 del servidor).
+- Playwright con micrófono simulado: lanzar Chromium con `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream` y `grantPermissions(['microphone'])`. En `next dev` el botón de Next dev tools tapa la esquina inferior izquierda: ocultar `nextjs-portal` en las pruebas.
+
+## Inbox: ficha, carrito y hilo
+
+- Ficha editable (`components/inbox/ContactCard.tsx`, `lib/data/contacts.ts`): todo pasa por los RPC `update_contact`, `contact_private`, `update_conversation_meta` y `request_contact_merge` (migraciones 0202–0204). `contacts.doc_number` no se puede leer con `select('*')`: usar `CONTACT_COLS`.
+- Carrito en vivo (`components/inbox/CartBlock.tsx`) por Broadcast `cart.update` (`lib/realtime.ts` lo reenvía como evento `kenex:cart-update`).
+- Etapa en el encabezado (`components/inbox/StagePicker.tsx`) y panel derecho plegable (`lib/sidePanelPref.ts`, tecla `]`).
+- Aviso de versión nueva: `app/api/version/route.ts` + `components/shell/NewVersion.tsx`.
+
 ## Tasa BCV
 
 La barra superior muestra la tasa oficial del dólar del país elegido para todos los roles (`components/shell/FxRate.tsx`, RPC `current_fx_rate`, ver `docs/FX.md`): "BCV Bs 935,48 · 4-dic". Al hacer clic: fuente, fecha valor, última actualización y la próxima tasa si ya está publicada. Se pone en ámbar si la fuente es el respaldo, si `days_old` > 3 o si solo hay tasa futura. Se refresca cada 30 min (y al volver a la pestaña si pasó ese tiempo). Si el país no tiene tasa, no se muestra.

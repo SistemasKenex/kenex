@@ -70,6 +70,9 @@ export interface MessageBroadcast {
 }
 
 /** Subscribes to private broadcast topics; status is 'live' when every topic is SUBSCRIBED. */
+/** window event re-emitted for Broadcast `cart.update` (detail: {topic, payload}). */
+export const CART_EVENT = 'kenex:cart-update';
+
 export function useMessageBroadcast(topics: string[], onMessage: (m: MessageBroadcast, topic: string) => void, enabled = true): RtStatus {
   const [status, setStatus] = useState<RtStatus>('off');
   const cb = useRef(onMessage);
@@ -100,7 +103,9 @@ export function useMessageBroadcast(topics: string[], onMessage: (m: MessageBroa
         const ch = sb
           .channel(topic, { config: { private: true } })
           .on('broadcast', { event: 'message.insert' }, ({ payload }) => cb.current(payload as MessageBroadcast, topic))
-          .on('broadcast', { event: 'message.update' }, ({ payload }) => cb.current(payload as MessageBroadcast, topic));
+          .on('broadcast', { event: 'message.update' }, ({ payload }) => cb.current(payload as MessageBroadcast, topic))
+          // Cart changes (contrato Carrito) travel on the same private topic; re-emit them for the side panel.
+          .on('broadcast', { event: 'cart.update' }, ({ payload }) => window.dispatchEvent(new CustomEvent(CART_EVENT, { detail: { topic, payload } })));
         channels.push(ch);
         ch.subscribe((s) => {
           states.set(topic, s);

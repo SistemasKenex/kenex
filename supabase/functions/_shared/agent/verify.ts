@@ -20,6 +20,7 @@ export interface VerifyContext {
   forbiddenTokens?: string[];
   allowedLinks?: string[]; // extra allowlist (store home pages)
   toolsUsed?: number; // tool calls made this turn
+  handoffActive?: boolean; // a real handoff happens this turn (false → no "una persona del equipo te escribirá")
 }
 
 const MONTHS: Record<string, number> = {
@@ -92,8 +93,16 @@ const STATUS_CLAIM =
   /\b(pedido|paquete|orden|compra|env[ií]o|equipo|reloj)\b[^.?!\n]{0,40}\b(entregad[oa]|enviad[oa]|despachad[oa]|facturad[oa]|en ruta|devuelt[oa]|cancelad[oa]|recibid[oa])\b/gi;
 const DELIVERY_PROMISE =
   /\b(llega|llegar[aá]|llegue|recibir[aá]s?|recibes|te llega|entregamos|entrega)\b[^.?!\n]{0,40}\b(ma[nñ]ana|pasado ma[nñ]ana|\d+\s*(?:a|-)\s*\d+\s*(?:d[ií]as|horas|h)|\d+\s*(?:d[ií]as|horas|h))\b/gi;
+// Mentions a person / registration only valid when there is a real handoff this turn.
+const TEAM_MENTION =
+  /\b(persona del equipo|asesor(a)?|agente humano|una persona)\b[^.?!\n]{0,60}\b(te escribir[aá]|te contactar[aá]|te responder[aá]|te atender[aá]|se comunicar[aá])|\b(dej[eé]|qued[oó]|dej[oó]) registrad[ao] tu (consulta|caso|solicitud)|\bte paso con\b/i;
+
+// An offer is fine without a handoff ("si quieres hacer válida la garantía, te paso con un asesor"; Gabriel, 5-dic).
+const HANDOFF_OFFER =
+  /\bsi (quieres|deseas|prefieres|lo prefieres|necesitas|lo deseas)\b[^.?!\n]{0,90}\b(te (paso|comunico|transfiero|pongo en contacto) con)\b[^.?!\n]*|¿[^?\n]{0,90}\bte (paso|pase|comunico|comunique|transfiera)\b[^?\n]*\?|\bpuedo (pasarte|comunicarte|transferirte) con\b[^.?!\n]*/gi;
+
 const INTERNAL_LEAK =
-  /(gid:\/\/|tool_use|tool_result|\bherramienta\b|system prompt|instrucciones del sistema|\bjson\b|product_id|variant_id|partner_id|\bodoo\b|\bshopify\b|catalog_search|kb_search|request_identity|handoff_to_human)/i;
+  /(\bel sistema (dej[oó]|registr[oó]|te|ya)\b|gid:\/\/|tool_use|tool_result|\bherramienta\b|system prompt|instrucciones del sistema|\bjson\b|product_id|variant_id|partner_id|\bodoo\b|\bshopify\b|catalog_search|kb_search|request_identity|handoff_to_human)/i;
 
 /** Admissions of fault / siding with a complaint (Gabriel, 5-dic-2026). Venezuelan Spanish, usted and tú. */
 export const FAULT_ADMISSION = new RegExp(
@@ -234,6 +243,12 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   if (INTERNAL_LEAK.test(text)) {
     flags.add("internal_leak");
     details.push("No menciones sistemas internos, herramientas ni identificadores técnicos.");
+  }
+
+  // 8. Mentioning a person of the team without a real handoff (Gabriel, 5-dic: never as a closing line)
+  if (ctx.handoffActive === false && TEAM_MENTION.test(text.replace(HANDOFF_OFFER, " "))) {
+    flags.add("team_mention_without_handoff");
+    details.push("No hay traspaso a una persona en este turno: no digas que una persona del equipo te escribirá ni que quedó registrada la consulta. Si el cliente necesita a una persona, llama handoff_to_human.");
   }
 
   // 8a. Announcing a lookup without doing it ("permítame buscar…" and the turn ends)

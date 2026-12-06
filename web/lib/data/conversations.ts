@@ -210,10 +210,12 @@ export interface ContactPanel {
   memory: ContactMemory | null;
   previous: Pick<Conversation, 'id' | 'number' | 'channel_kind' | 'intent' | 'summary' | 'status' | 'last_message_at'>[];
 }
+/** contacts.doc_number is not readable by SELECT (0202): list columns explicitly, never '*'. */
+export const CONTACT_COLS = 'id, country, name, phone_e164, email, doc_last4, attrs, odoo_partner_id, shopify_customer_id, merged_into, created_at, updated_at';
 export async function fetchContactPanel(contactId: string, excludeConversationId: string): Promise<ContactPanel> {
   const sb = supabase();
   const [c, ids, mem, prev] = await Promise.all([
-    sb.from('contacts').select('*').eq('id', contactId).maybeSingle(),
+    sb.from('contacts').select(CONTACT_COLS).eq('id', contactId).maybeSingle(),
     sb.from('contact_identities').select('*, channel:channel_accounts(kind, name)').eq('contact_id', contactId),
     sb.from('contact_memory').select('*').eq('contact_id', contactId).maybeSingle(),
     sb

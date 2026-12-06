@@ -14,13 +14,15 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } from "./output.ts";
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
-import { buildSystem, buildUserMessage, customerTextForVerify, polishReply } from "./prompt.ts";
+import { buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply } from "./prompt.ts";
 import { TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
 import { verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
 
 export const MAX_TOOL_ROUNDS = 4;
+/** Handoff reasons that always reach a person, even if the model's final output forgets to say so. */
+const MUST_HANDOFF = new Set<string>(["pide_persona", "enojo_reclamo", "garantia_reclamo", "pago_no_reflejado", "cambio_o_cancelacion", "identidad_no_verificada", "nota_de_voz_ininteligible"]);
 const MAX_TOKENS = 4000;
 /** Tools that change identity run first and one at a time; the rest of the round runs in parallel. */
 const SEQUENTIAL_TOOLS = new Set(["odoo_identify", "request_identity"]);
@@ -50,6 +52,27 @@ ${text}` }];
   return [...msgs, { role: "system", content: text }];
 }
 
+/**
+ * products[] of the structured output may only name catalog products seen this turn (or already in the cart);
+ * anything else ("Cashea", "Pago Móvil") is dropped (seen in production, 5-dic).
+ */
+export function catalogProductsOnly(products: string[], state: TurnState, input: TurnInput): string[] {
+  const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const known = [
+    ...[...state.products.values()].map((i) => fold(i.title)),
+    ...(input.cart ?? []).map((c) => fold(c.title)),
+    // cards sent earlier in the conversation ("[ficha enviada: AURA Pro 2 · negro · 173 USD]")
+    ...input.history.map((h) => /^\[ficha enviada: ([^·\]]+)/.exec(h.text)?.[1] ?? "").map(fold),
+  ].filter(Boolean);
+  const out: string[] = [];
+  for (const p of products ?? []) {
+    const f = fold(String(p));
+    if (f.length < 3) continue;
+    if (known.some((k) => k === f || k.includes(f) || f.includes(k)) && !out.includes(p)) out.push(p);
+  }
+  return out.slice(0, 10);
+}
+
 export class HaikuAgentEngine implements AgentEngine {
   private client: Anthropic;
 
@@ -62,14 +85,30 @@ export class HaikuAgentEngine implements AgentEngine {
     const t0 = performance.now();
     const state = new TurnState(input.identity);
     const exec = new ToolExecutor(input, ports, state);
+    // service hours come from the database context: the agent may cite them (verifiers read evidence)
+    if (input.humanHours) {
+      state.evidence.push(JSON.stringify({ horario_atencion: input.humanHours, proxima_atencion: input.humanNextOpen ?? null }));
+    }
+    // the current cart (from the database) may be cited too
+    if (input.cart?.length) state.evidence.push(JSON.stringify({ carrito: input.cart }));
     const system = buildSystem(input, profile);
-    const messages: any[] = [{ role: "user", content: buildUserMessage(input) }];
+    // Images first, each with its label, then the turn text (images before text work best).
+    const userText = buildUserMessage(input);
+    const messages: any[] = [{
+      role: "user",
+      content: input.images?.length
+        ? [
+          ...input.images.flatMap((im) => [{ type: "text", text: `[${im.label}]` }, { type: "image", source: im.source }]),
+          { type: "text", text: userText },
+        ]
+        : userText,
+    }];
     let usage: UsageTotals = emptyUsage();
     let costUsd = 0;
     let modelCalls = 0;
     const guardFlags: string[] = [];
 
-    const call = async (msgs: any[], allowTools: boolean) => {
+    const call = async (msgs: any[], allowTools: boolean, effort: AgentProfile["effort"] = profile.effort) => {
       const body: Record<string, unknown> = {
         model: profile.model,
         max_tokens: MAX_TOKENS,
@@ -78,7 +117,7 @@ export class HaikuAgentEngine implements AgentEngine {
         tool_choice: allowTools ? { type: "auto" } : { type: "none" },
         messages: msgs,
         thinking: { type: "adaptive" },
-        output_config: { effort: profile.effort, format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
+        output_config: { effort, format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
         cache_control: { type: "ephemeral" }, // automatic breakpoint on the growing tail (tool loop)
         metadata: { user_id: input.conversationId },
       };
@@ -91,9 +130,9 @@ export class HaikuAgentEngine implements AgentEngine {
     };
 
     /** Runs the tool loop on `msgs` (mutated) and returns the final text block. */
-    const loop = async (msgs: any[], rounds: number): Promise<LoopResult> => {
+    const loop = async (msgs: any[], rounds: number, effort?: AgentProfile["effort"]): Promise<LoopResult> => {
       for (let round = 0; ; round++) {
-        const resp = await call(msgs, round < rounds);
+        const resp = await call(msgs, round < rounds, effort);
         if (resp.stop_reason === "tool_use" && round < rounds) {
           msgs.push({ role: "assistant", content: resp.content });
           const uses = resp.content.filter((b: any) => b.type === "tool_use");
@@ -146,6 +185,7 @@ export class HaikuAgentEngine implements AgentEngine {
     const lastCustomer = input.inbound.map((m) => m.text ?? `[${m.kind}]`).join(" / ").slice(0, 400);
 
     let output: AgentOutput;
+    const warrantyClaim = mentionsWarrantyClaim(inboundText(input));
     let stopReason = "";
     try {
       let r = await loop(messages, MAX_TOOL_ROUNDS);
@@ -153,15 +193,23 @@ export class HaikuAgentEngine implements AgentEngine {
       if (r.stopReason === "refusal") {
         return holding("refusal", `El modelo se negó a responder. Último mensaje: ${lastCustomer}`, "handoff", r.stopReason);
       }
+      // A reply must answer: empty text, or only a greeting when the customer asked something, is invalid.
+      const asked = customerAsked(input);
+      const parse = (res: LoopResult): AgentOutput => {
+        if (res.text === null) throw new OutputParseError(`stop_reason ${res.stopReason}`);
+        const o = parseAgentOutput(res.text);
+        if (o.mode === "reply" && asked && isGreetingOnly(o.text)) throw new OutputParseError("greeting only");
+        return o;
+      };
       try {
-        if (r.text === null) throw new OutputParseError(`stop_reason ${r.stopReason}`);
-        output = parseAgentOutput(r.text);
+        output = parse(r);
       } catch (e) {
         if (!(e instanceof OutputParseError) || r.stopReason === "max_tokens") throw e;
-        // Seen on Haiku at low effort: it skips thinking, jumps to the JSON and leaves `text` empty instead of
-        // calling a tool first. One nudge with tools still allowed fixes it.
+        // Seen on Haiku at low effort: it skips thinking, jumps to the JSON and leaves `text` empty (or just a
+        // greeting) instead of calling a tool first. First nudge: tools allowed. Second nudge (seen in production,
+        // 5-dic): quote the customer's message, name the tools and raise the effort one step.
         guardFlags.push("retry:empty_or_invalid_output");
-        const retry = withSystem(messages,
+        let retry = withSystem(messages,
             "Tu respuesta final llegó vacía o inválida. Si necesitas datos (catálogo, pedido, base de conocimiento), llama ahora a la herramienta adecuada; " +
             "después devuelve el JSON completo con el texto para el cliente en `text`.");
         r = await loop(retry, 2);
@@ -169,8 +217,23 @@ export class HaikuAgentEngine implements AgentEngine {
         if (r.stopReason === "refusal") {
           return holding("refusal", `El modelo se negó a responder. Último mensaje: ${lastCustomer}`, "handoff", r.stopReason);
         }
-        if (r.text === null) throw new OutputParseError(`stop_reason ${r.stopReason}`);
-        output = parseAgentOutput(r.text);
+        try {
+          output = parse(r);
+        } catch (e2) {
+          if (!(e2 instanceof OutputParseError) || r.stopReason === "max_tokens") throw e2;
+          guardFlags.push("retry2:empty_or_invalid_output");
+          retry = withSystem(messages,
+              `Tu respuesta final volvió a llegar vacía o sin contenido. El cliente escribió: «${lastCustomer}». ` +
+              "Respóndele eso ahora en `text` (no lo dejes vacío ni respondas solo con un saludo). " +
+              "Para productos, precios o disponibilidad usa catalog_search; para métodos de pago, envíos, garantía o políticas usa kb_search; " +
+              "si de verdad no hay dato, dilo en una frase y ofrece la alternativa más útil.");
+          r = await loop(retry, 2, profile.effort === "low" ? "medium" : profile.effort);
+          stopReason = r.stopReason;
+          if (r.stopReason === "refusal") {
+            return holding("refusal", `El modelo se negó a responder. Último mensaje: ${lastCustomer}`, "handoff", r.stopReason);
+          }
+          output = parse(r);
+        }
         messages.splice(0, messages.length, ...retry); // later rewrites build on this branch
       }
 
@@ -185,6 +248,9 @@ export class HaikuAgentEngine implements AgentEngine {
         allowedLinks: [STORES[`${input.country}:${input.brand}`]?.publicUrl].filter(Boolean) as string[],
         get toolsUsed() {
           return state.logs.length;
+        },
+        get handoffActive() {
+          return state.handoff !== null || output?.handoff?.needed === true || warrantyClaim;
         },
       };
       let check = output.mode === "reply" ? verifyReply(output.text, verifyCtx) : { ok: true, flags: [], details: [] };
@@ -239,21 +305,73 @@ export class HaikuAgentEngine implements AgentEngine {
 
     // Handoff: tool call wins (it carries the model's summary at the moment of decision); the output flag also counts.
     let handoff = state.handoff ?? (output.handoff.needed ? { reason: output.handoff.reason, summary: output.handoff.summary } : null);
+    // A handoff tool call the model itself contradicts (needed = false and the customer is not told) is a stray call
+    // (seen 5-dic: "No se usa. Solo se consulta catálogo."). Kept only for reasons that must reach a person.
+    if (state.handoff && !output.handoff.needed && output.mode === "reply" && !mentionsHandoff(output.text) &&
+        !MUST_HANDOFF.has(state.handoff.reason)) {
+      guardFlags.push(`ignored_stray_handoff:${state.handoff.reason}`);
+      state.handoff = null;
+      handoff = null;
+    }
     if (!handoff && state.identity.failedAttempts >= 2 && state.identity.failedAttempts > input.identity.failedAttempts) {
       handoff = { reason: "identidad_no_verificada", summary: `Verificación de identidad fallida ${state.identity.failedAttempts} veces.` };
       guardFlags.push("forced_handoff_identity");
+    }
+
+    let voiceForced = false;
+    // Second voice note in a row that could not be understood: a person takes over (Gabriel, 5-dic).
+    if (!handoff && output.mode === "reply" && (input.voiceFailuresInRow ?? 0) >= 2) {
+      handoff = { reason: "nota_de_voz_ininteligible", summary: `El cliente envió ${input.voiceFailuresInRow} notas de voz seguidas que no se pudieron entender.` };
+      guardFlags.push("forced_handoff_voice");
+      voiceForced = true;
+    }
+
+    // Warranty claims always go to a person (Gabriel): enforce it if the model did not hand off.
+    let replyText = output.mode === "reply" ? output.text : "";
+    let vertical = output.vertical;
+    if (!handoff && output.mode === "reply" && warrantyClaim) {
+      handoff = { reason: "garantia_reclamo", summary: `El cliente pide garantía, cambio o reporta un defecto. Último mensaje: ${lastCustomer}` };
+      guardFlags.push("forced_handoff_warranty");
+      vertical = "garantias";
+      const closed = input.humanAvailableNow === false && input.humanHours;
+      const when = input.humanNextOpen ?? "en el próximo horario de atención";
+      // the model often already wrote the handoff sentence: do not repeat it (seen in production, 5-dic)
+      const already = mentionsHandoff(replyText);
+      const tellsWhen = /horario|lunes|martes|miércoles|jueves|viernes|sábado|mañana|a partir de/i.test(replyText);
+      if (!already) {
+        replyText += closed
+          ? `\n\nTe paso con una persona del equipo de garantías, que te responderá por aquí ${when}. Nuestro horario de atención: ${input.humanHours}.`
+          : "\n\nTe paso con una persona del equipo de garantías, que te escribirá por aquí.";
+      } else if (closed && !tellsWhen) {
+        replyText += `\n\nTe responderá por aquí ${when}. Nuestro horario de atención: ${input.humanHours}.`;
+      }
+    }
+
+    if (voiceForced && !mentionsHandoff(replyText)) {
+      const closed = input.humanAvailableNow === false && input.humanHours;
+      replyText += closed
+        ? `\n\nTe paso con una persona del equipo, que te responderá por aquí ${input.humanNextOpen ?? "en el próximo horario de atención"}. Mientras tanto, también puedes escribirme.`
+        : "\n\nTe paso con una persona del equipo, que te escribirá por aquí. Mientras tanto, también puedes escribirme.";
+    }
+
+    // Any handoff out of service hours: the customer must hear when a person answers (seen 5-dic when the handoff came
+    // only from the output flag, without the tool's out-of-hours instruction).
+    if (handoff && output.mode === "reply" && input.humanAvailableNow === false && input.humanHours &&
+        !/horario|lunes|martes|miércoles|jueves|viernes|sábado|domingo|mañana|a partir de/i.test(replyText)) {
+      replyText += `\n\nTe responderá por aquí ${input.humanNextOpen ?? "en el próximo horario de atención"}. Nuestro horario de atención: ${input.humanHours}.`;
+      guardFlags.push("appended_next_open");
     }
 
     const stage = output.stage ?? state.stage;
     return {
       ...base(),
       outcome: output.mode === "no_reply" ? (handoff ? "handoff" : "silent") : handoff ? "handoff" : "answered",
-      reply: output.mode === "reply" ? { text: polishReply(output.text, input, profile.personaName?.trim() || "Nova"), cards, assets: state.assets } : null,
+      reply: output.mode === "reply" ? { text: polishReply(replyText, input, profile.personaName?.trim() || "Nova"), cards, assets: state.assets, cartCheckout: state.cartCheckout } : null,
       noReplyReason: output.mode === "no_reply" ? output.noReplyReason : undefined,
-      vertical: output.vertical,
-      intent: output.intent,
+      vertical,
+      intent: guardFlags.includes("forced_handoff_warranty") ? "garantia.reclamo" : output.intent,
       stage,
-      products: output.products,
+      products: catalogProductsOnly(output.products, state, input),
       orderRefs: output.orderRefs,
       handoff,
       stopReason,

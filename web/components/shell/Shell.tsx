@@ -6,6 +6,7 @@ import { Icon } from '../Icon';
 import { Avatar, ErrorState, Loading, Menu, ToastProvider } from '../ui';
 import { CommandK } from './CommandK';
 import { FxRateBadge } from './FxRate';
+import { NewVersionBanner } from './NewVersion';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
 import { ACCESS, ROUTES, canAccess, routeFor } from '@/lib/nav';
 import { ROLE_LABEL } from '@/lib/labels';
@@ -88,6 +89,7 @@ function ShellInner({ children }: { children: ReactNode }) {
         </main>
       </div>
       {cmdk ? <CommandK onClose={() => setCmdk(false)} /> : null}
+      <NewVersionBanner />
     </div>
   );
 }

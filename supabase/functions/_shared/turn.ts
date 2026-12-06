@@ -1,11 +1,13 @@
 // One agent turn against the database: context → engine → one transactional save (motor_save_turn).
 import { HaikuAgentEngine } from "./agent/engine.ts";
-import { CtxFxPort, DbCatalogPort, DbKbPort, kbAssetUrl } from "./agent/ports_db.ts";
+import { CtxFxPort, DbCartPort, DbCatalogPort, DbKbPort, kbAssetUrl, usableRate } from "./agent/ports_db.ts";
 import type { AgentPorts, AgentProfile, HistoryItem, IdentityState, InboundItem, TurnInput, TurnResult } from "./agent/types.ts";
 import type { Brand } from "./catalog.ts";
 import { type OdooCommerce, odooFromEnv } from "./odoo.ts";
 import { rpc } from "./supa.ts";
 import { bsLabel } from "./agent/tools.ts";
+import { hoursText } from "./agent/hours.ts";
+import { imageSourceFor } from "./media.ts";
 
 let engine: HaikuAgentEngine | null = null;
 let odoo: OdooCommerce | null | undefined;
@@ -24,11 +26,57 @@ function commerceFor(country: string): OdooCommerce | null {
 
 const AUTHOR: Record<string, HistoryItem["author"]> = { contact: "customer", ai: "agent", user: "human" };
 
-function messageText(m: any): string {
+const FAILED_STT = new Set(["unintelligible", "empty", "failed", "skipped", "no_stt_key", "no_channel_token", "missing", "pending"]);
+
+export function voiceFailures(messages: any[], mediaByMsg: Map<string, any>): number {
+  let n = 0;
+  for (const m of [...messages].reverse()) {
+    if (m.direction !== "in" || m.author_type !== "contact") continue;
+    if (m.kind !== "audio") break;
+    const st = mediaByMsg.get(m.id)?.stt_status ?? "missing";
+    if (!FAILED_STT.has(st)) break;
+    n++;
+  }
+  return n;
+}
+
+const POINTS_AT_IMAGE = /\b(est[ea]s?|es[ea]s?|la foto|la imagen|la captura|el de la foto|ese modelo|este modelo|ese reloj|este reloj|lo que te mand[eé])\b/i;
+
+async function turnImages(messages: any[], fresh: any[], mediaByMsg: Map<string, any>) {
+  const pick: Array<{ md: any; label: string }> = [];
+  let n = 0;
+  for (const m of fresh) {
+    const md = mediaByMsg.get(m.id);
+    if (m.kind === "image" && md?.storage_path) pick.push({ md, label: `imagen ${++n} del cliente (este mensaje)` });
+  }
+  if (!pick.length) {
+    const text = fresh.map((m) => m.body ?? "").join(" ");
+    const prev = [...messages].reverse().find((m) => !m.is_new && m.direction === "in" && m.kind === "image" && mediaByMsg.get(m.id)?.storage_path);
+    if (prev && POINTS_AT_IMAGE.test(text) && Date.now() - Date.parse(prev.created_at) < 30 * 60_000) {
+      pick.push({ md: mediaByMsg.get(prev.id), label: "imagen que el cliente envió antes" });
+    }
+  }
+  const out: Array<{ source: any; label: string }> = [];
+  for (const p of pick.slice(0, 4)) {
+    const source = await imageSourceFor(p.md.storage_path, p.md.mime, p.md.bytes === null ? null : Number(p.md.bytes)).catch((e) => {
+      console.error("image source:", e instanceof Error ? e.message : e);
+      return null;
+    });
+    if (source) out.push({ source, label: p.label });
+  }
+  return out;
+}
+
+function messageText(m: any, md?: any): string {
+  if (m.kind === "audio" && m.direction === "in") {
+    return md?.stt_status === "done" && md?.transcript ? `[nota de voz] ${md.transcript}` : "[nota de voz no entendida]";
+  }
+  if (m.kind === "image" && m.direction === "in") return `[imagen${m.body ? `: ${m.body}` : ""}]`;
   if (m.kind === "product_card") {
     const p = m.payload ?? {};
     return `[ficha enviada: ${p.title ?? m.body ?? "producto"}${p.price_usd ? ` · ${p.price_usd} USD` : ""}]`;
   }
+  if (m.kind === "event" && m.payload?.cart) return `[carrito] ${m.body ?? ""}`;
   if (m.kind !== "text" && !m.body) return `[${m.kind}]`;
   return m.body ?? "";
 }
@@ -41,20 +89,24 @@ function normIdentity(raw: any): IdentityState {
     verifiedRefs: Array.isArray(raw?.verifiedRefs) ? raw.verifiedRefs.map(String) : [],
     failedAttempts: Number(raw?.failedAttempts ?? 0) || 0,
     phoneChecked: !!raw?.phoneChecked,
+    humanVerified: !!raw?.humanVerified,
+    lookupMisses: Number(raw?.lookupMisses ?? 0) || 0,
   };
 }
 
 /**
- * Rate for the Bs reference (Gabriel: Bs = USD × official BCV rate; docs/FX.md).
- * motor_context.fx = motor_fx_rate(country) = current_fx_rate (highest valid_on <= today in the country's zone),
- * or `next` when settings.fx_use_next_when_published is true. A stale rate (more than 4 days old, the FX
- * team's "desactualizada" threshold) gives no Bs amount: the agent quotes USD only.
+ * conversations.identity_level = 2 above what the motor itself verified = an advisor verified the customer in the
+ * admin. The flag is kept in the motor state so later turns keep it.
  */
-export const FX_MAX_DAYS_OLD = 4;
-export function usableRate(fx: any): { rate: number; valid_on: string; source: string } | null {
-  if (!fx?.rate || !fx?.valid_on) return null;
-  if (Number(fx.days_old ?? 0) > FX_MAX_DAYS_OLD) return null;
-  return { rate: Number(fx.rate), valid_on: String(fx.valid_on).slice(0, 10), source: fx.source ?? "bcv" };
+export function withHumanVerification(id: IdentityState, convLevel: unknown, odooPartnerId: unknown): IdentityState {
+  if (!id.humanVerified && Number(convLevel) >= 2 && id.level < 2) id.humanVerified = true;
+  if (!id.humanVerified) return id;
+  const pid = Number(odooPartnerId);
+  return {
+    ...id,
+    level: 2,
+    partnerIds: Number.isFinite(pid) && pid > 0 && !id.partnerIds.includes(pid) ? [...id.partnerIds, pid] : id.partnerIds,
+  };
 }
 
 export interface TurnSummary {
@@ -114,14 +166,31 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
   const inbound: InboundItem[] = fresh.map((m) => {
     if (m.kind === "audio") {
       const md = mediaByMsg.get(m.id);
-      return { kind: "audio", text: md?.transcript ?? undefined, stt: { status: md?.transcript ? "done" : (md?.stt_status ?? "missing") }, at: m.created_at };
+      const status = md?.stt_status ?? "missing";
+      return {
+        kind: "audio",
+        text: status === "done" ? (md?.transcript ?? undefined) : undefined,
+        stt: { status, confidence: md?.stt_confidence === null || md?.stt_confidence === undefined ? undefined : Number(md.stt_confidence),
+               durationMs: md?.duration_s ? Number(md.duration_s) * 1000 : undefined },
+        at: m.created_at,
+      };
     }
+    if (m.kind === "event" && m.payload?.cart) return { kind: "cart", text: m.body ?? "", at: m.created_at };
     if (m.kind === "image") return { kind: "image", text: m.body ?? undefined, at: m.created_at };
     if (m.kind !== "text") return { kind: "other", text: m.body ?? m.kind, at: m.created_at };
     return { kind: "text", text: m.body ?? "", at: m.created_at };
   });
   const history: HistoryItem[] = messages.filter((m) => !m.is_new && AUTHOR[m.author_type])
-    .map((m) => ({ author: AUTHOR[m.author_type], text: messageText(m), at: m.created_at }));
+    .map((m) => ({ author: AUTHOR[m.author_type], text: messageText(m, mediaByMsg.get(m.id)), at: m.created_at }));
+
+  // Images go to the model only in the turn where they arrive (cost), plus the last earlier one when the customer
+  // points at it ("¿y ese cuánto cuesta?") within 30 minutes.
+  const images = await turnImages(messages, fresh, mediaByMsg);
+  // voice notes that could not be understood, in a row (current batch included): 2 → person (nota_de_voz_ininteligible)
+  const voiceFailuresInRow = voiceFailures(messages, mediaByMsg);
+
+  // service hours of people (business_hours, 0107); assignment keeps using each advisor's shifts
+  const hours = hoursText(ctx.hours ?? null, new Date());
 
   const input: TurnInput = {
     conversationId,
@@ -135,13 +204,21 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
       channelPhoneE164: conv.channel === "whatsapp" && ctx.wa_id ? `+${String(ctx.wa_id).replace(/\D/g, "")}` : null,
       memory: ctx.memory ?? null,
     },
-    identity: normIdentity(ctx.state?.identity),
+    identity: withHumanVerification(normIdentity(ctx.state?.identity), conv.identity_level, ctx.contact?.odoo_partner_id),
     stage: { vertical: conv.vertical, key: conv.stage_key },
     history,
     inbound,
-    humanHours: settings.human_hours ?? null,
-    humanAvailableNow: null,
+    humanHours: hours?.schedule ?? null,
+    humanAvailableNow: hours ? hours.openNow : null,
+    humanNextOpen: hours?.nextOpen ?? null,
+    humanHolidays: hours?.holidays ?? [],
+    cart: (Array.isArray(ctx.cart) ? ctx.cart : []).map((c: any) => ({
+      title: c.product_title, variant_title: c.variant_title ?? null, qty: Number(c.qty),
+      price_usd: c.price_usd === null ? null : Number(c.price_usd), variant_gid: c.variant_gid,
+    })),
     forbiddenTokens: Array.isArray(ctx.forbidden_tokens) ? ctx.forbidden_tokens.map(String) : [],
+    images: images.map((i) => ({ source: i.source, label: i.label })),
+    voiceFailuresInRow,
   };
 
   const ports: AgentPorts = {
@@ -149,6 +226,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     commerce: commerceFor(conv.country),
     kb: new DbKbPort(),
     fx: new CtxFxPort(usableRate(ctx.fx)),
+    cart: new DbCartPort(conversationId, conv.country, conv.brand),
   };
 
   engine ??= new HaikuAgentEngine({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
@@ -156,7 +234,10 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
 
   const replies: Array<{ kind: string; body: string | null; payload?: unknown }> = [];
   if (r.reply) {
-    replies.push({ kind: "text", body: r.reply.text });
+    const co = r.reply.cartCheckout;
+    replies.push(co
+      ? { kind: "text", body: r.reply.text, payload: { cart_checkout: { url: co.url, items: co.items, subtotal_usd: co.subtotal_usd, bs_label: co.bs_label, unavailable: co.unavailable, payment_note: co.payment_note } } }
+      : { kind: "text", body: r.reply.text });
     for (const c of r.reply.cards) {
       replies.push({
         kind: "product_card",
@@ -177,6 +258,8 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
           specs: c.specs,
           product_id: c.productId,
           variant_id: c.variantId,
+          variant_gid: c.variantGid,
+          legacy_id: Number(c.variantId),
         },
       });
     }
@@ -219,7 +302,9 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
         found: t.orderLookup!.found,
       })),
       replies,
-      handoff: r.handoff,
+      handoff: r.handoff && images.length
+        ? { ...r.handoff, summary: `${r.handoff.summary}\nFotos del cliente en la conversación: ${images.map((i) => i.label).join("; ")}.`.slice(0, 1500) }
+        : r.handoff,
       identity: r.identity,
       vertical: r.outcome === "error" ? null : r.vertical,
       intent: r.outcome === "error" ? null : r.intent,

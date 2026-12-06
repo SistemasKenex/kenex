@@ -73,6 +73,11 @@ export interface IdentityState {
   verifiedRefs: string[];
   failedAttempts: number;
   phoneChecked?: boolean;
+  /** Order numbers looked up this conversation that did not exist (2 → person, pedido_no_encontrado). */
+  lookupMisses?: number;
+  /** An advisor verified this customer in the admin (conversations.identity_level = 2 set by a person): full access
+   *  to orders and invoices of partnerIds (the contact's Odoo partner). */
+  humanVerified?: boolean;
 }
 
 export interface HistoryItem {
@@ -82,7 +87,7 @@ export interface HistoryItem {
 }
 
 export interface InboundItem {
-  kind: "text" | "audio" | "image" | "other";
+  kind: "text" | "audio" | "image" | "other" | "cart"; // cart = the customer used the cart buttons (event message)
   text?: string; // text body, or the transcript of a voice note
   stt?: { status: string; confidence?: number; durationMs?: number };
   at?: string;
@@ -105,16 +110,28 @@ export interface TurnInput {
   stage?: { vertical?: Vertical | null; key?: string | null } | null;
   history: HistoryItem[];
   inbound: InboundItem[];
-  humanHours?: string | null; // "lunes a viernes de 8:00 a. m. a 5:00 p. m."
-  humanAvailableNow?: boolean | null;
+  humanHours?: string | null; // "lunes a viernes de 9:00 a. m. a 5:00 p. m.; sábados …" (business_hours, 0107)
+  humanAvailableNow?: boolean | null; // inside service hours now
+  humanNextOpen?: string | null; // "el lunes 7 de diciembre a partir de las 9:00 a. m." (null when open)
+  humanHolidays?: string[]; // upcoming holidays without service
+  /** Current conversation cart (conversation_cart_items), mirror prices. */
+  cart?: Array<{ title: string; variant_title: string | null; qty: number; price_usd: number | null; variant_gid: string }>;
   campaign?: string | null; // campaign the customer is replying to
   /** Exact tokens the agent must never output (e.g. discount codes read by catalog-sync). */
   forbiddenTokens?: string[];
+  /** Customer images for this turn only (Claude image blocks; base64 from Storage or a signed URL). */
+  images?: Array<{
+    source: { type: "base64"; media_type: "image/jpeg" | "image/png" | "image/webp"; data: string } | { type: "url"; url: string };
+    label: string;
+  }>;
+  /** Voice notes in a row (current batch included) that could not be understood. 2 → person. */
+  voiceFailuresInRow?: number;
 }
 
 export interface ProductCard {
   productId: string;
   variantId: string; // legacy numeric id
+  variantGid: string; // gid://shopify/ProductVariant/… ("Agregar al carrito")
   name: string;
   colorEs: string | null;
   priceUsd: number;
@@ -162,7 +179,7 @@ export type TurnOutcomeKind = "answered" | "handoff" | "silent" | "blocked" | "e
 
 export interface TurnResult {
   outcome: TurnOutcomeKind;
-  reply: { text: string; cards: ProductCard[]; assets: KbAssetRef[] } | null;
+  reply: { text: string; cards: ProductCard[]; assets: KbAssetRef[]; cartCheckout?: CartCheckout | null } | null;
   noReplyReason?: string;
   vertical: Vertical;
   intent: Intent;
@@ -212,6 +229,42 @@ export interface AgentPorts {
   commerce: CommercePort | null; // null when the country has no ERP connected
   kb: KbPort;
   fx?: FxPort;
+  cart?: CartPort;
+}
+
+export interface CartLine {
+  variant_gid: string;
+  legacy_id: number;
+  title: string;
+  variant_title: string | null;
+  image_url: string | null;
+  qty: number;
+  price_usd: number | null;
+  available: boolean;
+  checked_live?: boolean;
+}
+
+export interface CartView {
+  items: CartLine[];
+  subtotal_usd: number; // available items only
+  bs_label: string | null; // "Bs X a tasa BCV del dd/mm/aaaa"
+  checkout_url: string | null; // storefront permalink to the store's cart page (available items only)
+  unavailable: string[]; // sold-out items excluded from the link
+  payment_note: string | null;
+}
+
+export interface CartCheckout {
+  url: string;
+  items: Array<{ variant_gid: string; title: string; variant_title: string | null; qty: number; price_usd: number | null; image_url: string | null }>;
+  subtotal_usd: number;
+  bs_label: string | null;
+  unavailable: string[];
+  payment_note: string | null;
+}
+
+export interface CartPort {
+  view(live: boolean): Promise<CartView>;
+  change(variantGid: string, qty: number, mode: "add" | "set"): Promise<{ ok: boolean; error?: string; view?: CartView }>;
 }
 
 /** Stable prefix pieces, versioned in ai_profiles (country × brand). */

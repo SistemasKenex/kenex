@@ -263,6 +263,55 @@ export interface ProductCardPayload {
   subtitle?: string | null;
   /** "Bs 161.838,37 a tasa BCV del 04/12/2026" (motor, docs/MOTOR.md) or null when the rate is too old. */
   bs_label?: string | null;
+  /** Cart (contrato Carrito): variant_gid above + its numeric id. */
+  legacy_id?: string | number | null;
+  variant_id?: string | number | null;
+  variant_title?: string | null;
+}
+
+/** Item of the conversational cart as returned by webchat cart_* actions. */
+export interface CartItem {
+  variant_gid: string;
+  title: string;
+  variant_title?: string | null;
+  image_url?: string | null;
+  qty: number;
+  price_usd: number | null;
+  available?: boolean | null;
+}
+export interface CartState {
+  items: CartItem[];
+  subtotal_usd: number;
+  bs_label?: string | null;
+  checkout_url?: string | null;
+  /** Texts of items excluded from the link because they ran out (cart_get verifies live). */
+  unavailable?: string[];
+  /** "En el carrito eliges si pagas en bolívares (…) o en divisas." */
+  payment_note?: string | null;
+}
+/** payload.cart_checkout of the closing message (the agent sends the real checkout link). */
+export interface CartCheckoutPayload {
+  url: string;
+  items: { title?: string; product_title?: string; variant_title?: string | null; qty: number; price_usd?: number | null; image_url?: string | null }[];
+  subtotal_usd?: number | null;
+  bs_label?: string | null;
+  unavailable?: string[];
+  payment_note?: string | null;
+}
+/** Row of conversation_cart_items (read by the inbox). */
+export interface ConversationCartItem {
+  id?: string;
+  conversation_id: string;
+  variant_gid: string;
+  legacy_id: string | number | null;
+  product_title: string | null;
+  variant_title: string | null;
+  image_url: string | null;
+  qty: number;
+  price_usd: number | null;
+  added_by: string | null;
+  created_at?: string;
+  updated_at?: string;
 }
 export interface Message {
   id: UUID;

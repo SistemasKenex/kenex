@@ -421,7 +421,10 @@ export function cartLink(store: StoreConfig, items: CartItem[], conversationId: 
     const qty = Math.min(Math.max(1, Math.trunc(i.qty)), 10);
     return `${i.legacyId}:${qty}`;
   });
-  return `${store.publicUrl}/cart/${parts.join(",")}?${utm(conversationId)}`;
+  // storefront=true lands on the store's CART page (verified 5-dic-2026 on both VE stores with Playwright), where the
+  // customer chooses "Pago en bolívares" (own checkout) or "Pago en divisas" (Shopify checkout). Without it the
+  // permalink jumps straight to the Shopify checkout and skips the bolívares option.
+  return `${store.publicUrl}/cart/${parts.join(",")}?storefront=true&${utm(conversationId)}`;
 }
 
 /** Fallback when the cart link is not validated: product page with the variant selected. */

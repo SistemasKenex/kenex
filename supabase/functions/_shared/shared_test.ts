@@ -54,7 +54,7 @@ Deno.test("shopify guard: rejects mutations and big pages", () => {
 
 Deno.test("shopify links: cart with UTM on the public domain, JPEG images", () => {
   const url = cartLink(STORES["VE:cubitt"], [{ legacyId: 123, qty: 2 }], "conv-1");
-  assertEquals(url, "https://cubitt.com.ve/cart/123:2?utm_source=kenex&utm_medium=chat&utm_content=conv-1");
+  assertEquals(url, "https://cubitt.com.ve/cart/123:2?storefront=true&utm_source=kenex&utm_medium=chat&utm_content=conv-1");
   const img = jpegImageUrl("https://cdn.shopify.com/s/files/1/x/GA-2100.png?v=1");
   assertEquals(img?.needsFlatten, true);
   assert(img?.url.includes("format=pjpg"));
@@ -73,7 +73,9 @@ Deno.test("catalog: colors, model codes, families", () => {
 Deno.test("catalog: water resistance and swimming", () => {
   const basic = parseWater("Resistencia al agua. Luz LED.");
   assertEquals(basic.swim, "no");
-  assert(waterLabelEs(basic)!.includes("no apto para nadar"));
+  assert(waterLabelEs(basic)!.includes("no para nadar"));
+  assert(waterLabelEs(parseWater("Resistente al agua 50 m"))!.includes("50 m (5 ATM): piscina y natación ligera"));
+  assert(waterLabelEs(parseWater("Resistencia al agua de 30 metros"))!.includes("no para nadar"));
   assertEquals(parseWater("Resistencia al agua de 200 metros").swim, "yes");
   assertEquals(parseWater("Resistente al agua 50 m").swim, "light");
   assertEquals(parseWater("10 ATM").meters, 100);
@@ -81,7 +83,7 @@ Deno.test("catalog: water resistance and swimming", () => {
 
 Deno.test("catalog: query expansion", () => {
   const e = expandQuery({ brand: "casio", q: "un g-shock para nadar barato para caballero" });
-  assertEquals(e.filters.wrMin, 100);
+  assertEquals(e.filters.wrMin, 50);
   assertEquals(e.filters.gender, "caballero");
   assert(e.filters.priceMax !== undefined);
 });

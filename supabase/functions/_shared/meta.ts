@@ -1,7 +1,8 @@
 // Meta (WhatsApp Cloud API + Instagram Messaging): webhook signature, event processing and outbox sending.
 // Tokens are read from the Edge Function secret NAMED in channel_accounts.token_secret_name (never stored in tables).
 // Until the tokens exist, inbound events are stored and processed (text) and outbound sends fail with a clear error.
-import { KEYTERMS_VE, transcribeVoiceNote } from "./assemblyai.ts";
+import { processWhatsAppMedia, wakeAgentNow } from "./media.ts";
+import { cartChange, cartEvent } from "./cart.ts";
 import { rpc, serviceClient } from "./supa.ts";
 
 const GRAPH = "https://graph.facebook.com/v23.0";
@@ -52,26 +53,6 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
   return { conversationId: conv.id as string, inbox };
 }
 
-async function transcribeWaAudio(account: any, conversationId: string, country: string, messageId: string, mediaId: string, mime: string) {
-  const token = tokenFor(account);
-  const key = Deno.env.get("ASSEMBLYAI_API_KEY");
-  const db = serviceClient();
-  if (!token || !key) {
-    await db.from("media").insert({ message_id: messageId, conversation_id: conversationId, country, mime, stt_status: token ? "no_stt_key" : "no_channel_token" });
-    return;
-  }
-  const meta = await fetch(`${GRAPH}/${mediaId}`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
-  const buf: ArrayBuffer = await fetch(meta.url, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.arrayBuffer());
-  const bin = new Uint8Array(buf);
-  const stt = await transcribeVoiceNote(bin, mime, { apiKey: key, languageCodes: ["es"], keyterms: KEYTERMS_VE });
-  await db.from("media").insert({
-    message_id: messageId, conversation_id: conversationId, country, mime, bytes: bin.byteLength,
-    duration_s: stt.durationMs ? stt.durationMs / 1000 : null, transcript: stt.text ?? null, transcript_lang: "es",
-    stt_status: stt.status, stt_model: stt.model, stt_ms: stt.latencyMs,
-    purge_after: new Date(Date.now() + 30 * 86400_000).toISOString(),
-  });
-}
-
 /** Processes one stored webhook body (idempotent: inbound dedupe is in motor_ingest). */
 export async function processMetaBody(body: any): Promise<number> {
   const db = serviceClient();
@@ -88,15 +69,33 @@ export async function processMetaBody(body: any): Promise<number> {
           const waId = String(m.from);
           const name = v.contacts?.find((c: any) => c.wa_id === waId)?.profile?.name ?? null;
           const { conversationId, inbox } = await findOrCreateConversation(account, waId, name, `+${waId.replace(/\D/g, "")}`);
+          // "Agregar al carrito" reply button of a product card → cart_add (dedupe by wamid in the event ingest)
+          const replyId: string = m.interactive?.button_reply?.id ?? "";
+          if (replyId.startsWith("cart_add:")) {
+            const gid = replyId.slice("cart_add:".length);
+            const variant = await rpc<any>("motor_cart_variant", { p_conversation_id: conversationId, p_variant_gid: gid });
+            if (variant) {
+              const ev = await cartEvent(conversationId, `wa:${phoneNumberId}`, m.id, "add", gid, 1, variant);
+              if (!ev.duplicate) await cartChange(conversationId, gid, 1, "add", "contact");
+              n++;
+              continue;
+            }
+          }
           const kind = m.type === "text" || m.type === "button" || m.type === "interactive" ? "text" : m.type === "audio" ? "audio" : m.type === "image" ? "image" : m.type === "video" ? "video" : m.type === "document" ? "document" : "text";
           const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? m.image?.caption ?? m.video?.caption ?? m.document?.caption ?? (kind === "text" ? `[${m.type}]` : null);
           const r = await rpc<any>("motor_ingest", {
             p_conversation_id: conversationId, p_source: `wa:${phoneNumberId}`, p_external_key: m.id, p_kind: kind, p_body: text,
-            p_payload: { wa_type: m.type, media_id: m.audio?.id ?? m.image?.id ?? m.video?.id ?? m.document?.id ?? null, mime: m.audio?.mime_type ?? null },
+            p_payload: { wa_type: m.type, media_id: m.audio?.id ?? m.image?.id ?? m.video?.id ?? m.document?.id ?? null, mime: m.audio?.mime_type ?? m.image?.mime_type ?? null },
             p_client_msg_id: null, p_external_id: m.id,
           });
-          if (!r.duplicate && kind === "audio" && m.audio?.id) {
-            await transcribeWaAudio(account, conversationId, inbox.country, r.message_id, m.audio.id, m.audio.mime_type ?? "audio/ogg").catch((e) => console.error("stt:", e.message));
+          // voice notes and images: same path as the web chat (Storage + media row + transcription; images go to the model)
+          const waMedia = kind === "audio" ? m.audio : kind === "image" ? m.image : null;
+          if (!r.duplicate && waMedia?.id) {
+            const out = await processWhatsAppMedia({
+              token: tokenFor(account), graph: GRAPH, mediaId: waMedia.id, mime: waMedia.mime_type ?? (kind === "audio" ? "audio/ogg" : "image/jpeg"),
+              kind: kind as "audio" | "image", conversationId, country: inbox.country, messageId: r.message_id,
+            }).catch((e) => { console.error("wa media:", e.message); return null; });
+            if (out && r.handled_by === "ai") await wakeAgentNow(conversationId, r.due_at).catch(() => {});
           }
           n++;
         }
@@ -153,7 +152,18 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
       const p = o.payload ?? {};
       let body: Record<string, unknown>;
       if (account!.kind === "whatsapp") {
-        if (p.kind === "product_card" && p.payload?.image_url && !p.payload?.image_needs_flatten) {
+        if (p.kind === "product_card" && p.payload?.variant_gid) {
+          // interactive card with an "Agregar al carrito" reply button (id cart_add:<variant_gid>); image header when JPEG
+          body = {
+            messaging_product: "whatsapp", to: ident!.external_id, type: "interactive",
+            interactive: {
+              type: "button",
+              ...(p.payload.image_url && !p.payload.image_needs_flatten ? { header: { type: "image", image: { link: p.payload.image_url } } } : {}),
+              body: { text: cardCaption(p.payload).slice(0, 1024) },
+              action: { buttons: [{ type: "reply", reply: { id: `cart_add:${p.payload.variant_gid}`.slice(0, 256), title: "Agregar al carrito" } }] },
+            },
+          };
+        } else if (p.kind === "product_card" && p.payload?.image_url && !p.payload?.image_needs_flatten) {
           const cap = cardCaption(p.payload);
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: "image", image: { link: p.payload.image_url, caption: cap } };
         } else if (p.kind === "product_card") {
@@ -161,7 +171,9 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
         } else if (["video", "image", "document"].includes(p.kind) && p.payload?.url) {
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: p.kind, [p.kind]: { link: p.payload.url, caption: p.body ?? undefined } };
         } else {
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: p.body ?? "", preview_url: true } };
+          const co = p.payload?.cart_checkout;
+          const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.url}` : (p.body ?? "");
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: text, preview_url: true } };
         }
         const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const j = await res.json();

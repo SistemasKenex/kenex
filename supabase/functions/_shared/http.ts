@@ -1,6 +1,7 @@
 // HTTP helpers shared by the Edge Functions: CORS, JSON responses, internal secret check.
 
-const DEFAULT_ORIGINS = [/^http:\/\/localhost(:\d+)?$/, /^http:\/\/127\.0\.0\.1(:\d+)?$/, /^https:\/\/[a-z0-9-]+\.vercel\.app$/];
+const DEFAULT_ORIGINS = [/^http:\/\/localhost(:\d+)?$/, /^http:\/\/127\.0\.0\.1(:\d+)?$/, /^https:\/\/kenex\.vercel\.app$/, /^https:\/\/kenex-[a-z0-9-]+-kenextrading\.vercel\.app$/];
+// Other origins (custom domain, store sites embedding the chat): KENEX_ALLOWED_ORIGINS, comma-separated.
 
 function allowedOrigin(origin: string | null): string | null {
   if (!origin) return null;

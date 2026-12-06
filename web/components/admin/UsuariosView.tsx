@@ -1,14 +1,79 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, Empty, ErrorState, Modal, SkeletonRows, Toggle, useToast } from '../ui';
-import { useSession } from '@/lib/session';
+import { effectiveRole, useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { fetchQueues, fetchTeam, ROLE_ORDER, setQueueMember, updateMembership, type TeamMember } from '@/lib/data/admin';
-import { errMsg, fmt } from '@/lib/format';
+import { dateTime, errMsg, fmt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
+import { supabase } from '@/lib/supabase/client';
 import type { Membership, Role } from '@/lib/types';
 import { PRESENCE_LABEL, PRESENCE_PILL, presenceOf } from './EquipoView';
+
+// ---------- Edge Function admin-users (service role on the server; never in the browser) ----------
+interface Invitation {
+  id: string;
+  email: string;
+  full_name: string | null;
+  user_id: string | null;
+  country: string | null;
+  role: Role;
+  queues: string[];
+  max_concurrent: number;
+  link_type: 'invite' | 'recovery';
+  status: 'sent' | 'email_pending' | 'failed' | 'accepted' | 'revoked';
+  sent_at: string | null;
+  link_issued_at: string | null;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  invited_by_name: string | null;
+  link_expired: boolean;
+}
+interface InviteResult {
+  email_status: 'sent' | 'email_pending' | 'failed';
+  email_message: string | null;
+  invite_url?: string;
+  reset_url?: string;
+  link_ttl?: string;
+}
+
+async function adminUsers<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().functions.invoke('admin-users', { body: { app_url: window.location.origin, ...body } });
+  if (error) {
+    // FunctionsHttpError: the Spanish message is in the JSON body ({error}).
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      const j = (await ctx.json().catch(() => null)) as { error?: string } | null;
+      if (j?.error) throw new Error(j.error);
+    }
+    throw error;
+  }
+  return data as T;
+}
+
+const INV_STATUS: Record<Invitation['status'], { label: string; pill: string }> = {
+  sent: { label: 'Enviada', pill: 'ok' },
+  email_pending: { label: 'Correo pendiente: remitente sin verificar', pill: 'warn' },
+  failed: { label: 'Falló el envío', pill: 'bad' },
+  accepted: { label: 'Aceptada', pill: 'ok' },
+  revoked: { label: 'Cancelada', pill: 'line' },
+};
+function invStatus(i: Invitation): { label: string; pill: string } {
+  if (i.status === 'email_pending' && /dry_run/.test(i.error ?? '')) return { label: 'Sin enviar (prueba)', pill: 'line' };
+  if (i.status === 'email_pending' && i.error && !/remitente|dominio/i.test(i.error)) return { label: 'Correo pendiente', pill: 'warn' };
+  return INV_STATUS[i.status];
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function UsuariosView() {
   const s = useSession();
@@ -16,8 +81,37 @@ export function UsuariosView() {
   const now = useNow(60000);
   const team = useAsync(() => fetchTeam(s.country), [s.country], []);
   const queues = useAsync(() => fetchQueues(s.country), [s.country], []);
+  const invitations = useAsync(
+    () => adminUsers<{ invitations: Invitation[]; link_ttl: string }>({ action: 'list_invitations', country: s.country }),
+    [s.country],
+    { invitations: [], link_ttl: '1 hora' },
+    s.canSupervise,
+  );
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<TeamMember | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const [share, setShare] = useState<{ email: string; url: string; ttl: string; reason: string | null } | null>(null);
+  const [busyInv, setBusyInv] = useState<string | null>(null);
+
+  const invAction = async (inv: Invitation, action: 'resend_invite' | 'invite_link' | 'revoke_invite') => {
+    if (action === 'revoke_invite' && !window.confirm(`¿Cancelar la invitación de ${inv.email}? El enlace deja de servir y se quita el acceso que daba.`)) return;
+    setBusyInv(inv.id);
+    try {
+      const r = await adminUsers<InviteResult & { status?: string }>({ action, invitation_id: inv.id });
+      if (action === 'revoke_invite') toast('Invitación cancelada');
+      else if (action === 'resend_invite' && r.email_status === 'sent') toast(`Invitación reenviada a ${inv.email}`);
+      else if (r.invite_url) {
+        const copied = action === 'invite_link' ? await copyText(r.invite_url) : false;
+        setShare({ email: inv.email, url: r.invite_url, ttl: r.link_ttl ?? '1 hora', reason: action === 'resend_invite' ? r.email_message : copied ? 'Enlace nuevo copiado al portapapeles.' : null });
+      }
+      invitations.reload();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusyInv(null);
+    }
+  };
+  const pendingInv = invitations.data?.invitations ?? [];
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
     return (team.data ?? []).filter((m) => !t || `${m.profile.full_name ?? ''} ${m.profile.email ?? ''}`.toLowerCase().includes(t));
@@ -30,16 +124,92 @@ export function UsuariosView() {
           <h2>Usuarios</h2>
           <p>Rol por país, tope de conversaciones simultáneas y colas de cada persona.</p>
         </div>
-        <button className="btn pri" disabled title="Invitar crea usuarios en Auth: requiere la Edge Function admin-users (service role en el servidor, nunca en el navegador)">
+        <button className="btn pri" onClick={() => setInviting(true)} disabled={!s.canSupervise} title={s.canSupervise ? undefined : 'Solo admin y supervisión pueden invitar'}>
           <Icon name="plus" size="sm" />
-          Invitar
+          Invitar usuario
         </button>
       </div>
+      {s.canSupervise && (pendingInv.length || invitations.error) ? (
+        <section className="card" style={{ marginBottom: 14 }}>
+          <div className="card-h">
+            <h3 style={{ margin: 0, fontSize: 14 }}>Invitaciones pendientes</h3>
+            <span className="faint" style={{ marginLeft: 'auto', fontSize: 12 }}>
+              Cada enlace sirve una vez y vence en {invitations.data?.link_ttl ?? '1 hora'}; reenviar o copiar genera uno nuevo
+            </span>
+          </div>
+          {invitations.error ? <ErrorState error={`No se pudieron cargar las invitaciones: ${invitations.error}`} onRetry={invitations.reload} compact /> : null}
+          {pendingInv.length ? (
+            <div className="tbl-wrap">
+              <table className="t">
+                <thead>
+                  <tr>
+                    <th>Persona</th>
+                    <th>Rol</th>
+                    <th>Estado</th>
+                    <th>Invitó</th>
+                    <th aria-label="Acciones" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {pendingInv.map((i) => {
+                    const st = invStatus(i);
+                    const busy = busyInv === i.id;
+                    return (
+                      <tr key={i.id}>
+                        <td>
+                          <b style={{ fontSize: 13 }}>{i.full_name ?? '—'}</b>
+                          <div className="faint" style={{ fontSize: 12 }}>
+                            {i.email}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`pill ${ROLE_PILL[i.role]}`}>{ROLE_LABEL[i.role]}</span>
+                          <span className="faint" style={{ fontSize: 12, marginLeft: 6 }}>
+                            {i.country ?? 'Todos'}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`pill ${st.pill}`} title={i.error ?? undefined}>
+                            {st.label}
+                          </span>
+                          {i.link_expired ? (
+                            <span className="pill line" style={{ marginLeft: 4 }}>
+                              Enlace vencido
+                            </span>
+                          ) : null}
+                          <div className="faint" style={{ fontSize: 11.5, marginTop: 3 }}>
+                            {i.sent_at ? `Enviada ${dateTime(i.sent_at)}` : `Creada ${dateTime(i.created_at)}`}
+                            {i.attempts > 1 ? ` · ${fmt(i.attempts)} enlaces` : ''}
+                          </div>
+                        </td>
+                        <td style={{ fontSize: 12.5 }}>{i.invited_by_name ?? '—'}</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <button className="btn xs" onClick={() => invAction(i, 'resend_invite')} disabled={busy}>
+                            <Icon name="send" size="xs" />
+                            Reenviar
+                          </button>{' '}
+                          <button className="btn xs" onClick={() => invAction(i, 'invite_link')} disabled={busy} title="Genera un enlace nuevo (el anterior deja de servir) y lo copia">
+                            <Icon name="copy" size="xs" />
+                            Copiar enlace de invitación
+                          </button>{' '}
+                          <button className="btn xs ghost" onClick={() => invAction(i, 'revoke_invite')} disabled={busy} aria-label={`Cancelar invitación de ${i.email}`}>
+                            <Icon name="x" size="xs" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       <section className="card">
         <div className="card-h">
           <input className="inp" style={{ maxWidth: 320 }} placeholder="Buscar por nombre o correo…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar usuarios" />
           <span className="faint" style={{ marginLeft: 'auto', fontSize: 12 }}>
-            {fmt(list.length)} personas · invitar llega con la función admin-users
+            {fmt(list.length)} personas
           </span>
         </div>
         {team.error ? <ErrorState error={`No se pudieron cargar los usuarios: ${team.error}`} onRetry={team.reload} /> : null}
@@ -88,7 +258,7 @@ export function UsuariosView() {
                       <td style={{ textAlign: 'right' }}>{fmt(Math.max(0, ...ms.map((x) => x.max_concurrent ?? 0)))}</td>
                       <td style={{ fontSize: 12.5 }}>{fmt(m.queues.filter((x) => x.active).length)}</td>
                       <td>
-                        <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span>
+                        {m.profile.active ? <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span> : <span className="pill bad">Desactivada</span>}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <button className="btn xs" onClick={() => setEdit(m)} disabled={!s.canSupervise}>
@@ -113,19 +283,231 @@ export function UsuariosView() {
             team.reload();
             toast('Cambios guardados');
           }}
+          onShareLink={setShare}
         />
       ) : null}
+      {inviting ? (
+        <InviteUser
+          onClose={() => setInviting(false)}
+          onDone={(r, email) => {
+            setInviting(false);
+            team.reload();
+            invitations.reload();
+            if (r.email_status === 'sent') toast(`Invitación enviada a ${email}`);
+            else if (r.invite_url) setShare({ email, url: r.invite_url, ttl: r.link_ttl ?? '1 hora', reason: r.email_message });
+          }}
+        />
+      ) : null}
+      {share ? <ShareLink {...share} onClose={() => setShare(null)} /> : null}
     </div>
   );
 }
 
-function EditUser({ member, queues, onClose, onSaved }: { member: TeamMember; queues: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
+type ShareState = { email: string; url: string; ttl: string; reason: string | null };
+
+function ShareLink({ email, url, ttl, reason, onClose }: ShareState & { onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Modal title="Enlace de invitación" onClose={onClose} width={560}>
+      <div className="st-error compact" role="status" style={{ background: 'var(--warn-bg)', color: 'var(--warn)', marginBottom: 12 }}>
+        <Icon name="alert" size="sm" />
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <b>Correo pendiente: remitente sin verificar.</b> {reason && !/copiado/i.test(reason) ? reason : 'El correo no salió.'} Comparte este enlace con <b>{email}</b> por otro medio (WhatsApp, chat interno).
+        </span>
+      </div>
+      {reason && /copiado/i.test(reason) ? <p className="faint" style={{ margin: '0 0 8px', fontSize: 12.5 }}>{reason}</p> : null}
+      <div className="row" style={{ gap: 8 }}>
+        <input className="inp" readOnly value={url} onFocus={(e) => e.currentTarget.select()} aria-label="Enlace de invitación" style={{ fontSize: 12 }} />
+        <button
+          className="btn pri"
+          onClick={async () => {
+            setCopied(await copyText(url));
+          }}
+        >
+          <Icon name={copied ? 'check' : 'copy'} size="sm" />
+          {copied ? 'Copiado' : 'Copiar enlace de invitación'}
+        </button>
+      </div>
+      <p className="faint" style={{ fontSize: 12, margin: '10px 0 0' }}>
+        Sirve una sola vez y vence en {ttl}. Es personal: quien lo abra crea la contraseña de esta cuenta. Si generas otro enlace, este deja de servir.
+      </p>
+      <div className="row" style={{ justifyContent: 'flex-end', marginTop: 14 }}>
+        <button className="btn" onClick={onClose}>
+          Listo
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: InviteResult, email: string) => void }) {
+  const s = useSession();
+  const platform = Boolean(s.profile?.is_platform_admin) || s.memberships.some((m) => m.active && m.role === 'admin' && m.country === null);
+  const countries = useMemo(
+    () => (platform ? s.allCountries : s.allCountries.filter((c) => ['admin', 'supervisor'].includes(effectiveRole(s.profile, s.memberships, c.code) ?? ''))),
+    [platform, s.allCountries, s.profile, s.memberships],
+  );
+  const [email, setEmail] = useState('');
+  const [name, setName] = useState('');
+  const [country, setCountry] = useState<string>(s.country);
+  const [role, setRole] = useState<Role>('agent');
+  const [max, setMax] = useState(8);
+  const [sel, setSel] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const allCountries = country === '*';
+  const queues = useAsync(() => (allCountries ? Promise.resolve([]) : fetchQueues(country)), [country], []);
+  const roles = ROLE_ORDER.filter((r) => (allCountries ? r === 'admin' : r !== 'admin' || platform));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErr('');
+    const em = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return setErr('Escribe un correo válido.');
+    if (name.trim().length < 2) return setErr('Escribe el nombre completo.');
+    setBusy(true);
+    try {
+      const r = await adminUsers<InviteResult>({
+        action: 'invite',
+        email: em,
+        full_name: name.trim(),
+        country: allCountries ? null : country,
+        role: allCountries ? 'admin' : role,
+        queue_ids: allCountries || role === 'campaigns' ? [] : sel,
+        max_concurrent: max,
+      });
+      onDone(r, em);
+    } catch (e2) {
+      setErr(errMsg(e2));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Invitar usuario" onClose={onClose} width={560}>
+      <form onSubmit={submit} noValidate>
+        <p className="faint" style={{ margin: '0 0 14px', fontSize: 12.5 }}>
+          Le llega un correo para crear su contraseña. Entra con el rol, el país y las colas que elijas aquí.
+        </p>
+        <div className="fld">
+          <label htmlFor="inv-email">Correo</label>
+          <input id="inv-email" type="email" autoComplete="off" placeholder="nombre@empresa.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+        </div>
+        <div className="fld">
+          <label htmlFor="inv-name">Nombre completo</label>
+          <input id="inv-name" autoComplete="off" placeholder="Nombre y apellido" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="row wrap" style={{ gap: 10 }}>
+          <div className="fld" style={{ flex: '1 1 150px' }}>
+            <label htmlFor="inv-country">País</label>
+            <select
+              id="inv-country"
+              className="sel"
+              value={country}
+              onChange={(e) => {
+                setCountry(e.target.value);
+                setSel([]);
+                if (e.target.value === '*') setRole('admin');
+              }}
+            >
+              {countries.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                  {c.active ? '' : ' (inactivo)'}
+                </option>
+              ))}
+              {platform ? <option value="*">Todos los países (admin de plataforma)</option> : null}
+            </select>
+          </div>
+          <div className="fld" style={{ flex: '1 1 150px' }}>
+            <label htmlFor="inv-role">Rol</label>
+            <select id="inv-role" className="sel" value={allCountries ? 'admin' : role} disabled={allCountries} onChange={(e) => setRole(e.target.value as Role)}>
+              {roles.map((r) => (
+                <option key={r} value={r}>
+                  {ROLE_LABEL[r]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="fld" style={{ flex: '0 0 110px' }}>
+            <label htmlFor="inv-max">Tope</label>
+            <input id="inv-max" type="number" min={0} max={50} value={max} onChange={(e) => setMax(Math.max(0, Math.min(50, Number(e.target.value) || 0)))} title="Conversaciones simultáneas" />
+          </div>
+        </div>
+        {!allCountries && role !== 'campaigns' ? (
+          <fieldset className="fld">
+            <legend>Colas</legend>
+            {queues.loading && !queues.data ? <SkeletonRows n={2} h={28} /> : null}
+            {queues.error ? <ErrorState error={`No se pudieron cargar las colas: ${queues.error}`} onRetry={queues.reload} compact /> : null}
+            {!queues.loading && !(queues.data ?? []).length ? <p className="faint" style={{ margin: 0, fontSize: 12.5 }}>Sin colas en este país.</p> : null}
+            <div style={{ display: 'grid', gap: 6 }}>
+              {(queues.data ?? []).map((qq) => (
+                <label key={qq.id} className="between" style={{ fontSize: 13 }}>
+                  <span>{qq.name}</span>
+                  <Toggle checked={sel.includes(qq.id)} onChange={(v) => setSel((xs) => (v ? [...xs, qq.id] : xs.filter((x) => x !== qq.id)))} label={`Cola ${qq.name}`} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
+        {err ? (
+          <div className="auth-err" role="alert">
+            <Icon name="alert" size="sm" />
+            <span>{err}</span>
+          </div>
+        ) : null}
+        <div className="row" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn pri" disabled={busy}>
+            <Icon name="mail" size="sm" />
+            {busy ? 'Invitando…' : 'Enviar invitación'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: TeamMember; queues: { id: string; name: string }[]; onClose: () => void; onSaved: () => void; onShareLink: (s: ShareState) => void }) {
   const s = useSession();
   const toast = useToast();
   const isSelf = member.profile.id === s.userId;
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<Membership[]>(member.memberships);
   const [qm, setQm] = useState(member.queues);
+  const [active, setActive] = useState(member.profile.active);
+
+  const resetAccess = async () => {
+    setBusy(true);
+    try {
+      const r = await adminUsers<InviteResult>({ action: 'send_reset', user_id: member.profile.id });
+      if (r.email_status === 'sent') toast(`Enviamos un enlace para crear contraseña nueva a ${member.profile.email ?? 'su correo'}`);
+      else if (r.reset_url) onShareLink({ email: member.profile.email ?? '', url: r.reset_url, ttl: r.link_ttl ?? '1 hora', reason: r.email_message });
+      else toast(`No se pudo enviar el correo: ${r.email_message ?? 'error'}. Un administrador de plataforma puede generar el enlace.`, 'err');
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggleAccount = async () => {
+    const next = !active;
+    if (!next && !window.confirm(`¿Desactivar a ${member.profile.full_name ?? member.profile.email}? No podrá entrar ni recibir conversaciones hasta que la reactives.`)) return;
+    setBusy(true);
+    try {
+      await adminUsers({ action: next ? 'reactivate' : 'deactivate', user_id: member.profile.id });
+      setActive(next);
+      toast(next ? 'Cuenta reactivada' : 'Cuenta desactivada');
+      onSaved();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const patch = (id: string, p: Partial<Membership>) => setRows((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const saveMemberships = async () => {
@@ -203,6 +585,21 @@ function EditUser({ member, queues, onClose, onSaved }: { member: TeamMember; qu
           );
         })}
       </div>
+      {s.canSupervise && !isSelf ? (
+        <>
+          <h4 style={{ margin: '0 0 8px' }}>Cuenta</h4>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 14 }}>
+            <button className="btn sm" onClick={resetAccess} disabled={busy || !active}>
+              <Icon name="key" size="xs" />
+              Reenviar acceso (restablecer contraseña)
+            </button>
+            <button className={active ? 'btn sm danger' : 'btn sm ok'} onClick={toggleAccount} disabled={busy}>
+              <Icon name={active ? 'slash' : 'restore'} size="xs" />
+              {active ? 'Desactivar cuenta' : 'Reactivar cuenta'}
+            </button>
+          </div>
+        </>
+      ) : null}
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button className="btn" onClick={onClose}>
           Cerrar

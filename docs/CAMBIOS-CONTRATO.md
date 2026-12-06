@@ -82,6 +82,33 @@ Nada del contrato se cambió desde el admin. Lo nuevo vive en `supabase/migratio
 - Secciones de la KB con `key` no nulo: el admin no ofrece "Eliminar" y muestra el aviso de origen (pedido del equipo KB). Toda escritura desde el admin pone `updated_by`.
 - Invitar usuarios necesita una Edge Function `admin-users` (crear en Auth con service role en el servidor). El botón queda apagado hasta entonces.
 
+### Admin web · tanda carrito + ficha editable + notas de voz e imágenes (5-dic-2026, migraciones 0202–0204)
+
+**Ficha del contacto editable (0202 `contact_edit`, 0203 `conversation_meta_lenient`, 0204 `update_contact_fix`, aplicadas con `migrate.py`):**
+- Columna nueva `contacts.doc_number text` (cédula/RIF normalizada, `^[VEJPG]?[0-9]{5,10}$`, sin puntos ni guiones) con índice. El últimos-4 se deriva (`right(doc_number, 4)`); no hay columna aparte.
+- **Privilegio por columna:** `authenticated` ya no tiene `SELECT`/`UPDATE` de tabla sobre `contacts`; tiene `SELECT` de todas las columnas **menos** `doc_number`. Consecuencia para todos: con JWT de usuario **nunca** `select('*')` sobre `contacts` (da 42501); listar columnas explícitas (el admin usa `CONTACT_COLS` en `lib/data/conversations.ts`). El service role no cambia. El `UPDATE` directo quedó revocado: toda edición pasa por el RPC.
+- `contact_private(p_contact_id) → {can_edit, doc_number}` (`security definer`): devuelve la cédula completa solo a quien puede editar (admin/supervisor del país o el asesor asignado a una conversación abierta del contacto); a los demás, `doc_number = null` (el admin muestra `•••• 5678`).
+- `update_contact(p_contact_id, p_patch jsonb)` (`security definer`; versión vigente en 0204). Claves opcionales (JSON `null` borra): `name, phone, email, doc_number, customer_type ('lead'|'cliente'), city, state, notes, tags (text[]), verified (bool), verify_conversation_id (uuid, junto con verified=true), memory_summary (text), memory_facts (text[]), allow_duplicate_phone (bool)`. Normaliza (teléfono a E.164 con el código del país del contacto; VE `0414…` → `+58414…`), valida, **no permite cambiar el país** y escribe `audit_log` con antes/después (la cédula enmascarada). Devuelve `{ok:true, contact, changed[]}` o, si el teléfono ya es de otro contacto, `{ok:false, conflict:{id, name, phone_e164}}` sin guardar nada (salvo `allow_duplicate_phone = true`). Errores: 42501 sin permiso, 22023 dato inválido. Ciudad, estado, notas, etiquetas y verificación viven en `contacts.attrs` (`city`, `state`, `notes`, `tags`, `verified:{by, by_name, at}`). Memoria del cliente (hechos y resumen) también se edita aquí (`contact_memory`).
+- **Para el motor:** marcar «Datos verificados por el asesor» guarda quién y cuándo en `contacts.attrs.verified` y, como el admin manda `verify_conversation_id`, sube `identity_level` a **2** solo en **esa** conversación (abierta y del mismo contacto), y solo cuando el asesor marca la casilla explícitamente. Editar datos sin marcarla no cambia el nivel; desmarcarla borra `attrs.verified` pero no baja el nivel ya alcanzado.
+- `request_contact_merge(p_contact_id, p_other_id, p_note)`: el asesor no fusiona; crea un `incidents` con `kind = 'contact_merge_request'` (uno abierto por par) y deja rastro en `audit_log`. La fusión real la hace un supervisor (pendiente: pantalla/RPC de fusión).
+- `update_conversation_meta(p_conversation_id, p_patch jsonb)` con `{products?: text[], labels?: text[]}`: escribe `conversations.products` y `conversations.labels`. Desde 0203 descarta en silencio los productos que no son títulos activos del catálogo espejo y los devuelve en `dropped` (así «Cashea» y similares ya no aparecen). Permisos: admin/supervisor del país o el asesor asignado con la conversación sin resolver.
+
+**Carrito (usa el contrato del motor «Carrito conversacional»):**
+- Chat público: «Agregar al carrito» en cada ficha (optimista, operaciones en cola para no perder cambios), contador en el encabezado, hoja «Tu carrito» (+/−, quitar, subtotal USD y Bs, `unavailable`, `payment_note`, «Ir a pagar» con `checkout_url`), y el mensaje con `payload.cart_checkout` se muestra como resumen del pedido (se oculta la burbuja de texto si solo trae el link). Si `cart_get` responde 400 («Acción no válida») el carrito se apaga y las fichas vuelven al botón «Comprar».
+- Inbox: bloque «Carrito» en el panel derecho, en vivo por Broadcast `cart.update` en `conversation:<id>`; eventos de carrito discretos en el hilo (`kind = 'event'`, `payload.cart`) y tarjeta del checkout. Lee `conversation_cart_items` con RLS.
+
+**Notas de voz e imágenes en el chat web (contrato `upload_url` → PUT → `send` con `storage_path`):**
+- Chat público: micrófono cuando el campo está vacío (MediaRecorder, webm/opus o mp4 según `isTypeSupported`), indicador con tiempo y onda, cancelar/enviar, tope de 3 min, mensaje claro si se niega el micrófono. Adjuntar: «Tomar foto» (`capture="environment"`) o «Elegir de la galería»; se reduce a JPEG ≤ 1600 px en el navegador, tope 8 MB, vista previa con comentario, barra de progreso y «Reintentar» sin duplicar (mismo `client_msg_id`). Burbuja de audio con reproductor y «Ver transcripción» plegable; burbuja de imagen con vista ampliada.
+- Mientras llega la transcripción, el sondeo pide con un `after` anterior a la nota de voz más antigua sin `transcript` (máx. 3 min), así el mismo mensaje vuelve con `payload.transcript`. **Supuesto para el motor:** `poll` filtra por `created_at > after` (como dice el contrato). Si usa otro cursor, avisar: el cliente solo vería la transcripción al recargar.
+- Inbox: audio con reproductor + transcripción e imágenes con miniatura y vista ampliada, con URL firmada (1 h) del bucket `media`.
+- **Siguiente paso (no hecho):** adjuntar imagen desde el inbox al responder. `send-message` no acepta medios; haría falta `{conversation_id, client_msg_id, kind:'image', storage_path, text?}` y una política de `insert` en `storage.objects` (bucket `media`) para el asesor de la conversación, o un `upload_url` autenticado.
+
+**Errores del chat web:** el admin muestra el `error` que manda el servidor (p. ej. 429 «Demasiados chats nuevos desde esta conexión. Intenta más tarde.») y usa su texto genérico solo si no viene. Si `start` falla por red, 429 o 5xx, reintenta solo una vez a los 4 s y conserva lo que el cliente escribió.
+
+**Hilo del inbox:** la barra grande de etapas se cambió por una píldora en el encabezado («● Propuesta enviada ▾»): lista las etapas de la vertical (nombres de `pipeline_stages`, color de `pipeline_stages.color` o por avance), mueve con `move_stage` al elegir y «Marcar perdida…» pide el motivo. La ve como menú quien tiene rol admin, supervisor o asesor (el RPC sigue validando visibilidad); el rol de campañas la ve de solo lectura. El panel de la ficha se puede plegar (flecha en el borde o tecla `]`), la preferencia se guarda por usuario en `localStorage` y arranca plegado bajo 1280 px. La franja «La IA está atendiendo» y la del canal quedaron en una sola línea delgada.
+
+**Aviso de versión nueva:** `GET /api/version → {sha}` (pública, dinámica; `VERCEL_GIT_COMMIT_SHA`). El admin compara con el sha con que se construyó y muestra «Hay una versión nueva de Kenex · Recargar» (revisa cada 5 min y al volver a la pestaña).
+
 ### Base de datos · respuesta a los pedidos del admin web (5-dic-2026, migraciones 0017–0020)
 
 **1. Realtime de mensajes = Broadcast desde la base (canales privados).** `postgres_changes` sobre `messages` no se usa. Trigger `AFTER INSERT OR UPDATE` en `messages` → `realtime.send(payload, event, topic, private => true)`.
@@ -131,3 +158,61 @@ Detalle completo en `docs/FX.md`. Migración `0400_fx_rates_bcv.sql` (aplicada e
 1. **Admin web:** mostrar la tasa en la barra superior con `supabase.rpc('current_fx_rate', { p_country })`: "BCV Bs 935,4819 · fecha valor 04-12-2026". Si `next` no es nulo, se puede añadir "desde el 07-12: 936,3518". Avisos: `source` distinto de `bcv` → "tasa de respaldo"; `days_old > 4` → "tasa desactualizada"; `null` → "sin tasa". Formato venezolano (coma decimal, 4 decimales).
 2. **Motor (importante, hoy da la tasa equivocada):** `motor_context` (0100) toma `fx` con `order by valid_on desc` sin filtrar por hoy, así que el sábado 5-dic devuelve 936,3518 con fecha 07-12 (la del lunes) en vez de 935,4819 (fecha valor 04-12, la vigente). Cambiar esa subconsulta por `'fx', public.current_fx_rate(c.country)` (las claves `rate`, `valid_on` y `source` son las mismas, así que `ports_db.ts` y `tools.ts` no cambian). El precio de referencia en Bs (`ref_bs`, `tasa`, `tasa_fecha`) debe salir de ahí.
 3. **Todos:** no hay IGTF ni Binance; solo la tasa oficial USD. No usar la tasa del checkout de Casio (sin permiso de Rower) ni `bs_price` de Shopify.
+
+## Carrito conversacional (equipo motor) · 5-dic-2026
+
+Migración `0108_conversation_cart.sql` (aplicada). Shopify sigue en solo lectura: el carrito vive en Kenex y se convierte en un permalink de la tienda.
+
+**Tabla `public.conversation_cart_items`**
+`id, conversation_id, country, brand, connection_id, variant_gid, legacy_id bigint, product_title, variant_title, image_url, qty int (1–10), price_usd numeric(12,2), added_by ('contact'|'ai'|'user'), created_at, updated_at`, único `(conversation_id, variant_gid)`. RLS de lectura = `app.can_see_conversation(conversation_id)`. Sin escritura directa desde el cliente: todo pasa por RPC de service role (`motor_cart_change`, `motor_cart_items`, `motor_cart_variant`).
+
+**Realtime (Broadcast)**: topic `conversation:<id>`, evento `cart.update`, payload `{op: 'INSERT'|'UPDATE'|'DELETE', conversation_id, variant_gid, qty (0 si se quitó), added_by, product_title, variant_title, price_usd, at}`. El admin vuelve a leer la tabla o aplica el cambio.
+
+**Webchat** (`POST /functions/v1/webchat`, mismas reglas de sesión: 401 sin sesión, 410 vencida; límite 40 cambios/min por sesión)
+- `{action:'cart_add', session_token, variant_gid, qty?, client_op_id?}`: suma `qty` (por defecto 1; máx. 10 por producto).
+- `{action:'cart_set_qty', session_token, variant_gid, qty, client_op_id?}`: fija la cantidad; `qty: 0` quita el producto.
+- `{action:'cart_get', session_token}`: verifica precio y stock en vivo en Shopify.
+- Respuesta de las tres: `{items:[{variant_gid, title, variant_title, image_url, qty, price_usd, available}], subtotal_usd, bs_label, checkout_url, unavailable:[texto], payment_note}` (+ `duplicate` en add/set). `subtotal_usd` y `checkout_url` solo cuentan lo disponible; `unavailable` lista lo agotado (se excluye del link). `bs_label` = "Bs X a tasa BCV del dd/mm/aaaa" o `null`. `payment_note` = "En el carrito eliges si pagas en bolívares (Pago Móvil, débito inmediato, tarjeta o Cashea) o en divisas." `cart_add`/`cart_set_qty` devuelven el carrito sin re-verificar en vivo (rápido); `cart_get` sí verifica.
+- `client_op_id` (opcional, recomendado): idempotencia del clic; el mismo valor dos veces no cambia nada (`duplicate: true`).
+- Errores: 400 datos o cantidad inválidos, 404 variante que no es de esta tienda, 409 no se pudo actualizar, 429 límite.
+
+**`checkout_url`**: `https://<dominio público>/cart/{legacy_id}:{qty},{legacy_id}:{qty}?storefront=true&utm_source=kenex&utm_medium=chat&utm_content=<conversation_id>`. Con `storefront=true` el cliente cae en la PÁGINA DEL CARRITO de la tienda, con los botones "Pago en bolívares" y "Pago en divisas" (verificado el 5-dic con Playwright en cubitt.com.ve y casiostore.rower.com.ve: ítems y cantidades correctos, UTM conservado). Sin `storefront=true` el permalink salta directo al checkout de Shopify (divisas) y se salta la opción en bolívares.
+
+**Mensajes**
+- Cada cambio del cliente inserta un mensaje `kind:'event'`, `author_type:'contact'`, `direction:'in'`, `body` legible ("Agregó al carrito: AURA Pro 2 · negro (cantidad 1)") y `payload {cart:{op:'add'|'set'|'remove', variant_gid, qty, title, variant_title}}`, y agenda un turno de la IA con el debounce normal (3 clics rápidos = 1 turno). El `poll` del webchat NO devuelve eventos (el front pinta el carrito con `cart_get`); el admin sí los ve en `messages`.
+- Fichas (`kind:'product_card'`): `payload` trae además `variant_gid` y `legacy_id` para el botón "Agregar al carrito".
+- Link final del agente: mensaje `kind:'text'` con `payload {cart_checkout:{url, items:[{variant_gid, title, variant_title, qty, price_usd, image_url}], subtotal_usd, bs_label, unavailable, payment_note}}` → el front lo pinta como resumen de orden con botón "Ir a pagar" (`url`). El `body` trae el mismo link en texto.
+
+**Agente**: herramientas `cart_view`, `cart_update` (`items[{variant_id, qty}]`, `mode add|set`) y `cart_checkout`. Reemplazan a `catalog_cart_link`.
+
+**WhatsApp** (sin probar hasta tener tokens): la ficha sale como mensaje interactivo con botón de respuesta "Agregar al carrito" (id `cart_add:<variant_gid>`); `meta-webhook` lo convierte en `cart_add` (idempotente por `wamid`).
+
+## Usuarios e invitaciones (equipo usuarios) · 5-dic-2026
+
+Migración `0410_user_invitations.sql` (aplicada) y Edge Function `admin-users` (desplegada **con** verificación de JWT). Correo por Resend desde `supabase/functions/_shared/email/` (`templates.ts`: invitación y restablecer contraseña, HTML + texto; `resend.ts`: envío con `Idempotency-Key`).
+
+**Tabla `public.user_invitations`**: `id, email (minúsculas), full_name, user_id → profiles (cascade), invited_by, country (null = todos), role, queues uuid[], max_concurrent, link_type ('invite'|'recovery'), status ('sent'|'email_pending'|'failed'|'accepted'|'revoked'), sent_at, link_issued_at, accepted_at, resend_id, error, attempts, created_at, updated_at`. RLS: lectura para admin de plataforma y admin/supervisor del país; escritura solo service role. **El enlace no se guarda** (es una credencial): se genera uno nuevo cada vez y el anterior deja de servir.
+
+**`POST /functions/v1/admin-users`** (JWT del usuario; errores `{error}` en español; CORS con `_shared/http.ts`). Todas aceptan `app_url` (origen de la app; solo `kenex.vercel.app`, previews `kenex-*-kenextrading.vercel.app` y localhost; por defecto `KENEX_APP_URL` o `https://kenex.vercel.app`).
+| `action` | Cuerpo | Respuesta |
+|---|---|---|
+| `invite` | `email, full_name, country (null solo admin de plataforma + rol admin), role, queue_ids[], max_concurrent (0–50), dry_run?` | `{invitation, user_id, email_status, email_message, invite_url?, link_ttl?, email_preview? (dry_run)}` |
+| `resend_invite` | `invitation_id` | `{email_status, email_message, invite_url?}` (enlace nuevo) |
+| `invite_link` | `invitation_id` | `{invite_url, link_ttl}` ("Copiar enlace de invitación"; no envía correo) |
+| `revoke_invite` | `invitation_id` | quita la membresía/colas que dio; si la cuenta nunca entró, la bloquea |
+| `deactivate` / `reactivate` | `user_id` | `profiles.active` + bloqueo en Auth (`ban_duration`) |
+| `update` | `user_id, country, role?, max_concurrent?, queue_ids?` | una membresía por país; `queue_ids` reemplaza las colas activas de ese país |
+| `send_reset` | `user_id, dry_run?` | correo "Restablece tu contraseña"; `reset_url` solo para admin de plataforma si el correo no salió |
+| `list_invitations` | `country, include_closed?` | `{invitations[] (+ invited_by_name, link_expired), link_ttl}`; marca como aceptadas las que ya entraron |
+| `accept` | — | lo llama la página de aceptación; solo toca las invitaciones del propio usuario |
+
+Permisos: admin de plataforma todo. Admin de país y supervisor: solo su país, nunca rol admin, y no pueden tocar cuentas con rol admin ni con acceso en otros países (desactivar, restablecer o copiar el enlace de una cuenta existente equivale a entrar como esa persona). Nadie se desactiva ni cambia su propio rol. Todo queda en `audit_log` (`user.invite`, `user.invite_resent`, `user.invite_link_copied`, `user.invite_revoked`, `user.update`, `user.deactivate`, `user.reactivate`, `user.password_reset_sent`, `user.invite_accepted`).
+
+**Enlace**: `auth.admin.generateLink` (`invite` para cuentas nuevas o sin confirmar; `recovery` para cuentas existentes) y el correo apunta a `https://kenex.vercel.app/login/bienvenida?token_hash=…&type=invite|recovery`. La página (`web/app/login/bienvenida`) llama `verifyOtp` **al enviar el formulario** (los escáneres de enlaces que abren la página no queman el token), pide la contraseña (mínimo 10, letras y números), llama `accept` y entra a `/inbox`. También acepta `?code=` y `#access_token` por si llega un enlace de Supabase directo. Está bajo `/login`, que el proxy ya trata como pública: no se tocó `proxy.ts`.
+
+**Vigencia del enlace: 1 hora** (`mailer_otp_exp = 3600` en Auth del proyecto, verificado por Management API el 5-dic). El correo lo dice; si se cambia en Auth, cargar `KENEX_AUTH_LINK_TTL_MIN` con el mismo valor en minutos. No hizo falta cambiar la configuración de Auth (`site_url` y `uri_allow_list` ya cubren la ruta).
+
+**Remitente (pendiente de Gabriel).** Secrets: `RESEND_API_KEY` (cargada) y `RESEND_FROM` (hoy `Kenex Service <onboarding@resend.dev>`, remitente de pruebas de Resend que solo entrega al dueño de la cuenta). Mientras no haya dominio verificado, la invitación se crea igual, queda `email_pending` ("Correo pendiente: remitente sin verificar") y el admin muestra "Copiar enlace de invitación" para mandarlo por otro medio. Para activarlo:
+1. En Resend → Domains: agregar el dominio (p. ej. `kenextrading.com` o un subdominio como `mail.kenextrading.com`), cargar los registros DNS (SPF/DKIM, y DMARC recomendado) y esperar a "Verified".
+2. `npx supabase secrets set --project-ref pfmorgdfdalskqetysax "RESEND_FROM=Kenex Service <no-reply@DOMINIO>"` (con `SUPABASE_ACCESS_TOKEN` en el entorno).
+3. Listo: la función lee el secreto en cada invocación, **no hace falta redesplegar**. Las invitaciones pendientes se mandan con "Reenviar".

@@ -22,6 +22,7 @@ import {
   type MsgCursor,
 } from '@/lib/data/conversations';
 import type { StageWithPipeline } from '@/lib/data/stages';
+import { StagePicker } from './StagePicker';
 import { dateLabel, errMsg, minutesSince, waitTxt } from '@/lib/format';
 import { brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
@@ -53,6 +54,18 @@ export function Thread({ conv, stages, onChanged }: Props) {
   const handoff = useAsync(() => fetchLatestHandoff(conv.id), [conv.id]);
   const names = useNames([...msgs.map((m) => (m.author_type === 'user' ? m.author_id : null)), conv.assignee_user_id], conv.country);
 
+  const mediaRef = useRef<Record<string, Media>>({});
+  useEffect(() => {
+    mediaRef.current = media;
+  }, [media]);
+  // Media rows (and voice transcripts) can land after the message itself: re-read the recent ones still missing.
+  const refreshPendingMedia = () => {
+    const pending = msgsRef.current
+      .filter((m) => ['audio', 'image', 'video', 'document'].includes(m.kind))
+      .filter((m) => !mediaRef.current[m.id] || (m.kind === 'audio' && !mediaRef.current[m.id].transcript && mediaRef.current[m.id].stt_status !== 'failed'))
+      .slice(-20);
+    if (pending.length) addMedia(pending);
+  };
   const addMedia = async (ms: Message[]) => {
     const ids = ms.filter((m) => ['audio', 'image', 'video', 'document'].includes(m.kind)).map((m) => m.id);
     if (!ids.length) return;
@@ -111,9 +124,11 @@ export function Thread({ conv, stages, onChanged }: Props) {
       const rows = await fetchNewerMessages(conv.id, newest);
       mergeMsgs(rows);
       addMedia(rows.filter((r) => !list.some((x) => x.id === r.id)));
+      refreshPendingMedia();
     } catch {
       /* next signal retries */
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- helpers read refs; only the conversation matters
   }, [conv.id]);
   const lastSignal = `${conv.last_message_at ?? ''}|${conv.updated_at ?? ''}`;
   const firstSignal = useRef(lastSignal);
@@ -133,6 +148,7 @@ export function Thread({ conv, stages, onChanged }: Props) {
     if (!m.id || m.conversation_id !== conv.id) return;
     mergeMsgs([m]);
     if (op === 'INSERT') addMedia([m]);
+    else if (['audio', 'image'].includes(m.kind)) addMedia([m]); // e.g. transcript ready
   });
 
   useLayoutEffect(() => {
@@ -163,18 +179,18 @@ export function Thread({ conv, stages, onChanged }: Props) {
 
   // ---------- stages of this conversation's vertical ----------
   const vstages = useMemo(() => stages.filter((x) => x.pipeline.vertical === conv.vertical).sort((a, b) => a.position - b.position), [stages, conv.vertical]);
-  const mainStages = vstages.filter((x) => x.kind !== 'lost');
-  const lostStage = vstages.find((x) => x.kind === 'lost');
   const cur = vstages.find((x) => x.id === conv.stage_id) ?? null;
-  const curIdx = cur ? (cur.kind === 'lost' ? mainStages.length : mainStages.findIndex((x) => x.id === cur.id)) : -1;
+  // move_stage itself checks visibility; the campaigns role does not work conversations.
+  const canMoveStage = s.role === 'admin' || s.role === 'supervisor' || s.role === 'agent';
 
-  const doMove = async () => {
-    if (!stageMove) return;
+  // Open/won stages move right away from the header picker; "lost" goes through the modal for the reason.
+  const doMove = async (target: StageWithPipeline | null = stageMove) => {
+    if (!target) return;
     setBusy(true);
     try {
-      await moveStage(conv.id, stageMove.key, stageMove.kind === 'lost' ? lostReason : null);
-      onChanged({ stage_id: stageMove.id, stage_entered_at: new Date().toISOString() });
-      toast(`Movida a «${stageMove.name}» · registrado`);
+      await moveStage(conv.id, target.key, target.kind === 'lost' ? lostReason : null);
+      onChanged({ stage_id: target.id, stage_entered_at: new Date().toISOString() });
+      toast(`Movida a «${target.name}» · registrado`);
       setStageMove(null);
     } catch (e) {
       toast(`No se pudo mover: ${errMsg(e)}`, 'err');
@@ -244,6 +260,29 @@ export function Thread({ conv, stages, onChanged }: Props) {
     items.push({ m });
   }
 
+  // Channel context folded into the status strip (one thin line); a closed 24 h window keeps its own warning.
+  const chanInline =
+    conv.channel_kind === 'webchat' ? (
+      <span className="strip-chan" title={conv.chat_link_id ? 'Chat web · llegó por un chat link' : 'Chat web'}>
+        <Icon name="web" size="xs" />
+        Chat web{conv.chat_link_id ? ' · chat link' : ''}
+      </span>
+    ) : windowOpen ? (
+      <span className="strip-chan" title={`Ventana de 24 h de ${CHANNEL_LABEL[conv.channel_kind]} abierta`}>
+        <Icon name="clock" size="xs" />
+        24 h <b style={{ color: 'var(--ok)' }}>abierta</b>
+        {winLeftMin != null ? (
+          <>
+            {' '}
+            · quedan <b className="tnum">{waitTxt(winLeftMin)}</b>
+            <span className="winbar" aria-hidden="true">
+              <i style={{ width: `${Math.min(100, (winLeftMin / 1440) * 100)}%` }} />
+            </span>
+          </>
+        ) : null}
+      </span>
+    ) : null;
+
   return (
     <>
       <div className="th-h" data-rt={rtMsgs}>
@@ -281,6 +320,9 @@ export function Thread({ conv, stages, onChanged }: Props) {
               <span>{mine ? 'Tú' : (assigneeName ?? 'Asignada').split(' ')[0]}</span>
             </span>
           ) : null}
+          {conv.vertical && vstages.length ? (
+            <StagePicker stages={vstages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
+          ) : null}
           <button className="btn sm" onClick={resolve} disabled={busy} title={conv.status === 'resolved' ? 'Reabrir' : 'Resolver'}>
             <Icon name={conv.status === 'resolved' ? 'undo' : 'done'} size="sm" />
             {conv.status === 'resolved' ? 'Reabrir' : 'Resolver'}
@@ -288,126 +330,74 @@ export function Thread({ conv, stages, onChanged }: Props) {
         </div>
       </div>
 
-      {conv.vertical && vstages.length ? (
-        <div className="stepbar">
-          <div className="sbh">
-            <span className="eyebrow" style={{ flex: 'none' }}>
-              Etapa
-            </span>
-            <b>{cur ? cur.name : 'Sin etapa'}</b>
-            <span className="sp" />
-            {lostStage ? (
-              <button className="btn xs ghost danger" onClick={() => setStageMove(lostStage)} disabled={cur?.id === lostStage.id}>
-                {cur?.id === lostStage.id ? lostStage.name : `Marcar ${lostStage.name.toLowerCase()}`}
-              </button>
-            ) : null}
-          </div>
-          <ol className="steps" aria-label={`Etapa de la conversación: ${cur?.name ?? 'sin etapa'}`}>
-            {mainStages.map((st, i) => {
-              const cls = i < curIdx ? 'done' : i === curIdx ? 'cur' : '';
-              return (
-                <li key={st.id} className={cls}>
-                  <button title={`${st.name} · clave ${st.key}`} aria-current={i === curIdx ? 'step' : undefined} onClick={() => (st.id === cur?.id ? toast(`Ya está en «${st.name}»`) : setStageMove(st))}>
-                    <span className="dt">{i < curIdx ? <Icon name="check" size="xs" /> : null}</span>
-                    <span className="lb">{st.name}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      ) : null}
-
       {aiHandling ? (
-        <div className="banner ai" role="status">
+        <div className="banner ai thin" role="status">
           <span className="ico">
             <Icon name="spark" size="sm" />
           </span>
-          <span>
+          <span className="txt">
             <b>La IA está atendiendo</b>
             {conv.cost_ai_usd ? ` · costo IA US$ ${conv.cost_ai_usd.toFixed(4)}` : ''}
           </span>
+          {chanInline}
           <span className="sp" />
-          <button className="btn sm pri" onClick={take} disabled={busy}>
+          <button className="btn xs pri" onClick={take} disabled={busy}>
             <Icon name="hand" size="sm" />
             Tomar conversación
           </button>
         </div>
       ) : conv.handled_by === 'human' && mine ? (
-        <div className="banner human" role="status">
+        <div className="banner human thin" role="status">
           <Icon name="user" />
-          <span>
+          <span className="txt">
             <b>Atiendes tú.</b> La IA está en pausa en esta conversación.
           </span>
+          {chanInline}
           <span className="sp" />
-          <button className="btn sm ai" onClick={giveBack} disabled={busy}>
+          <button className="btn xs ai" onClick={giveBack} disabled={busy}>
             <Icon name="spark" size="sm" />
             Devolver a la IA
           </button>
         </div>
       ) : conv.handled_by === 'human' && conv.assignee_user_id ? (
-        <div className="banner human" role="status">
+        <div className="banner human thin" role="status">
           <Avatar name={assigneeName ?? '?'} size="xs" />
-          <span>
+          <span className="txt">
             Atiende <b>{assigneeName ?? 'otro asesor'}</b> · la IA está en pausa
           </span>
+          {chanInline}
           <span className="sp" />
           {s.canSupervise ? (
-            <button className="btn sm" onClick={take} disabled={busy}>
+            <button className="btn xs" onClick={take} disabled={busy}>
               <Icon name="hand" size="sm" />
               Tomarla yo
             </button>
           ) : null}
         </div>
       ) : (
-        <div className="banner win closed" role="status" style={{ background: 'var(--warn-bg)' }}>
+        <div className="banner win closed thin" role="status" style={{ background: 'var(--warn-bg)' }}>
           <Icon name="hand" />
-          <span>
+          <span className="txt">
             <b>Esperando humano</b>
             {waitMin ? ` · el cliente espera hace ${waitTxt(waitMin)}` : ''}
             {handoff.data?.reason ? ` · motivo: ${handoff.data.reason}` : ''}
           </span>
+          {chanInline}
           <span className="sp" />
-          <button className="btn sm pri" onClick={take} disabled={busy}>
+          <button className="btn xs pri" onClick={take} disabled={busy}>
             <Icon name="hand" size="sm" />
             Tomar conversación
           </button>
         </div>
       )}
-      {conv.channel_kind !== 'webchat' ? (
-        windowOpen ? (
-          <div className="banner win">
-            <Icon name="clock" size="sm" />
-            <span>
-              Ventana de 24 h de {CHANNEL_LABEL[conv.channel_kind]} <b style={{ color: 'var(--ok)' }}>abierta</b>
-              {winLeftMin != null ? (
-                <>
-                  {' '}
-                  · quedan <b className="tnum">{waitTxt(winLeftMin)}</b>
-                </>
-              ) : null}
-            </span>
-            {winLeftMin != null ? (
-              <span className="winbar" aria-hidden="true">
-                <i style={{ width: `${Math.min(100, (winLeftMin / 1440) * 100)}%` }} />
-              </span>
-            ) : null}
-            <span className="sp" />
-          </div>
-        ) : (
-          <div className="banner win closed">
-            <Icon name="alert" size="sm" />
-            <span>
-              Ventana de 24 h de {CHANNEL_LABEL[conv.channel_kind]} <b>cerrada</b>. Solo se puede enviar una <b>plantilla aprobada</b> (módulo de campañas).
-            </span>
-          </div>
-        )
-      ) : (
-        <div className="banner win">
-          <Icon name="web" size="sm" />
-          <span>Chat web{conv.chat_link_id ? ' · llegó por un chat link' : ''}</span>
+      {conv.channel_kind !== 'webchat' && !windowOpen ? (
+        <div className="banner win closed thin">
+          <Icon name="alert" size="sm" />
+          <span>
+            Ventana de 24 h de {CHANNEL_LABEL[conv.channel_kind]} <b>cerrada</b>. Solo se puede enviar una <b>plantilla aprobada</b> (módulo de campañas).
+          </span>
         </div>
-      )}
+      ) : null}
 
       <div
         className="msgs"
@@ -544,7 +534,7 @@ export function Thread({ conv, stages, onChanged }: Props) {
             <button className="btn" onClick={() => setStageMove(null)}>
               Cancelar
             </button>
-            <button className="btn pri" onClick={doMove} disabled={busy}>
+            <button className="btn pri" onClick={() => doMove()} disabled={busy}>
               <Icon name="check" size="sm" />
               Mover
             </button>

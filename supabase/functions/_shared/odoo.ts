@@ -185,7 +185,7 @@ export function odooDateToLocal(value: string | false | null | undefined): strin
   return new Date(d.getTime() - 4 * 3600_000).toISOString().slice(0, 10);
 }
 
-export type OrderRefKind = "shopify_cubitt" | "shopify_casio" | "odoo_sale" | "pos";
+export type OrderRefKind = "shopify_cubitt" | "shopify_casio" | "odoo_sale" | "pos" | "cashea";
 
 export interface ParsedOrderRef {
   kind: OrderRefKind;
@@ -205,6 +205,10 @@ export function parseOrderRef(input: string | null | undefined): ParsedOrderRef 
   if (m) return { kind: "shopify_casio", ref: `SCA${m[1]}` };
   m = compact.match(/^S(\d{4,6})$/);
   if (m) return { kind: "odoo_sale", ref: `S${m[1]}` };
+  // Cashea order number (sale.order.csh_order_id): 8-10 digits, sometimes with a store suffix ("260182162-638"),
+  // possibly with words around it ("la 249577173 de cashea"). 11+ digits (phones) and dotted amounts do not match.
+  const cs = raw.match(/(?<![\d.,])(\d{8,10})(?:\s*-\s*\d{2,4})?(?![\d.,])/);
+  if (cs && !/[\d.,]\s*(USD|BS|\$)/.test(raw)) return { kind: "cashea", ref: cs[1] };
   return null;
 }
 
@@ -213,6 +217,7 @@ export function findOrderRefs(text: string): string[] {
   const out = new Set<string>();
   for (const m of text.matchAll(/\b(SC[UA])\s*[-#]?\s*(\d{3,6})\b/gi)) out.add(`${m[1].toUpperCase()}${m[2]}`);
   for (const m of text.matchAll(/\bS(\d{5,6})\b/g)) out.add(`S${m[1]}`);
+  for (const m of text.matchAll(/(?<![\d.,])(\d{9})(?:-\d{3})?(?![\d.,])/g)) out.add(m[1]); // Cashea
   return [...out];
 }
 
@@ -263,6 +268,8 @@ export interface OrderRecord {
   posLineIds: number[];
   invoiceIds: number[];
   kind: OrderRefKind;
+  /** Cashea order number the customer gave (sale.order.csh_order_id without the store suffix). */
+  casheaRef?: string;
 }
 
 export interface DispatchInfo {
@@ -412,12 +419,18 @@ export class OdooCommerce {
         } as OrderRecord;
       }
       // Shopify refs: client_order_ref is the fast, exact path (investigacion/06 §11); name as fallback.
+      // Cashea: csh_order_id = number, or number + store suffix (investigacion/11 §2).
       const domains: unknown[][] = parsed.kind === "odoo_sale"
         ? [[["name", "=", parsed.ref]]]
+        : parsed.kind === "cashea"
+        ? [["|", ["csh_order_id", "=", parsed.ref], ["csh_order_id", "=like", `${parsed.ref}-%`]]]
         : [[["client_order_ref", "=", parsed.ref]], [["name", "=", parsed.ref]]];
       for (const domain of domains) {
-        const rows = await this.odoo.searchRead("sale.order", domain, ORDER_FIELDS, 1);
-        if (rows.length) return this.toOrder(rows[0], parsed.kind);
+        const rows = await this.odoo.searchRead("sale.order", domain, ORDER_FIELDS, 1, "id desc");
+        if (rows.length) {
+          const o = this.toOrder(rows[0], parsed.kind === "cashea" ? undefined : parsed.kind);
+          return parsed.kind === "cashea" ? { ...o, casheaRef: parsed.ref } : o;
+        }
       }
       return null;
     });

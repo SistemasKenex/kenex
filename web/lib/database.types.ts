@@ -422,6 +422,85 @@ export type Database = {
         }
         Relationships: []
       }
+      business_holidays: {
+        Row: {
+          country: string
+          created_at: string
+          date: string
+          id: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          country: string
+          created_at?: string
+          date: string
+          id?: string
+          name: string
+        }
+        Update: {
+          country?: string
+          created_at?: string
+          date?: string
+          id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_holidays_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      business_hours: {
+        Row: {
+          brand: string | null
+          close_time: string
+          country: string
+          created_at: string
+          id: string
+          open_time: string
+          weekday: number
+        }
+        ComputedFields: never
+        Insert: {
+          brand?: string | null
+          close_time: string
+          country: string
+          created_at?: string
+          id?: string
+          open_time: string
+          weekday: number
+        }
+        Update: {
+          brand?: string | null
+          close_time?: string
+          country?: string
+          created_at?: string
+          id?: string
+          open_time?: string
+          weekday?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_hours_brand_fkey"
+            columns: ["brand"]
+            isOneToOne: false
+            referencedRelation: "brands"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "business_hours_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
       campaign_clicks: {
         Row: {
           created_at: string
@@ -1335,6 +1414,7 @@ export type Database = {
           country: string
           created_at: string
           doc_last4: string | null
+          doc_number: string | null
           email: string | null
           id: string
           merged_into: string | null
@@ -1351,6 +1431,7 @@ export type Database = {
           country: string
           created_at?: string
           doc_last4?: string | null
+          doc_number?: string | null
           email?: string | null
           id?: string
           merged_into?: string | null
@@ -1366,6 +1447,7 @@ export type Database = {
           country?: string
           created_at?: string
           doc_last4?: string | null
+          doc_number?: string | null
           email?: string | null
           id?: string
           merged_into?: string | null
@@ -1390,6 +1472,90 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "contacts"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      conversation_cart_items: {
+        Row: {
+          added_by: string
+          brand: string | null
+          connection_id: string | null
+          conversation_id: string
+          country: string
+          created_at: string
+          id: string
+          image_url: string | null
+          legacy_id: number
+          price_usd: number | null
+          product_title: string
+          qty: number
+          updated_at: string
+          variant_gid: string
+          variant_title: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          added_by: string
+          brand?: string | null
+          connection_id?: string | null
+          conversation_id: string
+          country: string
+          created_at?: string
+          id?: string
+          image_url?: string | null
+          legacy_id: number
+          price_usd?: number | null
+          product_title: string
+          qty: number
+          updated_at?: string
+          variant_gid: string
+          variant_title?: string | null
+        }
+        Update: {
+          added_by?: string
+          brand?: string | null
+          connection_id?: string | null
+          conversation_id?: string
+          country?: string
+          created_at?: string
+          id?: string
+          image_url?: string | null
+          legacy_id?: number
+          price_usd?: number | null
+          product_title?: string
+          qty?: number
+          updated_at?: string
+          variant_gid?: string
+          variant_title?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversation_cart_items_brand_fkey"
+            columns: ["brand"]
+            isOneToOne: false
+            referencedRelation: "brands"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "conversation_cart_items_connection_id_fkey"
+            columns: ["connection_id"]
+            isOneToOne: false
+            referencedRelation: "commerce_connections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversation_cart_items_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversation_cart_items_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
           },
         ]
       }
@@ -3244,6 +3410,29 @@ export type Database = {
         Args: { p_conversation_id: string; p_reason?: string }
         Returns: string
       }
+      business_hours_info: {
+        Args: { p_at?: string; p_brand?: string; p_country: string }
+        Returns: Json
+      }
+      business_hours_rows: {
+        Args: { p_brand: string; p_country: string }
+        Returns: {
+          brand: string | null
+          close_time: string
+          country: string
+          created_at: string
+          id: string
+          open_time: string
+          weekday: number
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "business_hours"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      contact_private: { Args: { p_contact_id: string }; Returns: Json }
       current_fx_rate: { Args: { p_country?: string }; Returns: Json }
       fx_incident: {
         Args: {
@@ -3271,6 +3460,10 @@ export type Database = {
         }
         Returns: string
       }
+      is_business_open: {
+        Args: { p_at?: string; p_brand?: string; p_country: string }
+        Returns: boolean
+      }
       kb_search: {
         Args: {
           p_brand: string
@@ -3296,6 +3489,21 @@ export type Database = {
         Args: { p_body?: Json; p_function: string; p_timeout_ms?: number }
         Returns: number
       }
+      motor_cart_change: {
+        Args: {
+          p_added_by: string
+          p_conversation_id: string
+          p_mode: string
+          p_qty: number
+          p_variant_gid: string
+        }
+        Returns: Json
+      }
+      motor_cart_items: { Args: { p_conversation_id: string }; Returns: Json }
+      motor_cart_variant: {
+        Args: { p_conversation_id: string; p_variant_gid: string }
+        Returns: Json
+      }
       motor_catalog_finish: {
         Args: { p_connection_id: string; p_seen: string[] }
         Returns: Json
@@ -3320,6 +3528,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string
       }
+      motor_fx_rate: { Args: { p_country: string }; Returns: Json }
       motor_ingest: {
         Args: {
           p_body: string
@@ -3417,6 +3626,10 @@ export type Database = {
         }
         Returns: string
       }
+      next_business_open: {
+        Args: { p_at?: string; p_brand?: string; p_country: string }
+        Returns: string
+      }
       next_eligible: {
         Args: { p_n?: number; p_queue_id: string }
         Returns: {
@@ -3432,6 +3645,10 @@ export type Database = {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: string
       }
+      request_contact_merge: {
+        Args: { p_contact_id: string; p_note?: string; p_other_id: string }
+        Returns: string
+      }
       search: {
         Args: { p_filters?: Json; p_limit?: number; p_q: string }
         Returns: Json
@@ -3439,6 +3656,14 @@ export type Database = {
       take_conversation: {
         Args: { p_conversation_id: string }
         Returns: string
+      }
+      update_contact: {
+        Args: { p_contact_id: string; p_patch: Json }
+        Returns: Json
+      }
+      update_conversation_meta: {
+        Args: { p_conversation_id: string; p_patch: Json }
+        Returns: Json
       }
     }
     Enums: {

@@ -146,8 +146,12 @@ export interface WaterSpec {
   swim: "yes" | "light" | "no" | "unknown";
 }
 
-/** Minimum meters we accept to say "sirve para nadar". 100 m by default; 50 m = "natación ligera, sin buceo". */
-export const SWIM_MIN_METERS = 100;
+/**
+ * Water resistance (Gabriel, 5-dic): 30 m / 3 ATM = splashes and rain, not for swimming; 50 m / 5 ATM = pool and light
+ * swimming; 100 m / 10 ATM = swimming and snorkel; 200 m / 20 ATM = swimming and shallow diving. "WR" without a number = splashes.
+ * SWIM_MIN_METERS = minimum for "para nadar" searches (pool / light swimming).
+ */
+export const SWIM_MIN_METERS = 50;
 
 export function parseWater(text: string): WaterSpec {
   const f = foldForSearch(text);
@@ -164,18 +168,20 @@ export function parseWater(text: string): WaterSpec {
   const mentions = /resisten(cia|te) al agua|water ?resist|sumergible|impermeable/.test(f);
   const basic = meters === null && mentions;
   let swim: WaterSpec["swim"] = "unknown";
-  if (meters !== null) swim = meters >= SWIM_MIN_METERS ? "yes" : meters >= 50 ? "light" : "no";
+  if (meters !== null) swim = meters >= 100 ? "yes" : meters >= 50 ? "light" : "no";
   else if (basic) swim = "no";
   return { meters, basic, ip: ipm ? `IP${ipm[1]}` : null, swim };
 }
 
 export function waterLabelEs(w: WaterSpec): string | null {
   if (w.meters !== null) {
-    if (w.swim === "yes") return `resistente al agua ${w.meters} m (apto para nadar)`;
-    if (w.swim === "light") return `resistente al agua ${w.meters} m (natación ligera, no buceo)`;
-    return `resistente al agua ${w.meters} m (salpicaduras)`;
+    const atm = `${w.meters} m (${Math.round(w.meters / 10)} ATM)`;
+    if (w.meters >= 200) return `resistente al agua ${atm}: natación y buceo superficial`;
+    if (w.meters >= 100) return `resistente al agua ${atm}: natación y snorkel`;
+    if (w.meters >= 50) return `resistente al agua ${atm}: piscina y natación ligera; no para buceo ni deportes acuáticos de alta velocidad`;
+    return `resistente al agua ${atm}: salpicaduras y lluvia; no para nadar`;
   }
-  if (w.basic) return "resistencia al agua básica (uso diario, no apto para nadar)";
+  if (w.basic) return "resistencia al agua básica (WR): salpicaduras y lluvia; no para nadar";
   if (w.ip) return `${w.ip} (salpicaduras y lluvia)`;
   return null;
 }
@@ -263,7 +269,8 @@ export function expandQuery(base: CatalogFilters): ExpandedQuery {
     }
   }
   if (filters.wrMin === undefined) {
-    if (/\b(buceo|bucear|snorkel|submarin)/.test(f)) filters.wrMin = 200;
+    if (/\b(buceo|bucear|submarin)/.test(f)) filters.wrMin = 200;
+    else if (/\bsnorkel/.test(f)) filters.wrMin = 100;
     else if (/\b(nadar|natacion|piscina|playa|surf|agua)\b/.test(f)) filters.wrMin = SWIM_MIN_METERS;
   }
   if (!filters.line) {

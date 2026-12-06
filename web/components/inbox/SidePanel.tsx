@@ -1,61 +1,50 @@
 'use client';
 import { Icon } from '../Icon';
-import { Avatar, Chan, ErrorState, Loading } from '../ui';
+import { useState } from 'react';
+import { Chan, ErrorState, Loading, useToast } from '../ui';
+import { CartBlock } from './CartBlock';
+import { ContactCard, ConversationMetaEditor, MemoryBlock, removeProduct } from './ContactCard';
+import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
 import { fetchContactPanel, fetchOrders } from '@/lib/data/conversations';
 import { fetchProductsByRefs } from '@/lib/data/admin';
-import { shortTime, usd } from '@/lib/format';
-import { STATUS_LABEL, contactLabel } from '@/lib/labels';
-import type { ConversationListItem, Json } from '@/lib/types';
+import { errMsg, shortTime, usd } from '@/lib/format';
+import { STATUS_LABEL } from '@/lib/labels';
+import type { ConversationListItem } from '@/lib/types';
 
-function factsList(facts: Json | undefined): string[] {
-  if (!facts) return [];
-  if (Array.isArray(facts)) return facts.map((f) => (typeof f === 'string' ? f : f && typeof f === 'object' && 'fact' in f ? String((f as { fact: unknown }).fact) : JSON.stringify(f)));
-  if (typeof facts === 'object') return Object.entries(facts).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
-  return [String(facts)];
-}
-
-export function SidePanel({ conv }: { conv: ConversationListItem }) {
+export function SidePanel({ conv, onChanged }: { conv: ConversationListItem; onChanged?: () => void }) {
+  const s = useSession();
+  const toast = useToast();
+  const [canEditContact, setCanEditContact] = useState(false);
+  const [meta, setMeta] = useState<{ id: string; products: string[]; labels: string[] } | null>(null);
+  const canEditConv = s.role === 'admin' || s.role === 'supervisor' || (conv.assignee_user_id === s.userId && conv.status !== 'resolved');
+  const view = meta && meta.id === conv.id ? { ...conv, products: meta.products, labels: meta.labels } : conv;
+  const onMeta = (v: { products: string[]; labels: string[] }) => {
+    setMeta({ id: conv.id, ...v });
+    onChanged?.();
+  };
   const contactId = conv.contact_id;
   const panel = useAsync(() => fetchContactPanel(contactId!, conv.id), [contactId, conv.id], null, !!contactId);
   const orders = useAsync(() => fetchOrders(contactId!, conv.id), [contactId, conv.id], [], !!contactId);
-  const refs = conv.products ?? [];
+  const refs = view.products ?? [];
   const products = useAsync(() => fetchProductsByRefs(conv.country, refs), [conv.country, refs.join(',')], [], refs.length > 0);
 
   if (!contactId) return <div className="sb faint">Conversación sin contacto asociado.</div>;
   const c = panel.data?.contact;
-  const name = c?.name || contactLabel(conv);
   return (
     <>
-      <div className="sb">
-        {panel.loading ? <Loading inline label="Cargando contacto…" /> : null}
-        {panel.error ? <ErrorState compact error={panel.error} onRetry={panel.reload} /> : null}
-        <div className="contact">
-          <Avatar name={name} size="lg" />
-          <div style={{ minWidth: 0 }}>
-            <div className="nm">{name}</div>
-            <div className="sub">{c?.odoo_partner_id || c?.shopify_customer_id ? 'Cliente' : 'Lead'}</div>
-            {conv.sentiment ? (
-              <div className="row" style={{ marginTop: 4, gap: 4 }}>
-                <span className={`pill ${conv.sentiment === 'negative' || conv.sentiment === 'neg' ? 'bad' : conv.sentiment === 'positive' || conv.sentiment === 'pos' ? 'ok' : ''}`}>
-                  <Icon name={conv.sentiment.startsWith('neg') ? 'frown' : conv.sentiment.startsWith('pos') ? 'smile' : 'meh'} size="xs" />
-                  {conv.sentiment.startsWith('neg') ? 'Molesto' : conv.sentiment.startsWith('pos') ? 'Positivo' : 'Neutro'}
-                </span>
-              </div>
-            ) : null}
-          </div>
-        </div>
-        <dl className="kv" style={{ margin: '12px 0 0' }}>
-          <dt>Teléfono</dt>
-          <dd className="tnum">{c?.phone_e164 ?? '—'}</dd>
-          <dt>Correo</dt>
-          <dd className="ell">{c?.email ?? '—'}</dd>
-          <dt>Cédula</dt>
-          <dd>{c?.doc_last4 ? `•••• ${c.doc_last4}` : '—'}</dd>
-          <dt>Cliente desde</dt>
-          <dd>{c ? shortTime(c.created_at) : '—'}</dd>
-        </dl>
-      </div>
+      {panel.loading && !panel.data ? <Loading inline label="Cargando contacto…" /> : null}
+      {panel.error ? <ErrorState compact error={panel.error} onRetry={panel.reload} /> : null}
+      <ContactCard
+        conv={conv}
+        contact={c ?? null}
+        loading={panel.loading}
+        onCanEdit={setCanEditContact}
+        onSaved={() => {
+          panel.reload();
+          onChanged?.();
+        }}
+      />
 
       <div className="sb">
         <div className="sb-h">
@@ -82,45 +71,29 @@ export function SidePanel({ conv }: { conv: ConversationListItem }) {
         </div>
       </div>
 
-      {conv.labels?.length ? (
+      {view.labels?.length || canEditConv ? (
         <div className="sb">
           <div className="sb-h">
-            <span className="eyebrow">Etiquetas</span>
+            <span className="eyebrow">Etiquetas de la conversación</span>
           </div>
-          <div className="row wrap" style={{ gap: 5 }}>
-            {conv.labels.map((l) => (
-              <span className="tag" key={l}>
-                <Icon name="tag" size="xs" />
-                {l}
-              </span>
-            ))}
-          </div>
+          {canEditConv ? (
+            <ConversationMetaEditor conv={view} canEdit kind="labels" onSaved={onMeta} />
+          ) : (
+            <div className="row wrap" style={{ gap: 5 }}>
+              {(view.labels ?? []).map((l) => (
+                <span className="tag" key={l}>
+                  <Icon name="tag" size="xs" />
+                  {l}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
 
-      <div className="sb">
-        <div className="sb-h">
-          <span className="eyebrow">Memoria del cliente</span>
-          <span className="pill ai" title="Hechos durables extraídos por la IA">
-            <Icon name="spark" size="xs" />
-            IA
-          </span>
-        </div>
-        {panel.data?.memory?.summary ? <div className="mem" style={{ display: 'block' }}>{panel.data.memory.summary}</div> : null}
-        {factsList(panel.data?.memory?.facts).map((f, i) => (
-          <div className="mem" key={i}>
-            <span className="mi">
-              <Icon name="spark" size="xs" />
-            </span>
-            <span>{f}</span>
-          </div>
-        ))}
-        {!panel.data?.memory ? (
-          <div className="faint" style={{ fontSize: 12.5 }}>
-            Sin hechos durables todavía. Se extraen al cerrar conversaciones.
-          </div>
-        ) : null}
-      </div>
+      <MemoryBlock contact={c ?? null} memory={panel.data?.memory ?? null} canEdit={canEditContact} onSaved={panel.reload} />
+
+      <CartBlock conv={conv} />
 
       <div className="sb">
         <div className="sb-h">
@@ -175,7 +148,7 @@ export function SidePanel({ conv }: { conv: ConversationListItem }) {
         ))}
       </div>
 
-      {refs.length ? (
+      {refs.length || canEditConv ? (
         <div className="sb">
           <div className="sb-h">
             <span className="eyebrow">Productos de interés</span>
@@ -186,24 +159,41 @@ export function SidePanel({ conv }: { conv: ConversationListItem }) {
               const v = p.variants?.[0];
               const img = p.image_url ?? v?.image_url;
               return (
-                <a className="pv-it" key={p.id} href={p.url ?? '#'} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>
-                  {img ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- Shopify CDN thumbnail
-                    <img src={img} alt="" style={{ width: 54, height: 54, objectFit: 'contain' }} loading="lazy" />
-                  ) : (
-                    <Icon name="bag" size="lg" />
-                  )}
-                  <b className="ell">{p.title}</b>
-                  <span>{usd(v?.price_usd ?? null, 0)}</span>
-                </a>
+                <div className="pv-it" key={p.id}>
+                  <a href={p.url ?? '#'} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none', display: 'contents' }}>
+                    {img ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- Shopify CDN thumbnail
+                      <img src={img} alt="" style={{ width: 54, height: 54, objectFit: 'contain' }} loading="lazy" />
+                    ) : (
+                      <Icon name="bag" size="lg" />
+                    )}
+                    <b className="ell">{p.title}</b>
+                    <span>{usd(v?.price_usd ?? null, 0)}</span>
+                  </a>
+                  {canEditConv ? (
+                    <button
+                      type="button"
+                      className="pv-x"
+                      aria-label={`Quitar ${p.title} de productos de interés`}
+                      onClick={() =>
+                        removeProduct(view, p.title)
+                          .then(onMeta)
+                          .catch((e) => toast(`No se pudo quitar: ${errMsg(e)}`, 'err'))
+                      }
+                    >
+                      <Icon name="x" size="xs" />
+                    </button>
+                  ) : null}
+                </div>
               );
             })}
           </div>
           {!products.loading && !products.data?.length ? (
             <div className="faint" style={{ fontSize: 12.5 }}>
-              {refs.join(', ')}
+              Sin productos del catálogo todavía.
             </div>
           ) : null}
+          <ConversationMetaEditor conv={view} canEdit={canEditConv} kind="products" onSaved={onMeta} />
         </div>
       ) : null}
 

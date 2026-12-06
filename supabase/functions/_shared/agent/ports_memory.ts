@@ -3,9 +3,9 @@
 // (catalog_search / kb_search) behind the same interfaces.
 
 import { type CatalogFilters, type CatalogItem, familySiblings, searchCatalog } from "../catalog.ts";
-import { type LiveVariant, liveCheckVariant, type ShopifyReadOnlyClient, type StoreConfig } from "../shopify.ts";
+import { cartLink, type LiveVariant, liveCheckVariant, type ShopifyReadOnlyClient, type StoreConfig } from "../shopify.ts";
 import { foldForSearch } from "../text.ts";
-import type { CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
+import type { CartPort, CartView, CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
 import type { Brand } from "../catalog.ts";
 
 export class MemoryCatalogPort implements CatalogPort {
@@ -91,5 +91,34 @@ export class StaticFxPort implements FxPort {
   constructor(private value: { rate: number; validOn: string; source: string } | null) {}
   rate(): Promise<{ rate: number; validOn: string; source: string } | null> {
     return Promise.resolve(this.value);
+  }
+}
+
+/** Cart held in memory (tests and dev scripts); resolves variants against the in-memory catalog. */
+export class MemoryCartPort implements CartPort {
+  lines = new Map<string, { item: CatalogItem; v: CatalogItem["variants"][number]; qty: number }>();
+  constructor(private store: StoreConfig, private items: CatalogItem[], private conversationId: string) {}
+  view(_live: boolean): Promise<CartView> {
+    const items = [...this.lines.values()].map(({ item, v, qty }) => ({
+      variant_gid: v.variantGid, legacy_id: v.legacyId, title: item.title, variant_title: v.colorEs ?? v.title, image_url: v.imageUrl ?? item.imageUrl,
+      qty, price_usd: v.priceUsd, available: v.available,
+    }));
+    const ok = items.filter((i) => i.available);
+    const subtotal = Math.round(ok.reduce((s, i) => s + i.price_usd * i.qty, 0) * 100) / 100;
+    return Promise.resolve({
+      items, subtotal_usd: subtotal, bs_label: null,
+      checkout_url: ok.length ? cartLink(this.store, ok.map((i) => ({ legacyId: i.legacy_id, qty: i.qty })), this.conversationId) : null,
+      unavailable: items.filter((i) => !i.available).map((i) => i.title),
+      payment_note: "En el carrito eliges si pagas en bolívares (Pago Móvil, débito inmediato, tarjeta o Cashea) o en divisas.",
+    });
+  }
+  change(variantGid: string, qty: number, mode: "add" | "set") {
+    const found = this.items.flatMap((item) => item.variants.map((v) => ({ item, v }))).find((x) => x.v.variantGid === variantGid);
+    if (!found) return Promise.resolve({ ok: false, error: "variant_not_found" });
+    const cur = this.lines.get(variantGid)?.qty ?? 0;
+    const n = Math.min(mode === "add" ? cur + Math.max(1, qty) : qty, 10);
+    if (n <= 0) this.lines.delete(variantGid);
+    else this.lines.set(variantGid, { ...found, qty: n });
+    return Promise.resolve({ ok: true });
   }
 }

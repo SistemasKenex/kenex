@@ -6,6 +6,7 @@ import { Avatar, BrandTag, Chan, Empty, ErrorState, LoadMore, SkeletonRows } fro
 import { Thread } from './Thread';
 import { SidePanel } from './SidePanel';
 import { useSession } from '@/lib/session';
+import { useSidePanelPref } from '@/lib/sidePanelPref';
 import { useAsync, useDebounced, useKeyset, useNow } from '@/lib/hooks';
 import { useMessageBroadcast, useRealtime } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase/client';
@@ -64,6 +65,7 @@ function StageChip({ conv, stages }: { conv: ConversationListItem; stages: Stage
 
 export function InboxView() {
   const s = useSession();
+  const [sideOpen, toggleSide] = useSidePanelPref(s.userId);
   const params = useSearchParams();
   const now = useNow(30000);
   const [tab, setTab] = useState<InboxTab>('all');
@@ -247,7 +249,7 @@ export function InboxView() {
   const anyFilter = channel || vertical || stageId || status !== 'active' || q;
 
   return (
-    <div className="inbox">
+    <div className={`inbox ${sideOpen ? '' : 'side-closed'}`}>
       <section className="col list" aria-label="Lista de conversaciones">
         <div className="list-h">
           <div className="row1">
@@ -422,9 +424,20 @@ export function InboxView() {
           </div>
         )}
       </section>
-      <aside className="side" aria-label="Contexto del cliente">
+      <button
+        type="button"
+        className="side-toggle"
+        onClick={toggleSide}
+        aria-controls="inbox-side"
+        aria-expanded={sideOpen}
+        aria-label={sideOpen ? 'Ocultar ficha del contacto' : 'Mostrar ficha del contacto'}
+        title={`${sideOpen ? 'Ocultar' : 'Mostrar'} ficha del contacto (])`}
+      >
+        <Icon name="right" size="xs" />
+      </button>
+      <aside className="side" id="inbox-side" aria-label="Contexto del cliente" inert={!sideOpen} aria-hidden={!sideOpen}>
         {selected ? (
-          <SidePanel conv={selected} />
+          <SidePanel conv={selected} onChanged={() => fetchConversation(selected.id).then((r) => r && mergeRow(r)).catch(() => undefined)} />
         ) : (
           <div className="sb faint" style={{ fontSize: 12.5 }}>
             La ficha del contacto aparece al elegir una conversación.

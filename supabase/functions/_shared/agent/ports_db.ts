@@ -4,10 +4,24 @@ import { familySiblings, searchCatalog } from "../catalog.ts";
 import { loadCatalog } from "../catalog_db.ts";
 import { type LiveVariant, liveCheckVariant, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES, type StoreConfig } from "../shopify.ts";
 import { serviceClient } from "../supa.ts";
-import type { CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
+import type { CartPort, CartView, CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
+import { cartChange, cartView } from "../cart.ts";
+
+/**
+ * Rate for the Bs reference (Gabriel: Bs = USD × official BCV rate; docs/FX.md).
+ * motor_context.fx = motor_fx_rate(country) = current_fx_rate (highest valid_on <= today in the country's zone),
+ * or `next` when settings.fx_use_next_when_published is true. A stale rate (more than 4 days old, the FX
+ * team's "desactualizada" threshold) gives no Bs amount: the agent quotes USD only.
+ */
+export const FX_MAX_DAYS_OLD = 4;
+export function usableRate(fx: any): { rate: number; valid_on: string; source: string } | null {
+  if (!fx?.rate || !fx?.valid_on) return null;
+  if (Number(fx.days_old ?? 0) > FX_MAX_DAYS_OLD) return null;
+  return { rate: Number(fx.rate), valid_on: String(fx.valid_on).slice(0, 10), source: fx.source ?? "bcv" };
+}
 
 const shopifyClients = new Map<string, ShopifyReadOnlyClient>();
-function shopifyFor(store: StoreConfig): ShopifyReadOnlyClient | null {
+export function shopifyFor(store: StoreConfig): ShopifyReadOnlyClient | null {
   if (!shopifyClients.has(store.envPrefix)) {
     try {
       shopifyClients.set(store.envPrefix, new ShopifyReadOnlyClient(shopifyCredentialsFromEnv(store.envPrefix)));
@@ -79,4 +93,16 @@ export async function kbAssetUrl(assetId: string): Promise<{ url: string; captio
   if (!a) return null;
   const { data: s } = await db.storage.from("kb-assets").createSignedUrl(a.storage_path, 7 * 24 * 3600);
   return s?.signedUrl ? { url: s.signedUrl, caption: a.send_caption, kind: a.kind, title: a.title } : null;
+}
+
+/** Conversation cart (conversation_cart_items, 0108) for the agent's cart tools. */
+export class DbCartPort implements CartPort {
+  constructor(private conversationId: string, private country: string, private brand: Brand) {}
+  view(live: boolean): Promise<CartView> {
+    return cartView(this.conversationId, this.country, this.brand, { live });
+  }
+  async change(variantGid: string, qty: number, mode: "add" | "set") {
+    const r = await cartChange(this.conversationId, variantGid, qty, mode, "ai");
+    return r.error ? { ok: false, error: r.error } : { ok: true, view: await this.view(false) };
+  }
 }

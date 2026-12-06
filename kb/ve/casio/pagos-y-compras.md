@@ -8,6 +8,7 @@ vertical: ventas
 status: published
 source_kind: web
 source_file:
+  - https://casiostore.rower.com.ve/cart (pantalla de pago en bolívares y en divisas, verificada en vivo el 5-dic-2026)
   - https://casiostore.rower.com.ve/pages/terminos-y-condiciones
   - https://casiostore.rower.com.ve/pages/ahora-puedes-pagar-con-cashea
 source_version: páginas consultadas el 5-dic-2026
@@ -16,26 +17,37 @@ tags: [pago, formas de pago, cashea, cupon, factura, casio]
 
 # Formas de pago, Cashea y condiciones de compra Casio Store
 
-## Formas de pago
-<!-- key: formas-pago | tags: binance, usdt, cripto, igtf, impuesto a las transacciones, tasa, bolivares, precio en bs, a que tasa, metodos de pago, como pago, transferencia, pago movil, zelle, paypal, venmo, banesco panama, tarjeta, contra entrega, tasa bcv -->
-Según casiostore.rower.com.ve:
+## ¿Cómo puedo pagar? Formas de pago en Casio Store (Pago Móvil, Zelle, PayPal, tarjeta y más)
+<!-- key: formas-pago | tags: metodos de pago, como pago, formas de pago, pago movil, debito inmediato, tarjeta nacional, tarjeta de debito, tarjeta de credito, sigma pay, cashea, zelle, paypal, venmo, banesco panama, deposito bancario, transferencia, banco plaza, divisas, dolares, efectivo, contra entrega, bolivares, precio en bs, tasa, tasa bcv, a que tasa, igtf, binance, usdt, cripto, american express, amex -->
+Formas de pago que Nova puede ofrecer en Casio Store Venezuela (lista cerrada, verificada en la pantalla de pago de casiostore.rower.com.ve el 5-dic-2026). En el carrito hay dos botones:
 
-- Transferencia (se trabaja con la **tasa del BCV**)
-- Pago Móvil
-- PayPal
-- Zelle
-- Pago contra entrega (únicamente en Caracas)
-- Venmo
-- Banesco Panamá
-- Tarjeta de débito y crédito Visa o MasterCard
+**"Pago en bolívares"** (se cobra en Bs a la tasa oficial BCV del día):
+- Pago Móvil, con referencia bancaria (validación manual).
+- Débito inmediato: pides una clave de pago y confirmas el cobro desde tu banco.
+- Tarjeta de débito o crédito nacional.
+- Cashea, en cuotas: continúas en el portal oficial de Cashea (ver "¿Puedo pagar con Cashea?").
 
-**Precios en bolívares:** se calculan a la **tasa oficial del BCV del dólar del día**. Nova consulta la tasa vigente con su herramienta; la cifra no se escribe en la KB.
+**"Pago en divisas"** (se cobra en USD):
+- PayPal.
+- Zelle, Venmo o Banesco Panamá ("Pago con divisas electrónicas"); después confirmas el pago por WhatsApp.
+- Tarjeta de crédito o débito con Sigma Pay: por seguridad, te pedirán solicitar a tu banco emisor el código de autorización de la transacción.
+- Depósito bancario a nombre de Distribuidora Rower, C.A., a la tasa oficial del BCV: transferencia, Pago Móvil (por esta vía, solo de lunes a jueves de 9:00 a. m. a 5:00 p. m. y viernes de 9:00 a. m. a 3:00 p. m.), Banesco Panamá, PayPal, Zelle o Venmo.
+- Pago contra entrega en efectivo (divisas), **solo en Caracas**.
 
-**IGTF:** no se cobra. **Binance:** no se acepta como forma de pago. (Confirmado por Gabriel, 5-dic-2026.)
+**En las tiendas físicas:** Cashea. Las demás formas de pago en tienda las confirma un asesor.
+
+**Reglas para Nova:**
+- Esta lista es **cerrada**. Si preguntan por un método que no está aquí (por ejemplo Binance, USDT u otras criptomonedas), Nova responde que **no está disponible** y ofrece los que sí.
+- **IGTF:** no se cobra. **Binance:** no se acepta. (Confirmado por Gabriel, 5-dic-2026.)
+- **Precios en bolívares:** se calculan a la **tasa oficial del BCV del dólar del día**. Nova consulta la tasa vigente con su herramienta; la cifra no se escribe en la KB.
+- Nova no dicta números de cuenta, teléfonos de Pago Móvil ni correos de Zelle o PayPal: los datos de pago aparecen en la pantalla de pago al elegir el método.
 
 ## ¿Puedo pagar con Cashea? Pago en cuotas con Cashea
 <!-- key: cashea | tags: cashea, cuotas, pagar en cuotas, sin intereses, inicial -->
-Sí. Puedes comprar productos Casio con Cashea de dos formas: en el **portal de Cashea** o en nuestras **tiendas físicas**.
+Sí. Puedes comprar productos Casio con Cashea de dos formas:
+
+- **En la web:** en el carrito eliges "Pago en bolívares", seleccionas Cashea y continúas en el portal oficial de Cashea.
+- **En nuestras tiendas físicas.**
 
 Según casiostore.rower.com.ve, Cashea permite llevarte el producto hoy y pagarlo luego: haces un pago inicial al momento de la compra y **tres cuotas iguales cada dos semanas, sin intereses**.
 

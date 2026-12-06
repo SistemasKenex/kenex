@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertFalse } from "@std/assert";
 import type { CatalogItem } from "../catalog.ts";
-import { parseWater } from "../catalog.ts";
+import { parseWater, waterLabelEs } from "../catalog.ts";
+const waterLabel50 = () => waterLabelEs(parseWater("Resistente al agua 50 m"));
 import { STORES } from "../shopify.ts";
 import { HaikuAgentEngine, SAFE_FALLBACK_TEXT } from "./engine.ts";
 import { OUTPUT_SCHEMA, parseAgentOutput } from "./output.ts";
@@ -217,15 +218,54 @@ Deno.test("engine: rewrite that fixes the problem is sent", async () => {
   assert(r.guardFlags.includes("rewrite:unbacked_price"));
 });
 
-Deno.test("engine: order lookup at level 0 never touches Odoo and asks for verification", async () => {
-  const client = fakeClient([
-    toolUse("odoo_order_by_ref", { order_ref: "SCU29382" }),
-    final({ text: "Con gusto. ¿Me indica los últimos 4 dígitos de la cédula del titular?", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.verifying_identity", order_refs: ["SCU29382"] }),
+Deno.test("orders: the number is enough to search (status + dispatch, no amounts); not found twice → person", async () => {
+  const order = {
+    id: 1, ref: "S75231", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-04", brand: [], invoiceStatus: "no",
+    invoiceStatusEs: "sin facturar", amountTotal: 120, currency: "USD", dispatchIds: [], posLineIds: [], invoiceIds: [], kind: "odoo_sale", casheaRef: "260182162",
+  };
+  const seen: string[] = [];
+  const commerce: CommercePort = {
+    ...commerceStub,
+    findOrderByRef: (ref: string) => {
+      seen.push(ref);
+      return Promise.resolve(ref.startsWith("260182162") ? order as any : null);
+    },
+    dispatchForOrder: () => Promise.resolve({ dispatches: [{ agency: "MRW", category: "envio", trackingCode: "123456", status: "Enviado", date: "2026-12-05" }], pickings: [] } as any),
+  };
+  const p = { ...ports(), commerce };
+  const c1 = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "260182162 de cashea" }),
+    final({ text: "Tu pedido está confirmado y salió por MRW con la guía 123456.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
   ]);
-  const r = await new HaikuAgentEngine({ client }).runTurn(input("donde esta mi pedido SCU29382"), ports(), PROFILE);
-  assertEquals(r.outcome, "answered");
-  assertEquals(r.toolCalls[0].orderLookup?.found, false);
-  assert(r.toolCalls[0].summary.includes("requiere_verificacion"));
+  const r1 = await new HaikuAgentEngine({ client: c1 }).runTurn(input("la orden fue la 260182162 de cashea"), p, PROFILE);
+  assertEquals(seen[0], "260182162");
+  assertEquals(r1.toolCalls[0].orderLookup?.found, true);
+  assert(r1.toolCalls[0].summary.includes("pedido_conocido"));
+  assertFalse(r1.toolCalls[0].summary.includes("monto_total"));
+  assertEquals(r1.identity.level, 0); // nothing verified by the number alone
+
+  const c2 = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "SCU11111" }),
+    final({ text: "No encontré ese pedido. ¿Me confirmas el número?", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r2 = await new HaikuAgentEngine({ client: c2 }).runTurn(input("mi pedido es SCU11111"), p, PROFILE);
+  assert(r2.toolCalls[0].summary.includes("no_encontrado"));
+  assertEquals(r2.identity.lookupMisses, 1);
+  const c3 = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "SCU22222" }),
+    final({ text: "Tampoco aparece.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r3 = await new HaikuAgentEngine({ client: c3 }).runTurn(input("perdón, es SCU22222", { identity: r2.identity }), p, PROFILE);
+  assert(r3.toolCalls[0].summary.includes("pedido_no_encontrado"));
+});
+
+Deno.test("orders: Cashea numbers parse with or without store suffix; cédula-like 7 digits do not", async () => {
+  const { parseOrderRef } = await import("../odoo.ts");
+  assertEquals(parseOrderRef("249577173"), { kind: "cashea", ref: "249577173" });
+  assertEquals(parseOrderRef("260182162-638"), { kind: "cashea", ref: "260182162" });
+  assertEquals(parseOrderRef("Cashea 260182162"), { kind: "cashea", ref: "260182162" });
+  assertEquals(parseOrderRef("SCU30123")?.kind, "shopify_cubitt");
+  assertEquals(parseOrderRef("1234567"), null);
 });
 
 Deno.test("engine: refusal → safe handoff, nothing invented", async () => {
@@ -275,4 +315,200 @@ Deno.test("polish: greeting forced on first message, comma capitalization fixed"
   assertEquals(polishReply(greeted, first, "Nova"), greeted);
   assertEquals(polishReply("Entiendo, Gracias por avisarnos. Claro, Prueba, te paso.", later, "Nova"), "Entiendo, gracias por avisarnos. Claro, Prueba, te paso.");
   assertEquals(polishReply("Te esperamos en Caracas, La Guaira o Valencia.", later, "Nova"), "Te esperamos en Caracas, La Guaira o Valencia.");
+});
+
+Deno.test("hours: schedule text and next opening", async () => {
+  const { hoursText, time12 } = await import("./hours.ts");
+  assertEquals(time12("09:00"), "9:00 a. m.");
+  assertEquals(time12("17:00"), "5:00 p. m.");
+  assertEquals(time12("14:00"), "2:00 p. m.");
+  const schedule = [1, 2, 3, 4, 5].map((d) => ({ weekday: d, open: "09:00", close: "17:00" })).concat([{ weekday: 6, open: "09:00", close: "14:00" }]);
+  // Saturday 5-dic-2026 18:00 Caracas (22:00 UTC) → Monday 7-dic 9:00
+  const sat = hoursText({ timezone: "America/Caracas", open_now: false, next_open: "2026-12-07T13:00:00Z", next_open_local: "2026-12-07T09:00", schedule, holidays: [] }, new Date("2026-12-05T22:00:00Z"))!;
+  assertEquals(sat.schedule, "lunes a viernes de 9:00 a. m. a 5:00 p. m.; sábados de 9:00 a. m. a 2:00 p. m.; domingos sin atención (hora de Venezuela)");
+  assertEquals(sat.nextOpen, "el lunes 7 de diciembre a partir de las 9:00 a. m.");
+  // Sunday → tomorrow Monday
+  const sun = hoursText({ timezone: "America/Caracas", open_now: false, next_open: "2026-12-07T13:00:00Z", next_open_local: "2026-12-07T09:00", schedule, holidays: [] }, new Date("2026-12-06T15:00:00Z"))!;
+  assertEquals(sun.nextOpen, "mañana lunes a partir de las 9:00 a. m.");
+  // Monday 7:00 → today
+  const mon = hoursText({ timezone: "America/Caracas", open_now: false, next_open: "2026-12-07T13:00:00Z", next_open_local: "2026-12-07T09:00", schedule, holidays: [] }, new Date("2026-12-07T11:00:00Z"))!;
+  assertEquals(mon.nextOpen, "hoy a partir de las 9:00 a. m.");
+  assertEquals(hoursText({ timezone: "America/Caracas", open_now: true, next_open: null, next_open_local: null, schedule, holidays: [] }, new Date())!.nextOpen, null);
+});
+
+Deno.test("warranty: processing intent hands off, policy questions do not", async () => {
+  const { mentionsWarrantyClaim } = await import("./prompt.ts");
+  const claims = [
+    "quiero la garantía", "quiero hacer válida la garantía de mi reloj", "necesito reclamar la garantía",
+    "mi reloj está defectuoso", "el aura 2 no sirve", "me llegó dañado", "quiero un cambio del reloj",
+    "que me lo cambien por favor", "necesito un reemplazo", "no carga, quiero que me lo cambien",
+    "no enciende, lo pueden revisar por garantía?", "cómo va mi garantía?", "qué pasó con el caso de garantía que abrí",
+  ];
+  const info = [
+    "cuánto dura la garantía?", "qué cubre la garantía?", "la garantía incluye la correa?", "el aura pro 2 tiene garantía?",
+    "cuáles son los requisitos para hacer válida la garantía?", "mi reloj no carga, cómo lo arreglo?",
+    "tienen el aura pro 2?", "cuál es la tasa de cambio?", "quiero cambiar la correa", "no carga, la garantía cubre la batería?",
+  ];
+  for (const t of claims) assert(mentionsWarrantyClaim(t), `debería traspasar: ${t}`);
+  for (const t of info) assertFalse(mentionsWarrantyClaim(t), `no debería traspasar: ${t}`);
+});
+
+Deno.test("engine: probe handoff ('no se necesita traspaso') is ignored", async () => {
+  const client = fakeClient([
+    toolUse("handoff_to_human", { reason: "venta_especial", summary: "No se necesita traspaso todavía." }),
+    final({ text: "Sí, tenemos bocinas. ¿Te muestro algunas?", intent: "ventas.disponibilidad", stage: "ventas.advising" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(input("tienes cornetas?", { history: [{ author: "agent", text: "hola", at: "" }] }), ports(), PROFILE);
+  assertEquals(r.handoff, null);
+  assertEquals(r.outcome, "answered");
+});
+
+Deno.test("verify: mention of a person of the team without a handoff → rewrite", async () => {
+  const client = fakeClient([
+    final({ text: "Listo. El sistema dejó registrada tu consulta para una persona del equipo, que te escribirá por aquí.", intent: "ventas.disponibilidad", stage: "ventas.advising" }),
+    final({ text: "¡Listo! ¿Quieres algo más?", intent: "ventas.disponibilidad", stage: "ventas.advising" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(input("dale", { history: [{ author: "agent", text: "hola", at: "" }] }), ports(), PROFILE);
+  assert(r.guardFlags.some((f) => f.startsWith("rewrite:team_mention_without_handoff")));
+  assertEquals(r.reply?.text, "¡Listo! ¿Quieres algo más?");
+  const ok = verifyReply("Te paso con una persona del equipo, que te escribirá por aquí.", { channel: "webchat", evidence: [], customerText: "", now: new Date(), timezone: "America/Caracas", handoffActive: true });
+  assert(!ok.flags.includes("team_mention_without_handoff"));
+});
+
+Deno.test("cart: update + checkout → storefront cart link and cart_checkout payload", async () => {
+  const { MemoryCartPort } = await import("./ports_memory.ts");
+  const { cartLink } = await import("../shopify.ts");
+  const p = { ...ports(), cart: new MemoryCartPort(STORES["VE:cubitt"], [ITEM], "conv-test") };
+  const url = cartLink(STORES["VE:cubitt"], [{ legacyId: 222, qty: 2 }], "conv-test");
+  assert(url.includes("/cart/222:2?storefront=true&utm_source=kenex"));
+  const client = fakeClient([
+    toolUse("cart_update", { items: [{ variant_id: "222", qty: 2 }], mode: "add" }, "tu_1"),
+    toolUse("cart_checkout", {}, "tu_2"),
+    final({ text: `¡Listo! Aquí tienes tu carrito: ${url} Subtotal: USD 118. En el carrito eliges si pagas en bolívares (Pago Móvil, débito inmediato, tarjeta o Cashea) o en divisas.`, intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(input("quiero 2 del aura negro, pásame el link", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  assertEquals(r.outcome, "answered", r.error + JSON.stringify(r.guardFlags));
+  assertEquals(r.reply?.cartCheckout?.url, url);
+  assertEquals(r.reply?.cartCheckout?.subtotal_usd, 118);
+  assertEquals(r.reply?.cartCheckout?.items[0].qty, 2);
+});
+
+Deno.test("water labels give meters and ATM; trust objection is not a warranty claim", async () => {
+  const { mentionsWarrantyClaim } = await import("./prompt.ts");
+  assertEquals(waterLabel50(), "resistente al agua 50 m (5 ATM): piscina y natación ligera; no para buceo ni deportes acuáticos de alta velocidad");
+  assertFalse(mentionsWarrantyClaim("a mi prima le salió el reloj malo y no se lo cambiaron, yo no quiero comprar si no me aseguran eso"));
+  assertFalse(mentionsWarrantyClaim("y si me sale malo me lo cubren?"));
+});
+
+Deno.test("products[] keeps only catalog products; human-verified identity", async () => {
+  const { catalogProductsOnly } = await import("./engine.ts");
+  const { TurnState } = await import("./tools.ts");
+  const st = new TurnState({ level: 0, partnerIds: [], verifiedRefs: [], failedAttempts: 0 });
+  st.products.set("111", ITEM);
+  const inp = input("x", { history: [{ author: "agent", text: "[ficha enviada: Power Pro Gen2 · azul · 116.25 USD]", at: "" }] });
+  assertEquals(catalogProductsOnly(["Cubitt AURA Pro", "Cashea", "Pago Móvil", "Power Pro Gen2"], st, inp), ["Cubitt AURA Pro", "Power Pro Gen2"]);
+  const { withHumanVerification } = await import("../turn.ts");
+  const id = withHumanVerification({ level: 0, partnerIds: [], verifiedRefs: [], failedAttempts: 0 }, 2, 4242);
+  assertEquals([id.level, id.humanVerified, id.partnerIds], [2, true, [4242]]);
+  const kept = withHumanVerification({ ...id }, 2, 4242);
+  assertEquals(kept.partnerIds, [4242]);
+  const motorOnly = withHumanVerification({ level: 2, partnerIds: [7], verifiedRefs: ["SCU1"], failedAttempts: 0 }, 2, 4242);
+  assertFalse(!!motorOnly.humanVerified);
+});
+
+Deno.test("engine: empty twice → second nudge quotes the customer at medium effort", async () => {
+  const bodies: any[] = [];
+  const client = fakeClient([
+    final({ text: "" }),
+    final({ text: "" }),
+    final({ text: "Aceptamos Pago Móvil, transferencia y tarjeta; Binance no está en la lista." , intent: "ventas.metodos_pago", stage: "ventas.advising" }),
+  ], bodies);
+  const later = { history: [{ author: "agent" as const, text: "hola", at: "" }] };
+  const r = await new HaikuAgentEngine({ client }).runTurn(input("que metodos de pago aceptan? aceptan binance?", later), ports(), PROFILE);
+  assertEquals(r.outcome, "answered");
+  assert(r.guardFlags.includes("retry2:empty_or_invalid_output"));
+  assertEquals(bodies[2].output_config.effort, "medium");
+  assert(JSON.stringify(bodies[2].messages).includes("aceptan binance"));
+});
+
+Deno.test("engine: greeting-only reply to a question is retried; greeting to 'hola' is fine", async () => {
+  const { isGreetingOnly, customerAsked } = await import("./prompt.ts");
+  assert(isGreetingOnly("¡Hola! Recibe un cordial saludo del Team Cubitt. Soy Nova, asistente virtual de Cubitt. ¿En qué te puedo ayudar?"));
+  assert(isGreetingOnly("Hola"));
+  assertFalse(isGreetingOnly("¡Hola! Sí, el AURA Pro sirve para nadar: 50 m (5 ATM)."));
+  assertFalse(customerAsked(input("hola")));
+  assert(customerAsked(input("puedo nadar con el aura pro?")));
+  const client = fakeClient([
+    final({ text: "Hola" }),
+    final({ text: "Sí, puedes nadar con él: resiste 50 m (5 ATM).", intent: "ventas.disponibilidad", stage: "ventas.advising" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(input("puedo nadar con el aura pro?"), ports(), PROFILE);
+  assert(r.guardFlags.includes("retry:empty_or_invalid_output"));
+  assert(r.reply!.text.includes("50 m (5 ATM)"));
+});
+
+Deno.test("warranty claim: forced handoff does not repeat a handoff sentence already written", async () => {
+  const { mentionsHandoff } = await import("./prompt.ts");
+  assert(mentionsHandoff("Te paso con un asesor de garantías."));
+  assert(mentionsHandoff("Una persona del equipo retomará tu caso el lunes."));
+  assertFalse(mentionsHandoff("¿Quieres que te muestre otros modelos?"));
+  const text = "Lamento lo de tu reloj. Te paso con una persona del equipo de garantías, que retomará tu caso el lunes 7 de diciembre a partir de las 9:00 a. m.";
+  const client = fakeClient([final({ text, vertical: "garantias", intent: "garantia.reclamo", stage: "ventas.advising" })]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(
+    input("mi reloj no enciende, quiero hacer valida la garantia", {
+      history: [{ author: "agent", text: "hola", at: "" }], humanAvailableNow: false, humanHours: "lunes a viernes de 9:00 a. m. a 5:00 p. m.",
+      humanNextOpen: "el lunes 7 de diciembre a partir de las 9:00 a. m.",
+    }), ports(), PROFILE);
+  assert(r.guardFlags.includes("forced_handoff_warranty"));
+  assertFalse(r.guardFlags.some((f) => f.includes("team_mention")));
+  assertEquals((r.reply!.text.match(/Te paso con/g) ?? []).length, 1);
+  assertEquals(r.handoff?.reason, "garantia_reclamo");
+});
+
+Deno.test("verify: a conditional handoff offer is allowed without a handoff; a promise is not", () => {
+  const ctx = { channel: "webchat" as const, evidence: [], customerText: "", now: new Date(), timezone: "America/Caracas", handoffActive: false };
+  for (const t of [
+    "Prueba con otro cable. Si quieres hacer válida la garantía, te paso con un asesor.",
+    "¿Quieres que te pase con un asesor para revisarlo?",
+    "Si lo prefieres, puedo pasarte con un asesor de garantías.",
+  ]) assert(!verifyReply(t, ctx).flags.includes("team_mention_without_handoff"), t);
+  for (const t of ["Te paso con un asesor.", "Una persona del equipo te escribirá por aquí."]) {
+    assert(verifyReply(t, ctx).flags.includes("team_mention_without_handoff"), t);
+  }
+});
+
+Deno.test("engine: stray handoff contradicted by the final output is dropped; must-handoff reasons stay", async () => {
+  const later = { history: [{ author: "agent" as const, text: "hola", at: "" }] };
+  const c1 = fakeClient([
+    toolUse("handoff_to_human", { reason: "kb_sin_respuesta", summary: "Cliente pregunta por un modelo de la foto." }),
+    final({ text: "Ese estilo lo tenemos en el AURA 2. ¿Te lo muestro?", intent: "ventas.disponibilidad", stage: "ventas.advising" }),
+  ]);
+  const r1 = await new HaikuAgentEngine({ client: c1 }).runTurn(input("y este lo tienen?", later), ports(), PROFILE);
+  assertEquals(r1.handoff, null);
+  assert(r1.guardFlags.includes("ignored_stray_handoff:kb_sin_respuesta"));
+  const c2 = fakeClient([
+    toolUse("handoff_to_human", { reason: "pide_persona", summary: "Pide hablar con una persona." }),
+    final({ text: "Claro, ya te atiendo.", intent: "otro", vertical: "info", stage: "info.answered" }),
+  ]);
+  const r2 = await new HaikuAgentEngine({ client: c2 }).runTurn(input("quiero hablar con alguien", later), ports(), PROFILE);
+  assertEquals(r2.handoff?.reason, "pide_persona");
+});
+
+Deno.test("voice notes: two unintelligible in a row → forced handoff; counter from the conversation", async () => {
+  const { voiceFailures } = await import("../turn.ts");
+  const msgs = [
+    { id: "a1", direction: "in", author_type: "contact", kind: "audio" },
+    { id: "o1", direction: "out", author_type: "ai", kind: "text" },
+    { id: "a2", direction: "in", author_type: "contact", kind: "audio" },
+  ];
+  const md = new Map<string, any>([["a1", { stt_status: "empty" }], ["a2", { stt_status: "unintelligible" }]]);
+  assertEquals(voiceFailures(msgs, md), 2);
+  md.set("a1", { stt_status: "done" });
+  assertEquals(voiceFailures(msgs, md), 1);
+  const client = fakeClient([final({ text: "No logré escucharte. ¿Me lo escribes?", vertical: "info", intent: "otro", stage: "info.answered" })]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(
+    input("", { inbound: [{ kind: "audio", stt: { status: "empty" } }], voiceFailuresInRow: 2, history: [{ author: "agent", text: "hola", at: "" }] }),
+    ports(), PROFILE);
+  assertEquals(r.handoff?.reason, "nota_de_voz_ininteligible");
+  assert(r.guardFlags.includes("forced_handoff_voice"));
 });

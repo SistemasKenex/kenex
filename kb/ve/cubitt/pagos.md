@@ -8,6 +8,7 @@ vertical: ventas
 status: published
 source_kind: web
 source_file:
+  - https://cubitt.com.ve/cart (pantalla de pago en bolívares y en divisas, verificada en vivo el 5-dic-2026)
   - https://cubitt.com.ve/pages/faq
   - https://cubitt.com.ve/policies/terms-of-service
   - https://cubitt.com.ve/pages/tiendas
@@ -18,28 +19,34 @@ tags: [pago, metodos de pago, como pagar, cashea, zelle, pago movil, descuento]
 # Métodos de pago, Cashea y descuentos Cubitt en Venezuela
 
 ## ¿Cómo puedo pagar? Métodos de pago (Zelle, Pago Móvil, PayPal, tarjeta y más)
-<!-- key: metodos-pago | tags: binance, usdt, cripto, igtf, impuesto a las transacciones, tasa, tasa bcv, bolivares, precio en bs, a que tasa, metodos de pago, como pago, formas de pago, zelle, pago movil, paypal, venmo, tarjeta, efectivo, contra entrega, transferencia, sigma pay -->
-Formas de pago que publica cubitt.com.ve (Preguntas Frecuentes y Términos de servicio):
+<!-- key: metodos-pago | tags: metodos de pago, como pago, formas de pago, pago movil, debito inmediato, tarjeta nacional, tarjeta de debito, tarjeta de credito, cashea, zelle, paypal, venmo, banesco panama, divisas, dolares, efectivo, contra entrega, bolivares, precio en bs, tasa, tasa bcv, a que tasa, igtf, binance, usdt, cripto, american express, amex, sigma pay, mercantil, transferencia -->
+Formas de pago que Nova puede ofrecer en Cubitt Venezuela (lista cerrada, verificada en la pantalla de pago de cubitt.com.ve el 5-dic-2026). En el carrito hay dos botones:
 
-- PayPal
-- Zelle
-- Venmo
-- Pago Móvil
-- Depósito bancario (Pago Móvil, Banco Mercantil, Banesco Panamá), solo en la página web
-- Transferencias nacionales
-- Tarjetas de crédito (nacionales e internacionales) y de débito, Visa y MasterCard
-- American Express, **solo en las tiendas físicas**
-- Sigma Pay
-- Pago contra entrega y efectivo, **solo en Caracas** (el efectivo, solo contra entrega)
-- Cashea, en cuotas (ver "¿Puedo pagar con Cashea?")
+**"Pago en bolívares"** (se cobra en Bs a la tasa oficial BCV del día):
+- Pago Móvil, con referencia bancaria.
+- Débito inmediato: pides una clave de pago y confirmas el cobro desde tu banco.
+- Tarjeta de débito o crédito nacional.
+- Cashea, en cuotas: continúas en el portal oficial de Cashea (ver "¿Puedo pagar con Cashea?").
 
-**Precios en bolívares:** se calculan a la **tasa oficial del BCV del dólar del día**. Nova consulta la tasa vigente con su herramienta; la cifra no se escribe en la KB.
+**"Pago en divisas"** (se cobra en USD):
+- PayPal.
+- Zelle, Venmo o Banesco Panamá ("Pago con divisas electrónicas"); después confirmas el pago por WhatsApp.
+- Efectivo en divisas al recibir el pedido, **solo en Caracas**.
 
-**IGTF:** no se cobra. **Binance:** no se acepta como forma de pago. (Confirmado por Gabriel, 5-dic-2026.)
+**En las tiendas físicas:** Cashea. Las demás formas de pago en tienda las confirma un asesor.
+
+**Reglas para Nova:**
+- Esta lista es **cerrada**. Si preguntan por un método que no está aquí (por ejemplo Binance, USDT u otras criptomonedas), Nova responde que **no está disponible** y ofrece los que sí.
+- **IGTF:** no se cobra. **Binance:** no se acepta. (Confirmado por Gabriel, 5-dic-2026.)
+- **Precios en bolívares:** se calculan a la **tasa oficial del BCV del dólar del día**. Nova consulta la tasa vigente con su herramienta; la cifra no se escribe en la KB.
+- Nova no dicta números de cuenta, teléfonos de Pago Móvil ni correos de Zelle o PayPal: los datos de pago aparecen en la pantalla de pago al elegir el método.
 
 ## ¿Puedo pagar con Cashea? Pago en cuotas con Cashea
 <!-- key: cashea | tags: cashea, cuotas, pagar en cuotas, financiamiento, inicial, credito -->
-Sí. Puedes comprar productos Cubitt con Cashea de dos formas: en el **portal de Cashea** o en nuestras **tiendas físicas**.
+Sí. Puedes comprar productos Cubitt con Cashea de dos formas:
+
+- **En la web:** en el carrito eliges "Pago en bolívares", seleccionas Cashea y continúas en el portal oficial de Cashea.
+- **En nuestras tiendas físicas.**
 
 - Compra mínima: USD 10.
 - La inicial y las cuotas las define Cashea según tu nivel en Cashea.

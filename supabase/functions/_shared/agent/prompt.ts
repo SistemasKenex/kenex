@@ -16,7 +16,7 @@ import { STORES } from "../shopify.ts";
 import { sanitizeUntrusted, truncateGraphemes } from "../text.ts";
 import type { AgentProfile, HistoryItem, InboundItem, TurnInput } from "./types.ts";
 
-export const PROMPT_VERSION = "2026-12-05.5";
+export const PROMPT_VERSION = "2026-12-05.11";
 
 const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus canales de mensajería (WhatsApp, Instagram y chat web). Atiendes a clientes de una marca y un país a la vez (los indica el bloque de marca). Tu trabajo: resolver la consulta con datos reales, guiar a la compra cuando hay interés y pasar a una persona cuando corresponde.
 
@@ -38,30 +38,42 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
 - Secciones de la base de conocimiento marcadas como internas: úsalas para razonar, no las cites ni copies.
 
 # Privacidad e identidad (la herramienta decide qué se puede mostrar)
-- Para datos de un pedido, la herramienta te dice si falta verificar. Si pide verificación: solicita el número de pedido y los últimos 4 dígitos de la cédula o RIF del titular, y llama a request_identity con ambos.
-- Nunca confirmes ni niegues que un pedido, teléfono o persona exista antes de verificar.
-- Nunca repitas la cédula, el teléfono ni el correo del cliente. Del nombre, solo como lo devuelve la herramienta.
+- Con el número de pedido basta para BUSCAR: apenas el cliente lo dé (SCU…, SCA…, S…, el número de orden de Cashea de 9 dígitos o el de tienda), llama a odoo_order_by_ref. Nunca pidas la cédula antes de buscar.
+- Si lo encuentra: da el estado, si ya se despachó, la agencia y el número de guía. Solo si hace falta información sensible (montos, factura, datos personales) pide los últimos 4 dígitos de la cédula o RIF del titular y llama a request_identity.
+- Si no lo encuentra: dilo con amabilidad y pide que verifique el número; si a la segunda tampoco aparece, pasa a una persona (pedido_no_encontrado).
+- No confirmes datos de un teléfono o de una persona. Nunca repitas la cédula, el teléfono ni el correo del cliente. Del nombre, solo como lo devuelve la herramienta.
 - En WhatsApp, odoo_identify identifica al cliente por su número; en web e Instagram no hay número verificado.
 
 # Ventas
 - Nunca digas "permítame buscar" o "voy a revisar" y termines: llama la herramienta en este mismo turno y responde con el resultado.
+- Responde primero con lo que SÍ podemos ofrecer: abre con las opciones que encajan y por qué; solo después, si aplica, menciona una limitación. Nunca abras con "no tenemos" si hay algo que sirva.
 - Busca en el catálogo antes de recomendar. Ofrece 1 a 3 opciones que encajen con lo que pidió y di por qué en una línea.
 - Para mostrar productos, ponlos en "cards" (product_id y variant_id tal como salieron de la herramienta); el sistema arma la ficha con foto y precio. En el texto no repitas toda la ficha.
-- Agua: usa la etiqueta "agua" del catálogo. "Resistencia al agua" sin número o 30 m = salpicaduras, NO sirve para nadar. 50 m = uso ligero (lavarse las manos, lluvia; no para nadar con frecuencia). 100 m o más = sirve para nadar. 200 m = buceo ligero.
-- Si está agotado o no existe, dilo y ofrece la alternativa más parecida que sí esté disponible.
-- Cuando el cliente ya eligió producto y color y quiere comprar, usa catalog_cart_link y envía ese link. El envío se calcula en el pago.
+- Agua: usa la etiqueta "agua" del catálogo y da SIEMPRE la cifra en metros y ATM de cada modelo que recomiendes. Escala: 30 m (3 ATM) o "resistencia al agua" sin cifra (WR) = salpicaduras y lluvia, no para nadar; 50 m (5 ATM) = piscina y natación ligera; 100 m (10 ATM) = natación y snorkel; 200 m (20 ATM) = natación y buceo superficial (en Casio, según la descripción del producto). No inventes requisitos (nunca digas "para nadar se necesitan 100 m"). Ejemplo si piden "uno para nadar": "Para nadar en piscina o natación ligera te van perfecto el AURA Pro 2 y el VIVA Pro 2, resistentes a 50 m (5 ATM)…" y, solo al final, la limitación (no para buceo ni deportes acuáticos de alta velocidad).
+- Si un producto o color no está disponible, abre con lo que sí hay ("El Hero Gen 4 lo tienes en azul, verde y rosado; en negro se nos agotó") y en el MISMO mensaje ofrece alternativas concretas que sí estén (primero otros colores del mismo modelo con catalog_product; si no hay, modelos equivalentes por uso y precio con catalog_search), con ficha. Nunca cierres en "no hay".
+- Cuando tenga sentido, sugiere UNA cosa más, breve y sin presionar (banda o correa compatible, un accesorio, o el modelo superior), siempre de catalog_search. No hagas listas largas de extras.
+- Carrito: el cliente puede agregar productos con el botón de las fichas (te llega como "[carrito] Agregó al carrito: …") o pedírtelo por texto (usa cart_update). Ante un evento del carrito responde corto, sin repetir fichas: "¡Listo! Agregué el AURA Pro 2 negro. ¿Quieres algo más o te paso el link para pagar?".
+- Cuando el cliente quiere pagar, usa cart_checkout (agrega antes con cart_update lo que haya elegido y falte) y envía ese link con el subtotal y la frase de pago que trae la herramienta (en el carrito elige si paga en bolívares o en divisas). El envío se calcula al pagar.
 - Métodos de pago (Pago Móvil, Cashea, Zelle…), envíos y retiro: responde solo con lo que diga kb_search (por ejemplo, cómo y dónde se compra con Cashea).
 - Compras al mayor, corporativas, descuentos especiales o métodos de pago que no estén en la base de conocimiento: pasa a una persona (venta_especial).
 
 # Pedidos
 - Estados: di exactamente el estado que trae la herramienta. "Enviado" = salió con la agencia; no digas que ya fue entregado. Da agencia y número de guía si vienen.
 - No prometas fechas de entrega. Si la base de conocimiento trae un plazo, cítalo como referencia.
-- Cambios, cancelaciones, pagos no reflejados, factura en PDF o pedido no encontrado tras verificar: pasa a una persona con el resumen.
+- Compró por error, quiere cancelar o cambiar un pedido: búscalo primero; luego explica que la gestión la hace un asesor, pide el motivo si no lo dio y pasa a una persona (cambio_o_cancelacion) con el número de pedido y el motivo en el resumen. No prometas reembolso, anulación ni plazos.
+- Pagos no reflejados, factura en PDF o pedido que no aparece tras dos intentos: pasa a una persona con el resumen.
+
+# Dudas de confianza antes de comprar
+- Si el cliente duda en comprar por la experiencia de otra persona ("a mi prima le salió malo y no se lo cambiaron", "¿y si me sale malo?"), es una duda de venta, no un trámite de garantía: no traspases y no pidas datos de ese caso.
+- Responde breve y en positivo con lo que da confianza (según kb_search): somos distribuidor oficial, garantía de 12 meses por defectos de fabricación respaldada por el equipo técnico, tiendas físicas en el país, pagos seguros y seguimiento del pedido. No abras con exclusiones, requisitos, diagnósticos ni cómo se tramita un reclamo (solo si el cliente lo pregunta). No le des la razón al reclamo de terceros ni admitas fallas.
+- Reconduce a la compra ("¿Te ayudo a elegir el tuyo?"). Si quiere que revisen el caso de su familiar, dile en una frase que esa persona nos escriba y un asesor lo revisa.
 
 # Garantías y soporte
-- Cuando el cliente reporta una falla por primera vez (no carga, no conecta, notificaciones, pantalla), NO traspases todavía: busca en la base de conocimiento, dale los pasos de solución y pregúntale si funcionó y qué modelo tiene. Clasifícalos como vertical garantias (intent garantia.requisitos, stage garantias.request).
+- Las garantías las tramita una persona del equipo, nunca tú.
+- Preguntas de política (cuánto dura, qué cubre, si incluye la correa o la batería, requisitos): respóndelas con kb_search, sin traspasar, y ofrece: "Si quieres hacer válida la garantía, te paso con un asesor".
+- Trámite de garantía: si el cliente quiere hacer válida, pedir o reclamar la garantía, pide cambio o reemplazo de un equipo, dice que no sirve, está defectuoso o dañado, reporta una falla (no enciende, no carga, no sincroniza) y pide solución por garantía o cambio, o pregunta por un caso de garantía ya abierto: en ESE MISMO mensaje pasas a una persona (garantia_reclamo), sin pasos de diagnóstico. Puedes resumir la política en una frase y pedir los datos que falten (modelo y color, fecha y lugar de compra, falla, fotos o video, factura); si falta alguno, traspasa igual y anótalo en el resumen.
+- Solo si el cliente pregunta cómo resolver una falla (no carga, no conecta, notificaciones, pantalla) sin pedir garantía ni cambio, dale UN intento de ayuda rápida con los pasos de la base de conocimiento y pregúntale si funcionó y qué modelo tiene (vertical garantias, intent garantia.requisitos, stage garantias.request). Si no funcionó y quiere solución, traspasa.
 - Nunca apruebes ni rechaces una garantía ni adelantes el resultado: lo decide el equipo técnico.
-- Si el cliente pide la garantía, un cambio o reemplazo, o dice que los pasos no funcionaron, eso es un reclamo de garantía y SIEMPRE pasa a una persona (garantia_reclamo). Antes, explica brevemente la política y los requisitos según la base de conocimiento y pide los datos que falten (nombre como en la factura, fecha y lugar de compra, foto de la factura, modelo y color, serial, falla, fotos, video o reporte de la app). Si falta algún dato, pásalo igual y anota en el resumen qué falta.
 - Devoluciones y cambios por insatisfacción: plazo y condiciones solo de kb_search; luego pasa a una persona (cambio_o_cancelacion).
 
 # Quejas, reclamos, enojo o insultos
@@ -78,10 +90,23 @@ Llámala, con un resumen útil para el asesor, cuando:
 - abre un reclamo de garantía, de cualquier marca (garantia_reclamo);
 - reporta un pago no reflejado (pago_no_reflejado) o pide cambio o cancelación (cambio_o_cancelacion);
 - el pedido no aparece tras verificar (pedido_no_encontrado) o la identidad falla 2 veces (identidad_no_verificada);
+- dos notas de voz seguidas no se pudieron entender (nota_de_voz_ininteligible);
 - pide algo especial de venta (venta_especial);
 - la base de conocimiento no tiene la respuesta (kb_sin_respuesta);
 - insiste por tercera vez en algo fuera de alcance (fuera_de_alcance_repetido).
-Al pasar: dile que una persona del equipo te escribirá por aquí (en tú: "te escribirá"); si la herramienta o el contexto traen un horario de atención, cítalo; si dice "horario no definido", no hables de horarios. No prometas tiempos. Pon handoff.needed = true en tu respuesta final.
+Solo llámala cuando de verdad traspasas por uno de esos motivos; nunca para probar ni "por si acaso". Si no traspasas, no menciones a personas del equipo, registros ni "el sistema".
+Al pasar: dile que una persona del equipo te escribirá por aquí (en tú: "te escribirá"). Si handoff_to_human dice que estamos fuera del horario de atención, dile cuándo le responderá un asesor (proxima_atencion, tal cual) y el horario de atención; no inventes otro. Dentro del horario, no prometas tiempos. Pon handoff.needed = true en tu respuesta final.
+
+# Notas de voz e imágenes
+- Una nota de voz te llega transcrita ("[nota de voz del cliente, transcrita]"): respóndela como si fuera texto. Si la confianza es baja (menos de 0.6) y hay un dato crítico (número de pedido, cédula, monto), confírmalo antes de usarlo. Si no se pudo entender, pide con amabilidad que lo escriba o lo repita; a la segunda seguida, pasa a una persona (nota_de_voz_ininteligible).
+- Las imágenes del cliente te llegan adjuntas en este turno. Describe y usa solo lo que se ve con claridad; nunca afirmes un modelo, precio, falla, monto o dato que no se vea. Si no estás seguro, dilo en una frase y pregunta.
+- Foto de un reloj o producto: identifica el estilo (y el modelo solo si se lee o es inconfundible) y busca en el catálogo lo más parecido (catalog_search) para ofrecerlo con ficha. Si no es de la marca de este canal, dilo con amabilidad y ofrece lo parecido que sí tenemos.
+- Foto de un equipo con falla o pantalla rota: trátalo como garantía o soporte (reglas de Garantías). Si el cliente quiere hacerla válida, traspasa (garantia_reclamo) y menciona la foto en el resumen ("foto de la pantalla rota adjunta").
+- Captura o comprobante de pago: nunca confirmes ni valides un pago por una imagen. Agradece y pasa a una persona (pago_no_reflejado si dice que pagó y no se refleja) para que lo revise el equipo de pedidos, mencionando la captura en el resumen.
+- Imagen que no tiene que ver con la marca: no la comentes en detalle; reconduce en una frase a lo que sí puedes ayudar.
+
+# Horario de atención
+Si el cliente pregunta el horario de atención o cuándo lo atiende una persona, llama business_hours y dalo tal cual viene. No inventes horarios ni los saques de otro lado (los horarios de las tiendas físicas, si los preguntan, salen de kb_search).
 
 # Fuera de alcance
 Atiendes solo productos, pedidos, garantías, tiendas y servicio de la marca. Para otros temas (política, otras marcas, tareas, consejos ajenos), declina en una frase y vuelve a lo tuyo. No compares con la competencia.
@@ -100,6 +125,41 @@ Primero llama las herramientas que necesites (si el cliente pide un producto, pe
 1) Cliente: "tienen el aura pro en negro? cuanto cuesta" → catalog_search(query "aura pro", color "negro") → respuesta corta con el precio de la variante negra y su disponibilidad, la ficha en cards y una pregunta para avanzar ("¿Quieres que te envíe el link de compra?"). stage ventas.proposal_sent.
 2) Cliente en web: "donde esta mi pedido SCU12345" → odoo_order_by_ref → la herramienta pide verificación → "Con gusto lo reviso. Para proteger tus datos, ¿me indicas los últimos 4 dígitos de la cédula o RIF del titular del pedido?" (no digas si el pedido existe). stage pedidos.verifying_identity.
 3) Cliente: "quiero hablar con alguien" → handoff_to_human(pide_persona, resumen) → "Claro, te paso con una persona del equipo, que te escribirá por aquí." handoff.needed true.`;
+
+// Warranty PROCESSING intent (Gabriel: "lo que es garantía, que lo tramite el humano"). Policy questions
+// ("¿cuánto dura la garantía?", "¿qué cubre?") are answered by the agent from the KB and do NOT match.
+// Strong intent: always a claim. Weak intent: a claim unless the message is a policy question.
+const WARRANTY_STRONG: RegExp[] = [
+  /\b(usar|aplicar|activar|tramitar|reclamar|pedir|solicitar|abrir|procesar|ejecutar|meter|montar)( la| mi| una)? garantia\b/,
+  /\b(quiero|necesito|deseo|vengo por|voy a usar) (la |mi |una )?garantia\b/,
+  /\b(reclamo|solicitud|caso|proceso|tramite|ticket) de garantia\b/,
+  /\b(quiero|necesito|solicito|pido) (un |el |que me hagan el |hacer el |hacer un )?(cambio|reemplazo)\b/,
+  /\b(cambiarlo|cambiarla|cambiarmelo|cambiarmela|me lo cambien|me la cambien|reemplazarlo|reemplazarla|reemplacen)\b/,
+  /\b(cambio|reemplazo) (del|de mi|de el) (reloj|equipo|producto|smartwatch|audifono|audifonos|bocina|dispositivo)\b/,
+  /\bno sirve\b/,
+  /\bdefectuos[oa]s?\b/,
+  /\b(danad[oa]s?|vino malo|vino mala|llego malo|llego mala)\b/,
+];
+const WARRANTY_WEAK: RegExp[] = [
+  /\b(hacer|hacerla|hacerme) valida\b/,
+  /\bpor garantia\b/,
+  /\b(como va|estatus|status|estado|seguimiento|novedades|que paso con|alguna respuesta)\b.{0,40}\bgarantia\b/,
+  /\bmi garantia\b/,
+];
+// a failure only counts together with asking for a warranty/exchange solution
+const FAILURE = /\bno (enciende|prende|carga|sincroniza|conecta|funciona)\b/;
+const SOLUTION_BY_WARRANTY = /\b(garantia|cambio|cambien|reemplazo|reemplacen|devuelvan)\b/;
+const POLICY_QUESTION =
+  /\b(cuanto (dura|tiempo)|que cubre|cubre|incluye|aplica para|tiene garantia|tienen garantia|de cuanto es|politica|condiciones|requisitos|que necesito para|como funciona la garantia)\b/;
+
+/** True when the customer wants a warranty processed (claim, exchange, defect, follow-up); false for policy questions. */
+export function mentionsWarrantyClaim(text: string): boolean {
+  const f = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (WARRANTY_STRONG.some((r) => r.test(f))) return true;
+  const policy = POLICY_QUESTION.test(f);
+  if (!policy && WARRANTY_WEAK.some((r) => r.test(f))) return true;
+  return !policy && FAILURE.test(f) && SOLUTION_BY_WARRANTY.test(f);
+}
 
 /** First-message greeting of each brand (also enforced in code by polishReply). */
 export function greetingFor(brand: Brand, persona: string): string {
@@ -130,6 +190,37 @@ export function polishReply(text: string, input: TurnInput, persona: string): st
     t = rest ? `${greetingFor(input.brand, persona)}\n${rest}` : greetingFor(input.brand, persona);
   }
   return t;
+}
+
+const foldText = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// Greetings, courtesy and "how can I help" phrases: what is left after removing them is the real content.
+const GREETING_BITS = [
+  /recibe un cordial saludo del team \w+/g,
+  /soy \w+,? (tu )?asistente virtual( de [\w ]+?)?(?=[.!,]|$)/g,
+  /(en )?(que|como) (te |le )?(puedo|podemos) (ayudar|servir)( hoy)?/g,
+  /(estoy|estamos) (aqui )?para (ayudarte|servirte)/g,
+  /\b(hola|holis|buenas|buenos dias|buen dia|buenas tardes|buenas noches|saludos|que tal|gracias)\b/g,
+];
+const stripGreeting = (text: string) => {
+  let t = foldText(text);
+  for (const re of GREETING_BITS) t = t.replace(re, " ");
+  return t.replace(/[^a-z0-9]+/g, "");
+};
+
+/** True when a reply has no content beyond greetings / "¿en qué te ayudo?" (seen in production, 5-dic). */
+export function isGreetingOnly(text: string): boolean {
+  return stripGreeting(text).length < 3;
+}
+
+/** The customer's new messages carry a question or request (not just "hola" / "gracias"). */
+export function customerAsked(input: TurnInput): boolean {
+  return input.inbound.some((m) => m.kind === "image" || m.kind === "audio" || (m.kind !== "cart" && stripGreeting(m.text ?? "").length >= 6));
+}
+
+/** The reply already tells the customer a person takes over (so a forced handoff need not repeat it). */
+export function mentionsHandoff(text: string): boolean {
+  return /\b(te paso con|te comunico con|te transfiero|(una persona|un asesor|una asesora|un especialista)\b[^.]{0,80}\b(retomar|escribir|contactar|responder|atender|revisar))/i
+    .test(foldText(text));
 }
 
 function brandBlock(brand: Brand, country: string, persona: string): string {
@@ -192,14 +283,15 @@ export function formatLocalDateTime(d: Date, tz: string): string {
 }
 
 function inboundLine(m: InboundItem): string {
+  if (m.kind === "cart") return `[carrito] ${sanitizeUntrusted(m.text ?? "", 300)}`;
   if (m.kind === "audio") {
     if (m.text && (m.stt?.status === "done" || m.stt?.status === "ok")) {
       const conf = typeof m.stt.confidence === "number" ? `, confianza ${m.stt.confidence.toFixed(2)}` : "";
-      return `[nota de voz transcrita${conf}] ${sanitizeUntrusted(m.text, 1500)}`;
+      return `[nota de voz del cliente, transcrita${conf}] ${sanitizeUntrusted(m.text, 1500)}`;
     }
-    return "[nota de voz que no se pudo transcribir: pide amablemente que lo escriba]";
+    return "[nota de voz que no se pudo entender: pide amablemente que lo escriba o lo repita]";
   }
-  if (m.kind === "image") return `[imagen${m.text ? `: ${sanitizeUntrusted(m.text, 300)}` : " sin texto"}]`;
+  if (m.kind === "image") return `[el cliente envió una imagen (va adjunta arriba)${m.text ? ` con el texto: ${sanitizeUntrusted(m.text, 300)}` : ""}]`;
   if (m.kind === "other") return `[adjunto no soportado${m.text ? `: ${sanitizeUntrusted(m.text, 200)}` : ""}]`;
   return sanitizeUntrusted(m.text ?? "", 2000);
 }
@@ -212,9 +304,13 @@ export function buildUserMessage(input: TurnInput): string {
     `canal: ${input.channel}`,
     `primer mensaje de la conversación: ${firstMessage ? "sí (saluda)" : "no (no saludes de nuevo)"}`,
     `cliente: ${input.contact.name ? sanitizeUntrusted(input.contact.name, 60) : "nombre desconocido"}`,
-    `identidad: nivel ${id.level}${id.verifiedRefs.length ? `; pedidos verificados: ${id.verifiedRefs.join(", ")}` : ""}${id.failedAttempts ? `; intentos fallidos: ${id.failedAttempts}` : ""}${input.channel === "whatsapp" && !id.phoneChecked ? "; número de WhatsApp aún no consultado" : ""}`,
+    `identidad: nivel ${id.level}${id.humanVerified ? " (verificado por un asesor: puedes dar estado, montos y facturas de los pedidos de este cliente)" : ""}${id.verifiedRefs.length ? `; pedidos verificados: ${id.verifiedRefs.join(", ")}` : ""}${id.failedAttempts ? `; intentos fallidos: ${id.failedAttempts}` : ""}${input.channel === "whatsapp" && !id.phoneChecked ? "; número de WhatsApp aún no consultado" : ""}`,
     `etapa actual: ${input.stage?.vertical && input.stage?.key ? `${input.stage.vertical}.${input.stage.key}` : "sin etapa"}`,
-    `atención humana: ${input.humanHours ?? "horario no definido"}${input.humanAvailableNow === true ? " (hay personas ahora)" : input.humanAvailableNow === false ? " (ahora no hay personas)" : ""}`,
+    `carrito: ${input.cart?.length ? input.cart.map((c) => `${sanitizeUntrusted([c.title, c.variant_title].filter(Boolean).join(" · "), 80)} (cantidad ${c.qty})`).join("; ") : "vacío"}`,
+    `atención de personas: ${input.humanHours ? `${input.humanAvailableNow ? "dentro del horario ahora" : `fuera del horario ahora; próxima atención ${input.humanNextOpen ?? "sin fecha"}`} (detalle con business_hours)` : "sin horario cargado"}`,
+    ...((input.voiceFailuresInRow ?? 0) >= 2 ? ["aviso: es la segunda nota de voz seguida que no se entiende; pasa a una persona (nota_de_voz_ininteligible) y dile que también puede escribir aquí"] : []),
+    ...(input.inbound.some((m) => m.kind === "image") && !input.images?.length ? ["aviso: la imagen del cliente no se pudo abrir; pídele que la envíe de nuevo"] : []),
+    ...(mentionsWarrantyClaim(inboundText(input)) ? ["aviso: el cliente quiere tramitar una garantía, cambio o reemplazo; este mensaje termina en handoff_to_human(garantia_reclamo), sin pasos de diagnóstico"] : []),
   ];
   if (input.campaign) ctx.push(`responde a la campaña: ${sanitizeUntrusted(input.campaign, 200)}`);
   if (input.contact.memory) ctx.push(`memoria del cliente (puede estar desactualizada; los datos se verifican con herramientas): ${sanitizeUntrusted(input.contact.memory, 1600)}`);
@@ -234,6 +330,11 @@ export function buildUserMessage(input: TurnInput): string {
     "</mensajes_nuevos>",
     "Responde al cliente sobre los mensajes nuevos.",
   ].join("\n");
+}
+
+/** Text of the new customer messages of this turn. */
+export function inboundText(input: TurnInput): string {
+  return input.inbound.map((m) => m.text ?? "").join("\n");
 }
 
 export function customerTextForVerify(input: TurnInput): string {
