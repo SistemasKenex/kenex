@@ -1,7 +1,23 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 6-dic-2026 (segunda sesión). Último commit en `main`: ver `git log`; esta sesión agregó `d1bf410`…`6305ee2`.
+Corte: 6-dic-2026, 1:00 p. m. Caracas (cierre de la sesión larga del 6-dic; Gabriel retoma en una sesión nueva). Último commit en `main`: `19327b6` (34 commits el 6-dic, desde `d66b5a8`). Migraciones aplicadas hasta **0452**.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
+
+## 0. Cómo retomar (sesión nueva)
+
+1. Leer este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
+3. Probar a Nova en vivo: script `probar-nova.mjs` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
+4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### Lo que se hizo el 6-dic por la tarde (Telegram con Gabriel)
+- Construido y en producción: encuesta NPS + módulo Encuestas (0448–0449); funciones de producto desde la ficha (`en_la_ficha`); Shopify como fuente de la verdad + sincronización incremental cada 5 min (0450); «Cerrar conversación»/«Reabrir» y mover de embudo (0451); foto de la guía y número de MRW en Cashea (0452). Detalle de cada uno en la sección 1.
+- Mensajes enviados a clientes por pedido de Gabriel (como Nova, autor `ai`):
+  - **#1158 (Alejo):** corrección; VITA AI = asistente de IA; el AURA Gen 2 (AURA 2) sí trae música sin conexión; HRV con Health Snap.
+  - **#1152:** respuesta pendiente sobre termos (Tumbler Spill-Free 40 oz ≈ 1,18 L a USD 35, más el Hydro Bottle 24 oz); Nova lo había dejado esperando.
+  - **#1172:** corrección de la guía (el CS-… es de Cashea; MRW 303100502000089; salió el 6-dic a las 12:25 p. m.) con la foto de la guía. Es del chat web: el cliente lo ve solo si vuelve a abrir el chat.
+- Hallazgos de la auditoría de Shopify, reportados a Gabriel y sin resolver: 16 productos activos sin publicar en la tienda online (Nova no los ofrece); los atributos de categoría de Paw Patrol dicen música sin conexión y control por voz, pero la descripción no.
+- Hallazgo en Odoo: en MRW CASHEA el campo «Guía» trae el código de Cashea (CS-…) en ~7.256 despachos; el número de MRW solo está en la imagen. Nova lo resuelve leyendo la imagen; el equipo de logística podría guardarlo en Odoo.
 
 ## 1. Qué está en producción
 
@@ -9,9 +25,10 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 |---|---|---|
 | Admin web (Next.js 16.5) | https://kenex.vercel.app · Vercel team `kenextrading`, proyecto `kenex`, Root Directory `web` | Cada push a `main` despliega solo |
 | Chat web público | `/c/cubitt-ve`, `/c/casio-ve` | Texto, carrito, notas de voz, fotos (cámara/galería) |
-| Base de datos | Supabase `pfmorgdfdalskqetysax` (us-east-1, PG17) | Migraciones 0001–0110, 0200–0204, 0300–0308, 0400, 0410, 0430–0433 aplicadas |
-| Edge Functions | webchat, agent-turn, meta-webhook (sin JWT); send-message, commerce-lookup, catalog-sync, admin-users (con JWT); fx-rates (sin JWT + `x-kenex-cron`) | agent-turn, webchat, meta-webhook y send-message redesplegadas el 6-dic; el resto, 5-dic |
-| Agente | "Nova", Claude Haiku 5.5, Messages API, prompt `2026-12-05.9`+ | ~4–6 s p50 de motor, ~USD 0,001 por turno |
+| Base de datos | Supabase `pfmorgdfdalskqetysax` (us-east-1, PG17) | Migraciones 0001–0110, 0200–0204, 0300–0308, 0400, 0410, 0430–0452 aplicadas |
+| Edge Functions | webchat, agent-turn, meta-webhook (sin JWT); send-message, commerce-lookup, catalog-sync, admin-users, csat-insights (con JWT); fx-rates (sin JWT + `x-kenex-cron`) | Todas redesplegadas el 6-dic (agent-turn, commerce-lookup y catalog-sync por última vez a la 1 p. m.) |
+| Agente | "Nova", Claude Haiku 5.5, Messages API, prompt `2026-12-06.16` | ~4–6 s p50 de motor, ~USD 0,001 por turno |
+| Crons | `kenex-catalog-sync` (30 min, completa), `kenex-catalog-sync-delta` (cada 5 min), `kenex-csat-dispatch` (cada minuto, ACTIVO), reparto de cola, tasa BCV, barrido del motor, particiones | Ver `cron.job` |
 | Repo | https://github.com/SistemasKenex/kenex (PÚBLICO por decisión de Gabriel) | Nunca subir secretos |
 
 ### Nuevo el 6-dic (probado en producción)
@@ -56,7 +73,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - **Cashea API (solo lectura, GET):** herramienta `cashea_order_status`; responde desde Supabase (sin bloqueo por IP, verificado 5-dic).
 - **Traspasos:** garantías siempre a «VE · Garantías»; «compré por error»/cancelaciones a «VE · Pedidos y postventa» **directo, sin pedir cédula** (decisión de Gabriel 5-dic: el asesor verifica). Quejas: nunca da la razón ni admite culpa, proactivo + traspaso. Horario humano VE: L-V 9–17, sáb 9–14, dom sin atención.
 - **Notas de voz** (AssemblyAI) e **imágenes** (visión de Claude) en el chat web. Si el audio es ruido dos veces, traspasa.
-- **Inbox:** realtime, píldora de etapa junto a «Resolver», ficha del contacto editable y plegable (tecla `]`), carrito, medios firmados, resumen del traspaso, costo de IA.
+- **Inbox:** realtime, píldora de etapa junto a «Cerrar conversación»/«Reabrir», ficha del contacto editable y plegable (tecla `]`), carrito, medios firmados, resumen del traspaso, costo de IA.
 - **Etapas:** Tablero + Embudo, nombres editables.
 - **KB:** editable y versionada por sección (manuales de Gabriel + FAQs de cubitt.com.ve), métodos de pago en lista cerrada (sin IGTF, sin Binance).
 - **Tasa BCV:** actualización automática diaria (BCV + respaldo DolarApi), visible en la barra superior, vigente hasta su fecha valor.
@@ -77,6 +94,16 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 9. Nueva prueba de producción del motor tras los cambios del 5-dic (latencia, respuestas vacías corregidas con reintento).
 
 ## 3. Esperando respuesta de Gabriel
+
+**Abiertos del 6-dic por la tarde:**
+- Decisiones de KB D7, D8, D9, D10 y D12 (`kb/REVISION-PENDIENTE.md`); correcciones a la web de Kenex que salieron de esa revisión.
+- Publicar en la tienda online o archivar los 16 productos activos sin URL; revisar los atributos de Paw Patrol en Shopify.
+- Regrabar el capítulo del Inbox del tutorial (todavía muestra «Resolver»).
+- Si logística guarda el número de MRW en Odoo para Cashea (hoy solo en la imagen).
+- Seguridad (sección 5): repo privado, rotar tokens y el JWT secret, límite de gasto en la Claude Console, 2FA, usuario de Odoo de solo lectura, Turnstile en el chat web.
+- Probar con Meta real el envío de imágenes (fotos de la guía e imágenes del inbox) por WhatsApp e Instagram.
+
+**De antes:**
 
 - Qué sistema creaba los pedidos Cashea con datos reales (uid 14 en Odoo) antes del conector Mercatech (3-dic).
 - Si las cuentas de pago cruzadas entre marcas (Cubitt/Casio) en la web son correctas.
