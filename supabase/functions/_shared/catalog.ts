@@ -286,14 +286,24 @@ const GENDER_SYNONYMS: Array<[RegExp, CatalogFilters["gender"]]> = [
 const CATEGORY_SYNONYMS: Array<[RegExp, string]> = [
   [/\b(audifono|audifonos|auriculares|earbuds|cascos|headphones?)\b/, "audifonos"],
   [/\b(corneta|cornetas|bocina|bocinas|parlante|parlantes|speaker)\b/, "bocina"],
-  [/\b(termos?|botellas?|vasos?|tumblers?|mug|tazas?|stanley)\b/, "termo"],
+  [/\b(termos?|botellas?|vasos?|tumblers?|mug|tazas?|stanley|filtros?|pocillos?)\b/, "termo"], // filtro = termo in Zulia
   // "pesa corporal" got "no tenemos" while the store sells "Báscula Corporal Inteligente" (Gabriel, 6-dic)
   // Not bare "pesa"/"peso": "¿cuánto pesa el reloj?" must stay a watch question.
   [/\b(basculas?|balanzas?|scales?|pesas|(una|la|el|de|tienen|hay|venden) pesa|pesa (corporal|digital|de cocina|inteligente|de bano))\b/, "bascula"],
   [/\b(banda|bandas|correa|correas|malla|pulso)\b/, "banda"],
   [/\b(calculadora|calculadoras)\b/, "calculadora"],
-  [/\b(piano|pianos|teclado|teclados|organo)\b/, "piano"],
+  [/\b(piano|pianos|teclado|teclados|organo|organos|organeta|organetas)\b/, "piano"],
   [/\b(reloj|relojes|smartwatch|smartwatches|reloj inteligente)\b/, "reloj"],
+];
+
+// Venezuelan names for products whose catalog title is in English (kb/ve/nombres-regionales.md, 6-dic): the word the
+// customer uses → words of the catalog title.
+const REGIONAL_TERMS: Array<[RegExp, string[]]> = [
+  [/\b(cachuchas?|gorras?|gorros?)\b/, ["gorra", "caps"]],
+  [/\b(koalas?|rinoneras?|canguros?|cangureras?|bolsos? de cintura|banano)\b/, ["belt"]],
+  [/\b(morral(es)?|mochilas?)\b/, ["backpack"]],
+  [/\b(marusas?|busacas?|bolsas? de tela)\b/, ["tote"]],
+  [/\b(cornetas?|corneticas?|parlantes?)\b/, ["bocina", "speaker"]],
 ];
 
 const SIZE_WORDS = new Set("grande grandes enorme pequeno pequena pequenos pequenas compacto compacta chiquito chiquita adulto adultos".split(" "));
@@ -322,8 +332,10 @@ export function expandQuery(base: CatalogFilters): ExpandedQuery {
   if (!filters.gender) for (const [re, g] of GENDER_SYNONYMS) if (re.test(f)) filters.gender = g;
   if (!filters.category) for (const [re, c] of CATEGORY_SYNONYMS) if (re.test(f)) { filters.category = c; break; }
   if (!filters.color) {
+    // "pocillo para café", "termo de café": the drink, not the color brown
+    const drink = /\b(para|de|del|tomar|tomo|el)\s+cafe\b/.test(f);
     for (const w of f.split(/[^a-zñ]+/)) {
-      if (COLOR_ES[w]) {
+      if (COLOR_ES[w] && !(drink && w === "cafe")) {
         filters.color = COLOR_ES[w];
         break;
       }
@@ -353,6 +365,7 @@ export function expandQuery(base: CatalogFilters): ExpandedQuery {
   if (/\b(pitillos?|pajitas?|pajillas?|popotes?|straws?|sorbetes?|bombillas?|stanley)\b/.test(f)) terms.push(...(filters.gender === "ninos" ? ["sorbete"] : ["sorbete", "tumbler"]));
   const size = /\b(grandes?|mas grande|enorme|litro|xl)\b/.test(f) ? "grande" as const
     : /\b(pequen[oa]s?|compact[oa]s?|chiquit[oa]s?)\b/.test(f) ? "pequeno" as const : undefined;
+  for (const [re, add] of REGIONAL_TERMS) if (re.test(f)) terms.push(...add);
   // size words rank by capacity, not as text ("pequeño explorador" in a kids bottle matched "termo pequeño")
   const textTerms = [...new Set(terms)].filter((w) => !SIZE_WORDS.has(w));
   return { filters, terms: textTerms, modelCodes, wantsSmart, size };
