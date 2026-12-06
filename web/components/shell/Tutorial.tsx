@@ -44,7 +44,7 @@ export function TutorialButton({ module, title }: { module: RouteKey; title: str
     <>
       <button className="btn sm tutbtn" onClick={() => setOpen(true)} title={`Ver tutorial de ${title}`} aria-label={`Ver tutorial de ${title}`}>
         <Icon name="play" />
-        <span className="long">Ver tutorial</span>
+        <span className="long">Tutorial</span>
       </button>
       {open ? <TutorialModal title={title} videos={videos} onClose={() => setOpen(false)} /> : null}
     </>
