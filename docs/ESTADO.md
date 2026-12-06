@@ -112,6 +112,8 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 
 ## 3. Esperando respuesta de Gabriel
 
+- **Cambio de nombre a «Vita AI» / asistente «Vita» (6-dic, EN PAUSA: «no lo cambies por ahora, te aviso después»).** Gabriel pidió renombrar la plataforma y llamar Vita a Nova, con el logo de esfera animada de su video. Ese video es VITA AI, el asistente de voz de los relojes Cubitt (app Cubitt Pro). Le planteamos tres riesgos: confusión con la función del reloj, permiso de Cubitt para usar la marca y el logo (no se recrea un logo de marca con IA) y el choque con Casio. Opciones enviadas: nombre (Vita solo en Cubitt / en ambas / otro), logo (oficial con permiso / propio / actual) y plataforma (Vita AI / Kenex Service). Si se hace: `ai_profiles.settings.persona_name` va por marca; textos en Shell, login, bienvenida, `_shared/email/templates.ts` y las etiquetas «Nova» de Analítica, Novedades y Encuestas.
+
 **Abiertos del 6-dic por la tarde:**
 - Decisiones de KB D7, D8, D9, D10 y D12 (`kb/REVISION-PENDIENTE.md`); correcciones a la web de Kenex que salieron de esa revisión.
 - Publicar en la tienda online o archivar los 16 productos activos sin URL; revisar los atributos de Paw Patrol en Shopify.
