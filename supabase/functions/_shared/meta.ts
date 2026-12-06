@@ -1,7 +1,7 @@
 // Meta (WhatsApp Cloud API + Instagram Messaging): webhook signature, event processing and outbox sending.
 // Tokens are read from the Edge Function secret NAMED in channel_accounts.token_secret_name (never stored in tables).
 // Until the tokens exist, inbound events are stored and processed (text) and outbound sends fail with a clear error.
-import { processWhatsAppMedia, wakeAgentNow } from "./media.ts";
+import { processWhatsAppMedia, signedReadUrls, wakeAgentNow } from "./media.ts";
 import { cartChange, cartEvent } from "./cart.ts";
 import { rpc, serviceClient } from "./supa.ts";
 
@@ -150,6 +150,12 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
       if (!token || account!.status !== "active") throw new Error("Canal de Meta sin token configurado o no activo");
       const { data: ident } = await db.from("contact_identities").select("external_id").eq("contact_id", conv!.contact_id).eq("channel_account_id", account!.id).single();
       const p = o.payload ?? {};
+      // Images sent from the inbox carry a storage path: sign it now (24 h) so a retry never sends an expired link.
+      if (p.payload?.storage_path && !p.payload?.url) {
+        const url = (await signedReadUrls([p.payload.storage_path], 86400)).get(p.payload.storage_path);
+        if (!url) throw new Error("No se pudo firmar la imagen para el envío");
+        p.payload = { ...p.payload, url };
+      }
       let body: Record<string, unknown>;
       if (account!.kind === "whatsapp") {
         if (p.kind === "product_card" && p.payload?.variant_gid) {
@@ -180,11 +186,22 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
         if (!res.ok) throw new Error(`WhatsApp ${res.status}: ${j?.error?.message ?? "error"}`);
         await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: j.messages?.[0]?.id ?? null, p_error: null });
       } else {
-        const text = p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? "");
-        const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: ident!.external_id }, message: { text: text.slice(0, 1000) } }) });
-        const j = await res.json();
-        if (!res.ok) throw new Error(`Instagram ${res.status}: ${j?.error?.message ?? "error"}`);
-        await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: j.message_id ?? null, p_error: null });
+        const igSend = async (message: Record<string, unknown>) => {
+          const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: ident!.external_id }, message }) });
+          const j = await res.json();
+          if (!res.ok) throw new Error(`Instagram ${res.status}: ${j?.error?.message ?? "error"}`);
+          return j.message_id ?? null;
+        };
+        let externalId: string | null;
+        if (p.kind === "image" && p.payload?.url) {
+          // Instagram attachments carry no caption: image first, then the caption as its own message
+          externalId = await igSend({ attachment: { type: "image", payload: { url: p.payload.url } } });
+          if (p.body) await igSend({ text: String(p.body).slice(0, 1000) });
+        } else {
+          const text = p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? "");
+          externalId = await igSend({ text: text.slice(0, 1000) });
+        }
+        await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: externalId, p_error: null });
       }
       sent++;
     } catch (e) {

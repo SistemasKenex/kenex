@@ -245,3 +245,15 @@ Permisos: admin de plataforma todo. Admin de país y supervisor: solo su país, 
 1. En Resend → Domains: agregar el dominio (p. ej. `kenextrading.com` o un subdominio como `mail.kenextrading.com`), cargar los registros DNS (SPF/DKIM, y DMARC recomendado) y esperar a "Verified".
 2. `npx supabase secrets set --project-ref pfmorgdfdalskqetysax "RESEND_FROM=Kenex Service <no-reply@DOMINIO>"` (con `SUPABASE_ACCESS_TOKEN` en el entorno).
 3. Listo: la función lee el secreto en cada invocación, **no hace falta redesplegar**. Las invitaciones pendientes se mandan con "Reenviar".
+
+## Imágenes desde el inbox (motor + admin web) · 5-dic-2026
+
+La persona que atiende (conversación tomada, IA en pausa) puede responder con una imagen: botón de clip, pegar (Ctrl+V) o arrastrar al compositor. El navegador la reduce a JPEG ≤ 1600 px (`prepareImage`, el mismo del chat público); el texto del compositor va como comentario opcional.
+
+**`send-message` (JWT del usuario; RLS decide si ve la conversación, igual que el texto):**
+- `{action:'upload_url', conversation_id, mime, bytes}` → `{upload_url, storage_path, content_type, expires_in}`. Solo imágenes JPG/PNG/WebP ≤ 8 MB (`checkUpload`). La URL firmada la crea el service role **después** de comprobar acceso; no se abrió ninguna política de `insert` en Storage. Ruta: `inbox/<PAÍS>/<conversation_id>/<uuid>.<ext>` (con país, pensando en las firmas por país del pendiente 2).
+- `{conversation_id, client_msg_id, kind:'image', storage_path, text?}` → `{message}`. Valida que la ruta sea exactamente de esa conversación y país, que el objeto exista en Storage y su tamaño/mime **según Storage** (no lo que dice el navegador). Inserta `messages` (`kind='image'`, `body` = comentario o null, `payload.media = {mime, bytes}`) y la fila `media` (`source='inbox'`), la misma forma que las imágenes del cliente: el inbox la muestra por `media_select` y el chat público por `poll` (`payload.media_url` firmada).
+- Reintento: el admin conserva `client_msg_id` y `storage_path`; un segundo envío devuelve `{duplicate:true}` sin subir ni insertar de nuevo. Errores en español en `error` (400 ruta ajena/formato, 409 no subida, 413 comentario > 1.000 o > 8 MB).
+- `{conversation_id, client_msg_id, text}` (texto) no cambia.
+
+**WhatsApp / Instagram (`flushOutbox`):** el outbox guarda `{kind:'image', body, payload:{storage_path}}`, no una URL; la firma (24 h) se crea al enviar, así un reintento nunca manda un link vencido. WhatsApp: `type:'image'` con `caption`. Instagram: adjunto `image` y, si hay comentario, un segundo mensaje de texto (IG no admite pie de foto). Sin probar con Meta real (faltan tokens). Las funciones que también vacían el outbox (`meta-webhook`, `agent-turn`) deben redesplegarse con este `_shared/meta.ts` antes de activar los canales.

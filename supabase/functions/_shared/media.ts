@@ -59,6 +59,28 @@ export function mediaPath(channel: "webchat" | "whatsapp", conversationId: strin
   return `${channel}/${conversationId}/${crypto.randomUUID()}.${ext}`;
 }
 
+/** Images a person sends from the admin inbox: inbox/<COUNTRY>/<conversation_id>/<uuid>.<ext> (country-scoped). */
+export function inboxMediaPath(country: string, conversationId: string, ext: string): string {
+  return `inbox/${country}/${conversationId}/${crypto.randomUUID()}.${ext}`;
+}
+
+/** True only for a path created by inboxMediaPath for this exact country and conversation (images only). */
+export function isInboxMediaPath(path: string, country: string, conversationId: string): boolean {
+  if (!/^[A-Z]{2}$/.test(country) || !/^[0-9a-f-]{36}$/.test(conversationId)) return false;
+  return new RegExp(`^inbox/${country}/${conversationId}/[0-9a-f-]{36}\\.(jpg|png|webp)$`).test(path);
+}
+
+/** Size and mime of an object as Storage recorded them (not what the browser declared); null if it does not exist. */
+export async function storedObjectInfo(path: string): Promise<{ bytes: number; mime: string } | null> {
+  const slash = path.lastIndexOf("/");
+  const { data, error } = await serviceClient().storage.from(BUCKET).list(path.slice(0, slash), { search: path.slice(slash + 1), limit: 5 });
+  if (error) throw new Error(`storage list: ${error.message}`);
+  const obj = (data ?? []).find((o) => o.name === path.slice(slash + 1));
+  if (!obj) return null;
+  const md = (obj.metadata ?? {}) as { size?: number; mimetype?: string };
+  return { bytes: Number(md.size ?? 0), mime: baseMime(md.mimetype) };
+}
+
 /** Signed upload URL (valid 2 h). The browser PUTs the raw file with its Content-Type. */
 export async function signedUpload(path: string): Promise<{ upload_url: string; token: string }> {
   const { data, error } = await serviceClient().storage.from(BUCKET).createSignedUploadUrl(path);

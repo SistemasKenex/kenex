@@ -28,7 +28,7 @@ export interface WebchatTransport {
 export type MediaKind = 'audio' | 'image';
 
 /** PUT to a signed Storage upload URL with progress (fetch has no upload progress). */
-function xhrPut(url: string, file: Blob, mime: string, onProgress?: (f: number) => void): Promise<void> {
+export function xhrPut(url: string, file: Blob, mime: string, onProgress?: (f: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('PUT', url);

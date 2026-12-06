@@ -2,6 +2,7 @@
 import type { TablesUpdate } from '../database.types';
 import { supabase } from '../supabase/client';
 import { uuid } from '../format';
+import { xhrPut } from '../webchat/adapter';
 import type { Page } from '../hooks';
 import type {
   ChannelKind,
@@ -152,6 +153,53 @@ export async function sendReply(conversationId: string, text: string): Promise<v
     body: { conversation_id: conversationId, text, client_msg_id: uuid() },
   });
   if (error) throw error;
+}
+/** Invokes an Edge Function and surfaces its Spanish `error` (supabase-js only says "non-2xx" otherwise). */
+async function invokeFn<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().functions.invoke(name, { body });
+  if (error) {
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      const j = (await ctx.json().catch(() => null)) as { error?: string } | null;
+      if (j?.error) throw new Error(j.error);
+    }
+    throw error;
+  }
+  return data as T;
+}
+/**
+ * Image reply from the inbox: upload once (signed URL from send-message after it checks access), then send.
+ * `pending` keeps the storage path and client_msg_id so a retry never uploads or inserts twice.
+ */
+export interface PendingImage {
+  clientMsgId: string;
+  storagePath: string | null;
+}
+export async function sendImageReply(
+  conversationId: string,
+  file: Blob,
+  caption: string,
+  pending: PendingImage,
+  onProgress?: (f: number) => void,
+): Promise<void> {
+  if (!pending.storagePath) {
+    const up = await invokeFn<{ upload_url: string; storage_path: string; content_type: string }>('send-message', {
+      action: 'upload_url',
+      conversation_id: conversationId,
+      mime: file.type || 'image/jpeg',
+      bytes: file.size,
+    });
+    await xhrPut(up.upload_url, file, up.content_type, onProgress);
+    pending.storagePath = up.storage_path;
+  }
+  onProgress?.(1);
+  await invokeFn('send-message', {
+    conversation_id: conversationId,
+    client_msg_id: pending.clientMsgId,
+    kind: 'image',
+    storage_path: pending.storagePath,
+    text: caption || undefined,
+  });
 }
 /** Internal note: private message inserted directly (needs an insert policy for kind='note'; see CAMBIOS-CONTRATO). */
 export async function addNote(c: Pick<Conversation, 'id' | 'country'>, userId: string, text: string): Promise<void> {

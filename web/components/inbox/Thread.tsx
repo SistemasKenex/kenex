@@ -16,14 +16,27 @@ import {
   fetchNewerMessages,
   moveStage,
   releaseToAi,
+  sendImageReply,
   sendReply,
+  type PendingImage,
   setStatus,
   takeConversation,
   type MsgCursor,
 } from '@/lib/data/conversations';
 import type { StageWithPipeline } from '@/lib/data/stages';
 import { StagePicker } from './StagePicker';
+import { prepareImage } from '../public/Media';
+import { uuid } from '@/lib/format';
 import { dateLabel, errMsg, minutesSince, waitTxt } from '@/lib/format';
+
+/** Image waiting in the composer. `pending` survives failures so a retry reuses the upload and the client_msg_id. */
+interface ComposerImage {
+  blob: Blob;
+  url: string;
+  pending: PendingImage;
+  progress: number | null;
+  failed: boolean;
+}
 import { brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
@@ -46,6 +59,10 @@ export function Thread({ conv, stages, onChanged }: Props) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [img, setImg] = useState<ComposerImage | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [stageMove, setStageMove] = useState<StageWithPipeline | null>(null);
   const [lostReason, setLostReason] = useState(LOST_REASONS[0]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -220,7 +237,52 @@ export function Thread({ conv, stages, onChanged }: Props) {
   const resolve = () =>
     act(() => setStatus(conv.id, conv.status === 'resolved' ? 'open' : 'resolved'), { status: conv.status === 'resolved' ? 'open' : 'resolved' }, conv.status === 'resolved' ? 'Conversación reabierta' : 'Conversación resuelta');
 
+  // ---------- image replies ----------
+  const clearImg = useCallback(() => {
+    setImg((x) => {
+      if (x) URL.revokeObjectURL(x.url);
+      return null;
+    });
+  }, []);
+  // a different conversation never inherits the image of the previous one
+  useEffect(() => clearImg, [conv.id, clearImg]);
+  const pickImage = async (file: File | null | undefined) => {
+    if (!file || sending) return;
+    setPreparing(true);
+    try {
+      const blob = await prepareImage(file);
+      setImg((x) => {
+        if (x) URL.revokeObjectURL(x.url);
+        return { blob, url: URL.createObjectURL(blob), pending: { clientMsgId: uuid(), storagePath: null }, progress: null, failed: false };
+      });
+      setMode('reply');
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setPreparing(false);
+    }
+  };
+  const sendImage = async () => {
+    if (!img || sending) return;
+    const caption = text.trim();
+    setSending(true);
+    setImg({ ...img, progress: 0, failed: false });
+    try {
+      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)));
+      clearImg();
+      setText('');
+      stickBottom.current = true;
+      catchUp();
+    } catch (e) {
+      setImg((x) => (x ? { ...x, progress: null, failed: true } : x));
+      toast(`No se envió la imagen: ${errMsg(e)}`, 'err');
+    } finally {
+      setSending(false);
+    }
+  };
+
   const send = async () => {
+    if (mode === 'reply' && img) return sendImage();
     const t = text.trim();
     if (!t || sending) return;
     setSending(true);
@@ -476,7 +538,49 @@ export function Thread({ conv, stages, onChanged }: Props) {
               <kbd>Ctrl</kbd>+<kbd>Enter</kbd> enviar
             </span>
           </div>
-          <div className={`cbox ${mode === 'note' ? 'note' : ''}`}>
+          <div
+            className={`cbox ${mode === 'note' ? 'note' : ''} ${dragOver ? 'drop' : ''}`}
+            onDragOver={(e) => {
+              if (mode !== 'reply' || !windowOpen || !e.dataTransfer.types.includes('Files')) return;
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              setDragOver(false);
+              if (mode !== 'reply' || !windowOpen) return;
+              const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/'));
+              if (!f) return;
+              e.preventDefault();
+              pickImage(f);
+            }}
+          >
+            {mode === 'reply' && (img || preparing) ? (
+              <div className={`cimg ${img?.failed ? 'failed' : ''}`} data-testid="composer-image">
+                {img ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- local blob preview
+                  <img src={img.url} alt="Imagen por enviar" />
+                ) : (
+                  <span className="ph">
+                    <Icon name="image" />
+                  </span>
+                )}
+                <div className="ci">
+                  <b>{preparing ? 'Preparando imagen…' : img?.failed ? 'No se envió · pulsa Enviar para reintentar' : img?.progress != null ? `Subiendo… ${Math.round(img.progress * 100)} %` : 'Imagen lista'}</b>
+                  <span className="faint">El texto de abajo va como comentario (opcional).</span>
+                  {img?.progress != null ? (
+                    <span className="cbar" role="progressbar" aria-label="Subiendo imagen" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(img.progress * 100)}>
+                      <i style={{ width: `${Math.round(img.progress * 100)}%` }} />
+                    </span>
+                  ) : null}
+                </div>
+                {img && !sending ? (
+                  <button type="button" className="iconbtn" onClick={clearImg} aria-label="Quitar imagen" title="Quitar imagen">
+                    <Icon name="x" size="sm" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <label className="sr" htmlFor="ta">
               {mode === 'note' ? 'Nota interna' : 'Respuesta'}
             </label>
@@ -491,8 +595,17 @@ export function Thread({ conv, stages, onChanged }: Props) {
                   send();
                 }
               }}
+              onPaste={(e) => {
+                if (mode !== 'reply' || !windowOpen) return;
+                const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/'));
+                if (!f) return;
+                e.preventDefault();
+                pickImage(f);
+              }}
               placeholder={
-                mode === 'note'
+                mode === 'reply' && img
+                  ? 'Comentario de la imagen (opcional)…'
+                  : mode === 'note'
                   ? 'Nota interna: solo la ve el equipo.'
                   : windowOpen
                     ? `Responder a ${name.split(' ')[0]} por ${CHANNEL_LABEL[conv.channel_kind]}…`
@@ -501,8 +614,38 @@ export function Thread({ conv, stages, onChanged }: Props) {
               disabled={mode === 'reply' && !windowOpen}
             />
             <div className="ctools">
+              {mode === 'reply' ? (
+                <>
+                  <button
+                    type="button"
+                    className="iconbtn"
+                    onClick={() => fileInput.current?.click()}
+                    disabled={!windowOpen || sending || preparing}
+                    aria-label="Adjuntar imagen"
+                    title="Adjuntar imagen (también puedes pegarla o arrastrarla)"
+                  >
+                    <Icon name="clip" size="sm" />
+                  </button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    data-testid="composer-file"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      pickImage(f);
+                    }}
+                  />
+                </>
+              ) : null}
               <span className="sp" />
-              <button className={`btn sm ${mode === 'note' ? 'notebtn' : 'pri'}`} onClick={send} disabled={sending || !text.trim() || (mode === 'reply' && !windowOpen)}>
+              <button
+                className={`btn sm ${mode === 'note' ? 'notebtn' : 'pri'}`}
+                onClick={send}
+                disabled={sending || preparing || (mode === 'reply' && img ? false : !text.trim()) || (mode === 'reply' && !windowOpen)}
+              >
                 <Icon name={mode === 'note' ? 'note' : 'send'} size="sm" />
                 {sending ? 'Enviando…' : mode === 'note' ? 'Guardar nota' : 'Enviar'}
               </button>
