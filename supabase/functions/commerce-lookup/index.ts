@@ -22,16 +22,25 @@ Deno.serve(async (req) => {
   if (contact.country !== "VE") return json(req, { orders: [], note: "Este país no tiene Odoo conectado." });
 
   let refs: string[] = [];
-  const linked = new Map<string, { by: string | null; at: string }>();
+  const linked = new Map<string, { by: string | null; at: string; source: string; matched_by: string | null }>();
   if (body.conversation_id) {
     const { data: conv } = await db.from("conversations").select("order_refs").eq("id", String(body.conversation_id)).maybeSingle();
     refs = conv?.order_refs ?? [];
     // orders assigned by hand (0453) go first; who assigned them is shown on the card
-    const { data: lk } = await db.from("conversation_orders").select("ref,linked_by,linked_at").eq("conversation_id", String(body.conversation_id)).order("linked_at");
+    const { data: lk } = await db.from("conversation_orders").select("ref,linked_by,linked_at,source,summary").eq("conversation_id", String(body.conversation_id)).order("linked_at");
     const ids = [...new Set((lk ?? []).map((r) => r.linked_by).filter(Boolean))];
     const { data: people } = ids.length ? await db.from("profiles").select("id,full_name").in("id", ids) : { data: [] };
     const nameOf = new Map((people ?? []).map((p: { id: string; full_name: string | null }) => [p.id, p.full_name]));
-    for (const r of lk ?? []) linked.set(r.ref, { by: r.linked_by ? nameOf.get(r.linked_by) ?? null : null, at: r.linked_at });
+    // source: manual (an advisor), auto (detected after a purchase link, 0455; matched_by telefono|correo|cedula|numero_de_orden),
+    // consulta (the customer asked about it and Nova found it, 0456)
+    for (const r of lk ?? []) {
+      linked.set(r.ref, {
+        by: r.linked_by ? nameOf.get(r.linked_by) ?? null : null,
+        at: r.linked_at,
+        source: String(r.source ?? "manual"),
+        matched_by: (r.summary as { matched_by?: string } | null)?.matched_by ?? null,
+      });
+    }
     refs = [...linked.keys(), ...refs.filter((r: string) => !linked.has(r))];
   }
   try {
@@ -44,7 +53,7 @@ Deno.serve(async (req) => {
     }
     const orders = new Map<string, OrderRecord>();
     if (partnerIds.length) for (const o of await odoo.ordersForPartners(partnerIds, 8)) orders.set(o.ref, o);
-    const linkedOf = new Map<string, { by: string | null; at: string; ref: string }>();
+    const linkedOf = new Map<string, { by: string | null; at: string; ref: string; source: string; matched_by: string | null }>();
     for (const r of refs.slice(0, linked.size + 5)) {
       const o = await odoo.findOrderByRef(r);
       if (!o) continue;
@@ -75,7 +84,7 @@ Deno.serve(async (req) => {
         invoices: inv.invoices.map((i) => ({ number: i.number, date: i.date, payment: i.paymentStateEs })),
         dispatch: dp ? { agency: dp.agency, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: d.pickings[0].state === "done" ? "despachado del almacén" : "en preparación", date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
         url: null,
-        linked: linkedOf.has(o.ref) ? { ref: linkedOf.get(o.ref)!.ref, by: linkedOf.get(o.ref)!.by, at: linkedOf.get(o.ref)!.at } : null,
+        linked: linkedOf.get(o.ref) ?? null,
       });
     }
     return json(req, { orders: out, matched_by: contact.odoo_partner_id ? "odoo_partner_id" : partnerIds.length ? "phone" : refs.length ? "order_refs" : "none" });

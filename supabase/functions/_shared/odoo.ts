@@ -487,6 +487,42 @@ export class OdooCommerce {
     return [...out.values()].slice(0, limit);
   }
 
+  /**
+   * Orders a customer placed in a time window, found by what they gave in the chat (analytics auto-attribution, 0455).
+   * One query per kind of identifier so the caller knows what matched. Dates are UTC ISO strings. Read only.
+   */
+  async ordersByIdentity(
+    ids: { phones: string[]; emails: string[]; vats: string[] },
+    sinceUtc: string,
+    untilUtc: string,
+    limit = 5,
+  ): Promise<Array<OrderRecord & { matchedBy: "telefono" | "correo" | "cedula" }>> {
+    const odooTs = (iso: string) => iso.slice(0, 19).replace("T", " ");
+    const window = [["date_order", ">=", odooTs(sinceUtc)], ["date_order", "<=", odooTs(untilUtc)], ["state", "!=", "cancel"]];
+    const out = new Map<number, OrderRecord & { matchedBy: "telefono" | "correo" | "cedula" }>();
+    const or = (conds: unknown[][]): unknown[] => [...Array(Math.max(0, conds.length - 1)).fill("|"), ...conds];
+    const run = async (by: "telefono" | "correo" | "cedula", conds: unknown[][]) => {
+      if (!conds.length) return;
+      const rows = await this.odoo.searchRead("sale.order", [...or(conds), ...window], ORDER_FIELDS, limit, "date_order asc");
+      for (const r of rows) {
+        const o = this.toOrder(r);
+        if (!out.has(o.id)) out.set(o.id, { ...o, matchedBy: by });
+      }
+    };
+    const phones = [...new Set(ids.phones.map((p) => normalizePhoneVE(p)).filter((p): p is NonNullable<typeof p> => !!p))].slice(0, 3);
+    // foreign numbers (e.g. +57…) only match exactly in E.164
+    const intl = [...new Set(ids.phones.filter((p) => !normalizePhoneVE(p) && /^\+\d{8,15}$/.test(p.replace(/[\s().\-]/g, ""))).map((p) => p.replace(/[\s().\-]/g, "")))].slice(0, 2);
+    await run("telefono", [
+      ...phones.flatMap((p) => [["partner_id.phone_sanitized", "=", p.e164], ["partner_id.phone_mobile_search", "ilike", p.last10]]),
+      ...intl.map((p) => ["partner_id.phone_sanitized", "=", p]),
+    ]);
+    const emails = [...new Set(ids.emails.map((e) => e.trim().toLowerCase()).filter((e) => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e)))].slice(0, 3);
+    await run("correo", emails.map((e) => ["partner_id.email", "=ilike", e]));
+    const vats = [...new Set(ids.vats.map((v) => v.replace(/\D/g, "")).filter((v) => v.length >= 6 && v.length <= 10))].slice(0, 2);
+    await run("cedula", vats.map((v) => ["partner_id.vat", "ilike", v]));
+    return [...out.values()].slice(0, limit);
+  }
+
   /** Level-2 factor: last 4 digits of the cédula/RIF of the order's contact (or of the dispatch). Never returns the document. */
   async verifyDocLast4(order: OrderRecord, last4: string): Promise<boolean> {
     if (order.partnerId) {

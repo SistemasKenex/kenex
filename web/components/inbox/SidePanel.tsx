@@ -11,7 +11,15 @@ import { fetchContactPanel, fetchOrders, unlinkOdooOrder } from '@/lib/data/conv
 import { fetchProductsByRefs } from '@/lib/data/admin';
 import { errMsg, shortTime, usd } from '@/lib/format';
 import { STATUS_LABEL } from '@/lib/labels';
-import type { ConversationListItem } from '@/lib/types';
+import type { CommerceOrder, ConversationListItem } from '@/lib/types';
+
+const MATCHED_BY: Record<string, string> = { telefono: 'teléfono', correo: 'correo', cedula: 'cédula', numero_de_orden: 'número de orden' };
+/** Who tied the order to the conversation (0456): an advisor, the automatic detection after a purchase link, or the customer asking about it. */
+function linkedLabel(l: NonNullable<CommerceOrder['linked']>): string {
+  if (l.source === 'auto') return `Detectada sola${l.matched_by && MATCHED_BY[l.matched_by] ? ` (por ${MATCHED_BY[l.matched_by]})` : ''}`;
+  if (l.source === 'consulta') return 'La consultó el cliente';
+  return `Asignada${l.by ? ` por ${l.by}` : ''}`;
+}
 
 export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: ConversationListItem; onChanged?: () => void; onDeleteLead?: () => void }) {
   const s = useSession();
@@ -118,7 +126,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
               <div className="olinked">
                 <Icon name="link" size="xs" />
                 <span className="ell">
-                  Asignada{o.linked.by ? ` por ${o.linked.by}` : ''} · {shortTime(o.linked.at)}
+                  {linkedLabel(o.linked)} · {shortTime(o.linked.at)}
                 </span>
                 {canEditConv ? (
                   <button
@@ -175,7 +183,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
           </div>
         ))}
         {canEditConv && conv.country === 'VE' ? (
-          <OrderLinker conversationId={conv.id} linkedRefs={(orders.data ?? []).filter((o) => o.linked).map((o) => o.ref.toUpperCase())} onLinked={orders.reload} />
+          <OrderLinker conversationId={conv.id} linkedRefs={(orders.data ?? []).filter((o) => o.linked && o.linked.source !== 'consulta').map((o) => o.ref.toUpperCase())} onLinked={orders.reload} />
         ) : null}
       </div>
 

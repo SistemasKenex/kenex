@@ -13,7 +13,12 @@ import { useAsync } from '@/lib/hooks';
 import { fetchAnalytics } from '@/lib/data/admin';
 import { fmt, usd } from '@/lib/format';
 import { AI_OUTCOME_LABEL, brandLabel, CHANNEL_LABEL, handoffReasonLabel, VERTICAL_SHORT } from '@/lib/labels';
-import type { AiOutcome, Analytics, AnalyticsAdvisor, AnalyticsKN, ChannelKind, Vertical } from '@/lib/types';
+import type { AiOutcome, Analytics, AnalyticsAdvisor, AnalyticsDigest, AnalyticsKN, ChannelKind, KbGap, KbGapInsight, Vertical } from '@/lib/types';
+import { fetchDigestRecipients, fetchDigests, fetchKbGaps, fetchLastGapInsight, runDigest, runGapInsight, saveDigestRecipients } from '@/lib/data/analytics';
+import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
+import { errMsg } from '@/lib/format';
+import Link from 'next/link';
+import { useToast } from '../ui';
 
 // ───────────────────────── period ─────────────────────────
 type PeriodKey = 'hoy' | '7' | '30' | '90' | 'mes' | 'mes_ant' | 'custom';
@@ -108,16 +113,19 @@ const channelLabel = (k: string) => CHANNEL_LABEL[k as ChannelKind] ?? k;
 const DOW = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
 // ───────────────────────── tabs ─────────────────────────
-type Tab = 'resumen' | 'ia' | 'asesores' | 'tiempos' | 'ventas' | 'postventa' | 'satisfaccion' | 'temas';
+type Tab = 'resumen' | 'ia' | 'asesores' | 'turnos' | 'tiempos' | 'ventas' | 'postventa' | 'satisfaccion' | 'temas' | 'sinrespuesta' | 'semanal';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'resumen', label: 'Resumen' },
   { key: 'ia', label: 'Agente IA' },
   { key: 'asesores', label: 'Asesores' },
+  { key: 'turnos', label: 'Turnos' },
   { key: 'tiempos', label: 'Tiempos' },
   { key: 'ventas', label: 'Ventas' },
   { key: 'postventa', label: 'Postventa y garantías' },
   { key: 'satisfaccion', label: 'Satisfacción' },
   { key: 'temas', label: 'Temas y productos' },
+  { key: 'sinrespuesta', label: 'Sin respuesta' },
+  { key: 'semanal', label: 'Resumen semanal' },
 ];
 
 export function AnaliticaView() {
@@ -144,9 +152,14 @@ export function AnaliticaView() {
             Cada indicador se compara con el periodo anterior de la misma duración.
           </p>
         </div>
-        <button className="iconbtn" onClick={q.reload} aria-label="Actualizar analítica">
-          <Icon name="refresh" size="sm" />
-        </button>
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn sm" onClick={() => a && exportAnalytics(a, s.brand)} disabled={!a} title="Descarga todo el periodo en un Excel con una hoja por sección">
+            <Icon name="download" size="sm" /> Exportar a Excel
+          </button>
+          <button className="iconbtn" onClick={q.reload} aria-label="Actualizar analítica">
+            <Icon name="refresh" size="sm" />
+          </button>
+        </div>
       </div>
 
       <div className="an-bar">
@@ -206,11 +219,14 @@ export function AnaliticaView() {
           {tab === 'resumen' ? <Resumen a={a} /> : null}
           {tab === 'ia' ? <AgenteIA a={a} /> : null}
           {tab === 'asesores' ? <Asesores a={a} /> : null}
+          {tab === 'turnos' ? <Turnos a={a} /> : null}
           {tab === 'tiempos' ? <Tiempos a={a} /> : null}
           {tab === 'ventas' ? <Ventas a={a} /> : null}
           {tab === 'postventa' ? <Postventa a={a} /> : null}
           {tab === 'satisfaccion' ? <Satisfaccion a={a} /> : null}
           {tab === 'temas' ? <Temas a={a} /> : null}
+          {tab === 'sinrespuesta' ? <SinRespuesta a={a} /> : null}
+          {tab === 'semanal' ? <Semanal /> : null}
         </div>
       ) : null}
     </div>
@@ -374,7 +390,7 @@ function Resumen({ a }: { a: Analytics }) {
         />
         <Tile k="Ventas ganadas" v={fmt(k.won)} sub={`${money(k.won_usd)} en carrito`} delta={<Delta cur={k.won} prev={p.won} days={d} />} />
         <Tile k="Links de compra" v={fmt(k.links)} sub={`${money(k.links_usd)} · ${fmt(k.links_convs)} conversaciones`} delta={<Delta cur={k.links_usd} prev={p.links_usd} days={d} />} />
-        <Tile k="Pedidos asignados" v={fmt(k.orders)} sub={`${money(k.orders_usd)} asignados en Odoo`} delta={<Delta cur={k.orders_usd} prev={p.orders_usd} days={d} />} />
+        <Tile k="Pedidos" v={fmt(k.orders)} sub={`${money(k.orders_usd)} en Odoo, asignados o detectados`} delta={<Delta cur={k.orders_usd} prev={p.orders_usd} days={d} />} />
         <Tile
           k="Costo de la IA"
           v={aiMoney(k.ai_cost)}
@@ -1062,7 +1078,7 @@ function Ventas({ a }: { a: Analytics }) {
         <Tile
           k="Ticket promedio"
           v={s.orders && Number(s.orders_usd) ? money(Number(s.orders_usd) / s.orders) : s.won && Number(s.won_usd) ? money(Number(s.won_usd) / s.won) : '—'}
-          sub={s.orders ? 'por pedido asignado' : s.won && Number(s.won_usd) ? 'por venta ganada' : 'sin montos en el periodo'}
+          sub={s.orders ? 'por pedido' : s.won && Number(s.won_usd) ? 'por venta ganada' : 'sin montos en el periodo'}
         />
         <Tile k="Pago asistido" v={fmt(s.pago_asistido)} sub="traspasos para cobrar con un asesor" />
       </div>
@@ -1138,8 +1154,10 @@ function Ventas({ a }: { a: Analytics }) {
         </Card>
       </div>
       <p className="faint an-note">
-        Pedidos: los que un asesor asignó a la conversación desde la ficha (buscador de Odoo)
-        {s.orders_auto ? ` y ${fmt(s.orders_auto)} detectados automáticamente` : ''}. Montos en Bs. convertidos a la tasa BCV del día de la asignación. Venta ganada: la conversación pasó a la etapa
+        Pedidos: los que un asesor asignó a la conversación desde la ficha (buscador de Odoo) y los que el sistema detecta solo cada 30 minutos: pedidos de Odoo
+        hechos hasta 7 días después de un link de compra, con el mismo teléfono, correo o cédula del cliente, o con el número de orden que dio en el chat
+        {s.orders_auto ? ` (${fmt(s.orders_auto)} detectados así en el periodo)` : ''}. Las órdenes que el cliente solo consultó (estado, factura) no cuentan como venta: están en
+        Postventa. Montos en Bs. convertidos a la tasa BCV del día de la asignación. Venta ganada: la conversación pasó a la etapa
         Ganada; su monto es el carrito de la conversación.
       </p>
     </>
@@ -1152,8 +1170,22 @@ const SERVICE_TITLE: Record<string, string> = {
   garantias: 'Garantías',
 };
 function Postventa({ a }: { a: Analytics }) {
-  if (!a.service.length) return <Empty icon="truck" title="Sin embudos de postventa ni garantías activos" />;
+  const so = a.service_orders ?? { n: 0, convs: 0 };
+  const consultas = (
+    <div className="an-tiles">
+      <Tile k="Órdenes consultadas" v={fmt(so.n)} sub={`${fmt(so.convs)} conversaciones en las que el cliente preguntó por su orden con el número`} />
+    </div>
+  );
+  if (!a.service.length)
+    return (
+      <>
+        {consultas}
+        <Empty icon="truck" title="Sin embudos de postventa ni garantías activos" />
+      </>
+    );
   return (
+    <>
+    {consultas}
     <div className="an-grid">
       {a.service.map((v) => {
         const st = v.stages ?? [];
@@ -1195,6 +1227,7 @@ function Postventa({ a }: { a: Analytics }) {
         );
       })}
     </div>
+    </>
   );
 }
 function MiniBar({ n, max, color }: { n: number; max: number; color: string }) {
@@ -1295,4 +1328,667 @@ function Temas({ a }: { a: Analytics }) {
       </Card>
     </div>
   );
+}
+
+// ───────────────────────── Turnos (0455) ─────────────────────────
+/** 24 hourly groups, one bar per series, one y-scale (same unit across series). */
+function HourBars({ series, fmtV = (n: number) => fmt(n, n % 1 ? 1 : 0), label }: { series: { key: string; label: string; color: string; values: (number | null)[] }[]; fmtV?: (n: number) => string; label: string }) {
+  const W = 1100,
+    H = 150,
+    padL = 34,
+    padB = 20,
+    padT = 6;
+  const max = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
+  const top = niceCeil(max || 1);
+  const cw = (W - padL) / 24;
+  const gw = Math.min(30, cw * 0.78);
+  const bw = Math.max(2, (gw - (series.length - 1) * 2) / series.length);
+  const ih = H - padB - padT;
+  const y = (v: number) => padT + ih - (v / top) * ih;
+  return (
+    <div className="chart">
+      {series.length > 1 ? (
+        <div className="an-legend">
+          {series.map((s) => (
+            <span key={s.key}>
+              <i style={{ background: s.color }} /> {s.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+        <g className="grid">
+          {[0, top / 2, top].map((t) => (
+            <g key={t}>
+              <line x1={padL} x2={W} y1={y(t)} y2={y(t)} />
+              <text x={padL - 6} y={y(t) + 4} textAnchor="end">
+                {max > 0 ? fmtV(t) : t === 0 ? '0' : ''}
+              </text>
+            </g>
+          ))}
+        </g>
+        {Array.from({ length: 24 }, (_, h) => {
+          const x0 = padL + h * cw + (cw - gw) / 2;
+          const tip = `${h}:00–${h + 1}:00 · ` + series.map((s) => `${s.label}: ${s.values[h] == null ? '—' : fmtV(Number(s.values[h]))}`).join(' · ');
+          return (
+            <g key={h}>
+              <rect x={padL + h * cw} y={padT} width={cw} height={ih} fill="transparent">
+                <title>{tip}</title>
+              </rect>
+              {series.map((s, i) => {
+                const v = Number(s.values[h] ?? 0);
+                if (v <= 0) return null;
+                const hh = Math.max(1.5, (v / top) * ih);
+                return <rect key={s.key} x={x0 + i * (bw + 2)} y={padT + ih - hh} width={bw} height={hh} rx={2} fill={s.color} pointerEvents="none" />;
+              })}
+              {h % 2 === 0 ? (
+                <text x={padL + h * cw + cw / 2} y={H - 5} textAnchor="middle">
+                  {h}
+                </text>
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function Turnos({ a }: { a: Analytics }) {
+  const [table, setTable] = useState(false);
+  const st = a.staffing;
+  const activeDays = Math.max(1, (a.daily ?? []).filter((d) => d.convs > 0).length);
+  const pDays = st.presence_days;
+  const rows = st.hours.map((x) => ({
+    h: x.h,
+    inbound: x.inbound / activeDays,
+    handoffs: x.handoffs / activeDays,
+    writers: x.writers / activeDays,
+    online: pDays ? x.online / pDays : null,
+  }));
+  const peak = [...rows].sort((p, q) => q.handoffs - p.handoffs)[0];
+  // uncovered: people are needed (handoffs) but nobody is connected (or, without presence history, nobody wrote)
+  const uncovered = rows.filter((r) => r.handoffs > 0 && (r.online != null ? r.online < 0.5 : r.writers < 0.5));
+  const since = st.presence_since ? new Date(st.presence_since).toLocaleString('es-VE', { timeZone: a.tz, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : null;
+  return (
+    <>
+      <div className="an-tiles">
+        <Tile k="Hora pico de traspasos" v={peak && peak.handoffs > 0 ? `${peak.h}:00` : '—'} sub={peak && peak.handoffs > 0 ? `${fmt(peak.handoffs, 1)} traspasos por día en esa hora` : 'Sin traspasos en el periodo'} />
+        <Tile
+          k="Horas sin cobertura"
+          v={fmt(uncovered.length)}
+          sub={
+            uncovered.length
+              ? `con traspasos y sin asesor ${pDays ? 'conectado' : 'escribiendo'}: ${uncovered
+                  .map((r) => `${r.h}:00`)
+                  .slice(0, 6)
+                  .join(', ')}${uncovered.length > 6 ? '…' : ''}`
+              : 'Todas las horas con traspasos tuvieron asesor'
+          }
+          tone={uncovered.length ? 'warn' : undefined}
+        />
+        <Tile k="Días con actividad" v={fmt(activeDays)} sub="los promedios por hora se dividen entre estos días" />
+        <Tile k="Conexión registrada desde" v={since ?? '—'} sub={pDays ? `${fmt(pDays)} ${pDays === 1 ? 'día' : 'días'} con registro en el periodo` : st.presence_since ? 'Ningún asesor se ha conectado en el periodo desde entonces: se muestra quién escribió' : 'Aún sin registro: se muestra quién escribió'} />
+      </div>
+      <Card title="Demanda y asesores por hora" sub="Promedio por día. Traspasos = conversaciones que necesitan a una persona." action={<TableToggle on={table} set={setTable} />}>
+        {table ? (
+          <div className="tbl-wrap" style={{ maxHeight: 440 }}>
+            <table className="t an-t">
+              <thead>
+                <tr>
+                  <th>Hora</th>
+                  <th className="r">Mensajes de clientes</th>
+                  <th className="r">Traspasos</th>
+                  <th className="r">Asesores conectados</th>
+                  <th className="r">Asesores que escribieron</th>
+                  <th className="r">Traspasos por asesor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const staff = r.online ?? r.writers;
+                  return (
+                    <tr key={r.h} className={uncovered.includes(r) ? 'an-warnrow' : ''} style={{ cursor: 'default' }}>
+                      <td>
+                        {r.h}:00–{r.h + 1}:00
+                      </td>
+                      <td className="r tnum">{fmt(r.inbound, 1)}</td>
+                      <td className="r tnum">{fmt(r.handoffs, 1)}</td>
+                      <td className="r tnum">{r.online == null ? '—' : fmt(r.online, 1)}</td>
+                      <td className="r tnum">{fmt(r.writers, 1)}</td>
+                      <td className="r tnum">{r.handoffs ? (staff > 0 ? fmt(r.handoffs / staff, 1) : 'sin asesor') : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <>
+            <h4 className="an-h4">Traspasos por hora</h4>
+            <HourBars label="Traspasos por hora, promedio por día" series={[{ key: 'handoffs', label: 'Traspasos', color: 'var(--s2)', values: rows.map((r) => r.handoffs) }]} />
+            <h4 className="an-h4">Asesores por hora</h4>
+            <HourBars
+              label="Asesores conectados y que escribieron, por hora"
+              series={[
+                ...(pDays ? [{ key: 'online', label: 'Conectados (promedio)', color: 'var(--s1)', values: rows.map((r) => r.online) }] : []),
+                { key: 'writers', label: 'Escribieron a clientes (promedio)', color: 'var(--s3)', values: rows.map((r) => r.writers) },
+              ]}
+            />
+          </>
+        )}
+      </Card>
+      <p className="faint an-note">
+        La conexión de los asesores se registra cada 5 minutos desde el 6-dic (antes solo se sabía quién estaba conectado en ese momento). Cuenta a los asesores y supervisores del país; las cuentas de prueba no cuentan. «Escribieron» = asesores que mandaron al menos un mensaje a un cliente en esa hora.
+      </p>
+    </>
+  );
+}
+
+// ───────────────────────── Sin respuesta (0455) ─────────────────────────
+const GAP_KIND: Record<KbGap['kind'], { label: string; pill: string }> = {
+  traspaso: { label: 'Traspaso por falta de información', pill: 'warn' },
+  catalogo: { label: 'Producto no encontrado', pill: 'info' },
+  kb: { label: 'Sin resultado en la base', pill: 'line' },
+  sin_dato: { label: 'Nova no tenía el dato', pill: 'bad' },
+};
+const GAP_KINDS = Object.keys(GAP_KIND) as KbGap['kind'][];
+const dt = (s: string, tz: string) => new Date(s).toLocaleString('es-VE', { timeZone: tz, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+function SinRespuesta({ a }: { a: Analytics }) {
+  const s = useSession();
+  const toast = useToast();
+  const gaps = useAsync(() => fetchKbGaps(s.country, s.brand, a.from, a.to), [s.country, s.brand, a.from, a.to], []);
+  const last = useAsync(() => fetchLastGapInsight(s.country, s.brand, a.from, a.to), [s.country, s.brand, a.from, a.to], null);
+  const [busy, setBusy] = useState(false);
+  const [fresh, setFresh] = useState<KbGapInsight | null>(null);
+  const [kind, setKind] = useState<KbGap['kind'] | 'all'>('all');
+  const ins = fresh ?? last.data;
+  const list = gaps.data ?? [];
+  const byNumber = new Map(list.map((g) => [g.number, g.conversation_id]));
+  async function group() {
+    setBusy(true);
+    try {
+      setFresh(await runGapInsight(s.country, s.brand, a.from, a.to));
+      toast('Listo: casos agrupados por tema');
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const shown = kind === 'all' ? list : list.filter((g) => g.kind === kind);
+  return (
+    <>
+      <div className="an-tiles">
+        <Tile k="Casos en el periodo" v={fmt(list.length)} sub="preguntas que Nova no pudo responder bien" />
+        {GAP_KINDS.map((k) => (
+          <Tile key={k} k={GAP_KIND[k].label} v={fmt(list.filter((g) => g.kind === k).length)} />
+        ))}
+      </div>
+      <Card
+        title="Qué falta en la base de conocimiento"
+        sub={ins ? `Agrupado con IA el ${dt(ins.created_at, a.tz)} sobre ${fmt(ins.n_items)} casos` : 'Agrupa los casos del periodo por tema para cargarlos a la base de conocimiento'}
+        action={
+          <button className="btn sm pri" onClick={group} disabled={busy || list.length < 3} title={list.length < 3 ? 'Hacen falta al menos 3 casos' : undefined}>
+            <Icon name="spark" size="sm" /> {busy ? 'Agrupando…' : ins ? 'Volver a agrupar' : 'Agrupar con IA'}
+          </button>
+        }
+      >
+        {ins ? (
+          <>
+            <p style={{ fontSize: 13, margin: '0 0 10px' }}>{ins.result.resumen}</p>
+            {ins.result.temas.length ? (
+              <div className="tbl-wrap">
+                <table className="t an-t an-wrap">
+                  <thead>
+                    <tr>
+                      <th>Tema</th>
+                      <th className="r">Veces</th>
+                      <th>Lo que preguntan</th>
+                      <th>Qué documentar</th>
+                      <th>Ver</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ins.result.temas.map((t) => (
+                      <tr key={t.tema} style={{ cursor: 'default' }}>
+                        <td>
+                          <b>{t.tema}</b>
+                        </td>
+                        <td className="r tnum">{fmt(t.veces)}</td>
+                        <td className="faint">{t.ejemplos.map((e) => `«${e}»`).join(' ')}</td>
+                        <td>{t.que_documentar}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          {t.conversaciones.slice(0, 3).map((n) => {
+                            const id = byNumber.get(n);
+                            return id ? (
+                              <Link key={n} href={`/inbox?c=${id}`} className="an-convlink">
+                                #{n}
+                              </Link>
+                            ) : (
+                              <span key={n} className="faint an-convlink">
+                                #{n}
+                              </span>
+                            );
+                          })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {ins.result.productos_pedidos.length ? (
+              <>
+                <h4 className="an-h4">Productos que piden y el catálogo no encontró</h4>
+                <Bars rows={ins.result.productos_pedidos.map((p) => ({ k: p.producto, n: p.veces }))} color="var(--s2)" labelW={260} />
+              </>
+            ) : null}
+          </>
+        ) : last.loading ? (
+          <Loading inline />
+        ) : (
+          <div className="faint an-empty">Todavía no se agrupó este periodo.</div>
+        )}
+      </Card>
+      <Card
+        title="Casos"
+        sub="La pregunta del cliente y lo que pasó. Abre la conversación para ver el contexto."
+        action={
+          <select className="sel" value={kind} onChange={(e) => setKind(e.target.value as KbGap['kind'] | 'all')} aria-label="Tipo de caso" style={{ height: 28 }}>
+            <option value="all">Todos los tipos</option>
+            {GAP_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {GAP_KIND[k].label}
+              </option>
+            ))}
+          </select>
+        }
+      >
+        {gaps.error ? <ErrorState compact error={gaps.error} onRetry={gaps.reload} /> : null}
+        {gaps.loading && !gaps.data ? <Loading inline /> : null}
+        {shown.length ? (
+          <div className="tbl-wrap" style={{ maxHeight: 520 }}>
+            <table className="t an-t an-wrap">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Tipo</th>
+                  <th>Pregunta del cliente</th>
+                  <th>Detalle</th>
+                  <th>Conversación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((g, i) => (
+                  <tr key={`${g.conversation_id}-${g.at}-${i}`} style={{ cursor: 'default' }}>
+                    <td className="tnum" style={{ whiteSpace: 'nowrap' }}>
+                      {dt(g.at, a.tz)}
+                    </td>
+                    <td>
+                      <span className={`pill ${GAP_KIND[g.kind].pill}`}>{GAP_KIND[g.kind].label}</span>
+                    </td>
+                    <td>{g.question ?? '—'}</td>
+                    <td className="faint">{g.kind === 'catalogo' || g.kind === 'kb' ? `Buscó: «${g.detail ?? ''}»` : (g.detail ?? '—')}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <Link href={`/inbox?c=${g.conversation_id}`} className="an-convlink">
+                        #{g.number}
+                      </Link>
+                      {g.brand ? <span className="faint"> · {brandLabel(g.brand)}</span> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : !gaps.loading ? (
+          <div className="faint an-empty">Sin casos en el periodo.</div>
+        ) : null}
+      </Card>
+    </>
+  );
+}
+
+// ───────────────────────── Resumen semanal (0455) ─────────────────────────
+const EMAIL_STATUS: Record<string, string> = {
+  sent: 'enviado por correo',
+  not_requested: 'sin envío por correo',
+  no_recipients: 'sin destinatarios configurados',
+  not_configured: 'correo sin configurar en el servidor',
+  sender_unverified: 'correo pendiente: falta verificar el dominio del remitente',
+};
+const emailStatus = (s: string | null) => (s ? (EMAIL_STATUS[s] ?? (s.startsWith('parcial') ? 'enviado a una parte de los destinatarios' : `correo con error (${s.replace(/^error: /, '')})`)) : 'sin envío por correo');
+
+function Semanal() {
+  const s = useSession();
+  const toast = useToast();
+  const list = useAsync(() => fetchDigests(s.country), [s.country], []);
+  const recips = useAsync(() => fetchDigestRecipients(s.country), [s.country], []);
+  const [sel, setSel] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sendMail, setSendMail] = useState(false);
+  const [edit, setEdit] = useState<string | null>(null);
+  const digests = list.data ?? [];
+  const d: AnalyticsDigest | undefined = digests.find((x) => x.id === sel) ?? digests[0];
+  async function generate() {
+    setBusy(true);
+    try {
+      const r = await runDigest(s.country, '', '', sendMail);
+      toast(sendMail ? `Resumen generado · ${emailStatus(r.email_status)}` : 'Resumen generado');
+      setSel(r.id);
+      list.reload();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveRecips() {
+    const emails = (edit ?? '')
+      .split(/[\s,;]+/)
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean);
+    const bad = emails.find((e) => !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(e));
+    if (bad) return toast(`Correo no válido: ${bad}`, 'err');
+    try {
+      await saveDigestRecipients(s.country, [...new Set(emails)]);
+      toast('Destinatarios guardados');
+      setEdit(null);
+      recips.reload();
+    } catch (e) {
+      toast(`${errMsg(e)} (solo el administrador de la plataforma cambia esta lista)`, 'err');
+    }
+  }
+  const k = d?.data?.kpis;
+  return (
+    <>
+      <div className="an-bar">
+        <button className="btn sm pri" onClick={generate} disabled={busy}>
+          <Icon name="spark" size="sm" /> {busy ? 'Generando…' : 'Generar ahora (últimos 7 días)'}
+        </button>
+        <label className="row" style={{ gap: 6, fontSize: 12.5 }}>
+          <input type="checkbox" checked={sendMail} onChange={(e) => setSendMail(e.target.checked)} /> enviarlo también por correo
+        </label>
+        <span className="faint" style={{ fontSize: 12 }}>
+          Se genera solo cada lunes a las 8:00 a. m. con la semana anterior (lunes a domingo).
+        </span>
+      </div>
+      {list.error ? <ErrorState compact error={list.error} onRetry={list.reload} /> : null}
+      {list.loading && !list.data ? <Loading inline /> : null}
+      {d ? (
+        <div className="an-grid an-sem">
+          <Card
+            title={d.narrative?.titular ?? `Semana del ${dayLabel(d.date_from)} al ${dayLabel(d.date_to)}`}
+            sub={`Del ${dayLabel(d.date_from)} al ${dayLabel(d.date_to)} · ${d.created_by ? 'generado a mano' : 'automático'} · ${emailStatus(d.email_status)}${d.emailed_to?.length ? ` (${d.emailed_to.join(', ')})` : ''}`}
+          >
+            {k ? (
+              <div className="an-tiles" style={{ marginBottom: 10 }}>
+                <Tile k="Conversaciones" v={fmt(k.convs)} />
+                <Tile k="Solo Nova" v={pctTxt(pct(k.ai_only, k.convs))} />
+                <Tile k="1.ª respuesta humana" v={dur(k.human_first_p50)} />
+                <Tile k="Ventas" v={fmt(k.won)} sub={money(k.won_usd)} />
+                <Tile k="Pedidos" v={fmt(k.orders)} sub={money(k.orders_usd)} />
+                <Tile k="NPS" v={k.nps == null ? '—' : fmt(k.nps)} />
+              </div>
+            ) : null}
+            {d.narrative ? (
+              <>
+                <p style={{ fontSize: 13.5, lineHeight: 1.55, margin: '0 0 8px' }}>{d.narrative.resumen}</p>
+                <div className="an-digest">
+                  <DigestList title="Lo que salió bien" items={d.narrative.destacados} tone="good" />
+                  <DigestList title="Lo que pide atención" items={d.narrative.alertas} tone="bad" />
+                  <DigestList title="Recomendaciones" items={d.narrative.recomendaciones} tone="" />
+                </div>
+                <p className="faint" style={{ fontSize: 11.5, margin: '10px 0 0' }}>
+                  Texto redactado con IA a partir de las cifras de la semana. Las cifras exactas están en las otras pestañas.
+                </p>
+              </>
+            ) : (
+              <div className="faint an-empty">Esa semana no tuvo conversaciones: no hay texto.</div>
+            )}
+          </Card>
+          <div className="an-side">
+            <Card title="Resúmenes anteriores">
+              {digests.map((x) => (
+                <button key={x.id} className={`an-dig${x.id === d.id ? ' on' : ''}`} onClick={() => setSel(x.id)}>
+                  <b>
+                    {dayLabel(x.date_from)} al {dayLabel(x.date_to)}
+                  </b>
+                  <span className="faint">
+                    {x.created_by ? 'a mano' : 'automático'} · {new Date(x.created_at).toLocaleDateString('es-VE', { day: 'numeric', month: 'short' })}
+                  </span>
+                </button>
+              ))}
+            </Card>
+            <Recipients s={s} recips={recips.data ?? []} edit={edit} setEdit={setEdit} save={saveRecips} />
+          </div>
+        </div>
+      ) : !list.loading ? (
+        <>
+          <Empty icon="cal" title="Todavía no hay resúmenes">
+            El primero se genera el lunes a las 8:00 a. m. También puedes generarlo ahora.
+          </Empty>
+          <div style={{ maxWidth: 420 }}>
+            <Recipients s={s} recips={recips.data ?? []} edit={edit} setEdit={setEdit} save={saveRecips} />
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+}
+function Recipients({ s, recips, edit, setEdit, save }: { s: { isAdmin: boolean }; recips: string[]; edit: string | null; setEdit: (v: string | null) => void; save: () => void }) {
+  return (
+    <Card title="Destinatarios del correo" sub="Reciben el resumen de cada lunes">
+      {edit == null ? (
+        <>
+          {recips.length ? (
+            <ul className="an-recips">
+              {recips.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          ) : (
+            <div className="faint an-empty">Nadie todavía.</div>
+          )}
+          {s.isAdmin ? (
+            <button className="btn xs" onClick={() => setEdit(recips.join(', '))}>
+              Editar
+            </button>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <textarea className="inp" rows={3} value={edit} onChange={(e) => setEdit(e.target.value)} placeholder="gerencia@empresa.com, otro@empresa.com" style={{ width: '100%', height: 'auto', padding: 8 }} />
+          <div className="row" style={{ gap: 6, marginTop: 6 }}>
+            <button className="btn xs pri" onClick={save}>
+              Guardar
+            </button>
+            <button className="btn xs" onClick={() => setEdit(null)}>
+              Cancelar
+            </button>
+          </div>
+        </>
+      )}
+      <p className="faint" style={{ fontSize: 11.5, margin: '8px 0 0' }}>
+        El correo sale cuando el dominio del remitente esté verificado. Mientras tanto, el resumen queda aquí.
+      </p>
+    </Card>
+  );
+}
+function DigestList({ title, items, tone }: { title: string; items: string[]; tone: string }) {
+  if (!items?.length) return null;
+  return (
+    <div className={`an-dl-box${tone ? ` ${tone}` : ''}`}>
+      <h4>{title}</h4>
+      <ul>
+        {items.map((x) => (
+          <li key={x}>{x}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+// ───────────────────────── Exportar a Excel ─────────────────────────
+function exportAnalytics(a: Analytics, brand: string) {
+  const k = a.kpis,
+    p = a.prev;
+  const n = (v: number | null | undefined, d = 2) => (v == null ? null : Math.round(Number(v) * 10 ** d) / 10 ** d);
+  const min = (s: number | null | undefined) => (s == null ? null : n(Number(s) / 60, 1));
+  const t = a.times;
+  const sheets: { name: string; rows: Cell[][]; widths?: number[] }[] = [
+    {
+      name: 'Resumen',
+      rows: [
+        ['Indicador', 'Periodo', 'Periodo anterior'],
+        ['Conversaciones', k.convs, p.convs],
+        ['Clientes', k.contacts, p.contacts],
+        ['Clientes nuevos', k.contacts_new, p.contacts_new],
+        ['Mensajes de clientes', k.inbound, p.inbound],
+        ['Resueltas solo por Nova', k.ai_only, p.ai_only],
+        ['% solo Nova', n(pct(k.ai_only, k.convs), 1), n(pct(p.ai_only, p.convs), 1)],
+        ['Pasaron a un asesor', k.handed, p.handed],
+        ['Traspasos', k.handoffs, p.handoffs],
+        ['Traspasos atendidos', k.handoffs_answered, p.handoffs_answered],
+        ['1.ª respuesta de Nova (s, mediana)', n(k.first_resp_p50, 1), n(p.first_resp_p50, 1)],
+        ['1.ª respuesta humana tras traspaso (min, mediana)', min(k.human_first_p50), min(p.human_first_p50)],
+        ['Resolución (min, mediana)', min(k.resolution_p50), min(p.resolution_p50)],
+        ['Resueltas', k.resolved, p.resolved],
+        ['Ventas ganadas', k.won, p.won],
+        ['Monto ganado (USD)', n(k.won_usd), n(p.won_usd)],
+        ['Links de compra', k.links, p.links],
+        ['Monto de links (USD)', n(k.links_usd), n(p.links_usd)],
+        ['Pedidos (asignados o detectados)', k.orders, p.orders],
+        ['Monto de pedidos (USD)', n(k.orders_usd), n(p.orders_usd)],
+        ['Costo IA (USD)', n(k.ai_cost, 4), n(p.ai_cost, 4)],
+        ['Encuestas respondidas', k.csat_n, p.csat_n],
+        ['Promedio encuesta', n(k.csat_avg, 1), n(p.csat_avg, 1)],
+        ['NPS', k.nps, p.nps],
+        ['Órdenes consultadas por clientes (postventa)', a.service_orders?.n ?? null, null],
+        ['Casos que Nova no supo responder', a.gaps_n ?? null, null],
+        [],
+        [`Periodo: ${a.from} a ${a.to} · ${brand === 'all' ? 'ambas marcas' : brandLabel(brand)} · horas de ${a.tz} · sin conversaciones de prueba`],
+      ],
+      widths: [48, 14, 18],
+    },
+    {
+      name: 'Día a día',
+      rows: [['Día', 'Conversaciones', 'Solo Nova', 'Traspasos', 'Ventas', 'Links'], ...a.daily.map((d) => [d.d, d.convs, d.ai_only, d.handoffs, d.won, d.links])],
+      widths: [12, 15, 11, 11, 9, 8],
+    },
+    {
+      name: 'Horas pico',
+      rows: [['Día', 'Hora', 'Mensajes de clientes'], ...[...a.heat].sort((x, y) => x.dow - y.dow || x.h - y.h).map((h) => [DOW[h.dow - 1] ?? h.dow, h.h, h.n])],
+      widths: [8, 8, 20],
+    },
+    {
+      name: 'Entrada',
+      rows: [
+        ['Dimensión', 'Valor', 'Conversaciones', 'Solo Nova'],
+        ...a.by_channel.map((x) => ['Canal', channelLabel(x.k), x.n, x.ai_only]),
+        ...a.by_brand.map((x) => ['Marca', brandLabel(x.k), x.n, null]),
+        ...a.by_vertical.map((x) => ['Tema', verticalLabel(x.k), x.n, null]),
+        ...a.topics.intents.map((x) => ['Intención', intentLabel(x.k), x.n, null]),
+      ],
+      widths: [12, 30, 15, 11],
+    },
+    {
+      name: 'Agente IA',
+      rows: [
+        ['Concepto', 'Detalle', 'Valor'],
+        ['Turnos', null, a.ai.turns],
+        ['Mensajes enviados', null, a.ai.msgs],
+        ['Costo (USD)', null, n(a.ai.cost, 4)],
+        ['Tiempo por turno, mediana (s)', null, a.ai.latency_p50 == null ? null : n(Number(a.ai.latency_p50) / 1000, 1)],
+        ['1.ª respuesta, mediana (s)', null, n(a.ai.first_p50, 1)],
+        ...a.ai.outcomes.map((o) => ['Resultado del turno', AI_OUTCOME_LABEL[o.k as AiOutcome] ?? o.k, o.n]),
+        ...a.handoff_reasons.map((o) => ['Motivo de traspaso', handoffReasonLabel(o.k) || o.k, o.n]),
+      ],
+      widths: [28, 36, 10],
+    },
+    {
+      name: 'Asesores',
+      rows: [
+        ['Asesor', 'Recibidas', 'Atendidas', 'Mensajes', '1.ª resp. tras traspaso (min)', 'Respuesta (min)', 'Resueltas', 'Abiertas ahora', 'Ventas', 'Monto (USD)', 'Pedidos', 'Encuestas', 'Promedio encuesta'],
+        ...a.advisors.map((x) => [x.name, x.assigned, x.attended, x.msgs, min(x.first_p50), min(x.reply_p50), x.resolved, x.open_now, x.won, n(x.won_usd), x.orders, x.csat_n, n(x.csat_avg, 1)]),
+      ],
+      widths: [24, 10, 10, 10, 16, 14, 10, 12, 8, 12, 9, 10, 12],
+    },
+    {
+      name: 'Tiempos',
+      rows: [
+        ['Indicador', 'Mediana (min)', 'p90 (min)'],
+        ['1.ª respuesta humana tras traspaso', min(t.human_first_p50), min(t.human_first_p90)],
+        ['Respuesta del asesor', min(t.reply_p50), min(t.reply_p90)],
+        ['Resolución', min(t.resolution_p50), min(t.resolution_p90)],
+        [],
+        ['Traspasos', t.handoffs],
+        ['Atendidos', t.handoffs_answered],
+        ['Dentro del SLA', t.handoffs_in_sla],
+      ],
+      widths: [36, 14, 12],
+    },
+    {
+      name: 'Turnos',
+      rows: [
+        ['Hora', 'Mensajes de clientes (total)', 'Traspasos (total)', 'Asesores conectados (suma de días)', 'Asesores que escribieron (suma de días)'],
+        ...a.staffing.hours.map((h) => [`${h.h}:00`, h.inbound, h.handoffs, h.online, h.writers]),
+        [],
+        [`Días con registro de conexión: ${a.staffing.presence_days}. Para el promedio por día, divide entre ese número (conectados) o entre los días con actividad (resto).`],
+      ],
+      widths: [8, 24, 16, 30, 34],
+    },
+    {
+      name: 'Ventas',
+      rows: [
+        ['Concepto', 'Detalle', 'Cantidad', 'Monto (USD)'],
+        ...a.sales.funnel.map((f) => ['Embudo', f.name, f.n, null]),
+        ['Ganadas en el periodo', `${a.sales.won_by_ai} por Nova · ${a.sales.won_by_user} por asesores`, a.sales.won, n(a.sales.won_usd)],
+        ['Perdidas', null, a.sales.lost, null],
+        ...a.sales.lost_reasons.map((x) => ['Motivo de pérdida', x.k, x.n, null]),
+        ['Links de compra', `${a.sales.links_convs} conversaciones`, a.sales.links, n(a.sales.links_usd)],
+        ['Pedidos', `${a.sales.orders_auto} detectados automáticamente · ${a.sales.orders_from_links} venían de un link`, a.sales.orders, n(a.sales.orders_usd)],
+        ['Pago asistido', null, a.sales.pago_asistido, null],
+        ...a.sales.by_brand.map((b) => [`Marca ${brandLabel(b.k)}`, `${b.links} links · ${b.orders} pedidos (USD ${n(b.orders_usd)})`, b.won, n(b.won_usd)]),
+        ...a.sales.top_products.map((x) => ['Producto vendido', x.k, x.qty, n(x.usd)]),
+      ],
+      widths: [22, 60, 10, 12],
+    },
+    {
+      name: 'Postventa',
+      rows: [
+        ['Embudo', 'Etapa', 'Ahora', 'En el periodo'],
+        ...a.service.flatMap((v) => (v.stages ?? []).map((st) => [SERVICE_TITLE[v.vertical] ?? v.vertical, st.name, st.now, st.period])),
+        [],
+        ['Órdenes consultadas por clientes', `${a.service_orders?.convs ?? 0} conversaciones`, null, a.service_orders?.n ?? 0],
+      ],
+      widths: [30, 30, 8, 14],
+    },
+    {
+      name: 'Encuestas',
+      rows: [
+        ['Concepto', 'Valor'],
+        ['Enviadas', a.csat.sent],
+        ['Respondidas', a.csat.answered],
+        ['Promedio', n(a.csat.avg, 1)],
+        ['NPS', a.csat.nps],
+        ['Promedio atendidas por Nova', n(a.csat.ai, 1)],
+        ['Promedio atendidas por asesor', n(a.csat.human, 1)],
+        ...a.csat.dist.map((x) => [`Nota ${x.s}`, x.n]),
+      ],
+      widths: [30, 10],
+    },
+    {
+      name: 'Temas y productos',
+      rows: [
+        ['Lista', 'Elemento', 'Conversaciones', 'Veces'],
+        ...a.topics.offered.map((x) => ['Nova ofrece', x.k, x.convs, x.n]),
+        ...a.topics.interest.map((x) => ['Interesan', x.k, x.n, null]),
+        ...a.topics.carts.map((x) => ['En carritos', x.k, x.n, x.qty]),
+      ],
+      widths: [14, 48, 15, 8],
+    },
+  ];
+  downloadBlob(buildXlsx(sheets), `kenex-analitica-${a.from}-a-${a.to}${brand === 'all' ? '' : `-${brand}`}.xlsx`);
 }

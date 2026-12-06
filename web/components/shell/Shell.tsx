@@ -8,6 +8,7 @@ import { ChangePassword } from './ChangePassword';
 import { CommandK } from './CommandK';
 import { FxRateBadge } from './FxRate';
 import { RoundRobinWidget } from './RoundRobin';
+import { AlertsWidget } from './Alerts';
 import { NewVersionBanner } from './NewVersion';
 import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
@@ -250,6 +251,7 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
         <kbd>Ctrl K</kbd>
       </button>
       <span className="sp" />
+      <AlertsWidget />
       <RoundRobinWidget />
       <FxRateBadge />
       {s.status === 'preview' ? (

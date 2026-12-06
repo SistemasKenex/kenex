@@ -214,6 +214,60 @@ export type Database = {
           },
         ]
       }
+      analytics_digests: {
+        Row: {
+          cost_usd: number | null
+          country: string
+          created_at: string
+          created_by: string | null
+          data: NonNullable<Json>
+          date_from: string
+          date_to: string
+          email_status: string | null
+          emailed_to: string[]
+          id: string
+          model: string | null
+          narrative: Json | null
+        }
+        ComputedFields: never
+        Insert: {
+          cost_usd?: number | null
+          country: string
+          created_at?: string
+          created_by?: string | null
+          data: NonNullable<Json>
+          date_from: string
+          date_to: string
+          email_status?: string | null
+          emailed_to?: string[]
+          id?: string
+          model?: string | null
+          narrative?: Json | null
+        }
+        Update: {
+          cost_usd?: number | null
+          country?: string
+          created_at?: string
+          created_by?: string | null
+          data?: NonNullable<Json>
+          date_from?: string
+          date_to?: string
+          email_status?: string | null
+          emailed_to?: string[]
+          id?: string
+          model?: string | null
+          narrative?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "analytics_digests_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
       announcements: {
         Row: {
           active: boolean
@@ -2499,6 +2553,57 @@ export type Database = {
           },
         ]
       }
+      kb_gap_insights: {
+        Row: {
+          brand: string | null
+          cost_usd: number | null
+          country: string
+          created_at: string
+          created_by: string | null
+          date_from: string
+          date_to: string
+          id: string
+          model: string | null
+          n_items: number
+          result: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          brand?: string | null
+          cost_usd?: number | null
+          country: string
+          created_at?: string
+          created_by?: string | null
+          date_from: string
+          date_to: string
+          id?: string
+          model?: string | null
+          n_items: number
+          result: NonNullable<Json>
+        }
+        Update: {
+          brand?: string | null
+          cost_usd?: number | null
+          country?: string
+          created_at?: string
+          created_by?: string | null
+          date_from?: string
+          date_to?: string
+          id?: string
+          model?: string | null
+          n_items?: number
+          result?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kb_gap_insights_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
       kb_section_versions: {
         Row: {
           archived_at: string
@@ -3061,6 +3166,33 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "countries"
             referencedColumns: ["code"]
+          },
+        ]
+      }
+      presence_slots: {
+        Row: {
+          slot: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          slot: string
+          status: string
+          user_id: string
+        }
+        Update: {
+          slot?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "presence_slots_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -3787,6 +3919,7 @@ export type Database = {
         Args: { p_brand: string; p_country: string; p_days: number }
         Returns: Json
       }
+      admin_alerts: { Args: { p_country: string }; Returns: Json }
       admin_analytics: {
         Args: {
           p_brand: string
@@ -3825,6 +3958,16 @@ export type Database = {
           unassigned: number
           waiting: number
         }[]
+      }
+      admin_kb_gaps: {
+        Args: {
+          p_brand: string
+          p_country: string
+          p_from: string
+          p_limit?: number
+          p_to: string
+        }
+        Returns: Json
       }
       admin_lost_reasons: {
         Args: {
@@ -4055,6 +4198,11 @@ export type Database = {
         Returns: Json
       }
       motor_ai_budget: { Args: { p_conversation_id: string }; Returns: Json }
+      motor_analytics_build: {
+        Args: { p_country: string; p_from: string; p_to: string }
+        Returns: Json
+      }
+      motor_attribution_candidates: { Args: { p_days?: number }; Returns: Json }
       motor_call: {
         Args: { p_body?: Json; p_function: string; p_timeout_ms?: number }
         Returns: number
@@ -4111,6 +4259,15 @@ export type Database = {
           p_source: string
         }
         Returns: Json
+      }
+      motor_link_order_auto: {
+        Args: {
+          p_conversation_id: string
+          p_odoo_order_id: number
+          p_ref: string
+          p_summary: Json
+        }
+        Returns: boolean
       }
       motor_outbox_claim: {
         Args: { p_limit?: number }

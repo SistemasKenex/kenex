@@ -126,10 +126,12 @@ export interface TurnSummary {
 
 /** Novedades (0441) of the country for this brand or both: current and upcoming, plus the ones that ended or were
  *  turned off in the last 45 days (Nova says they no longer apply). A failure never blocks the turn. */
-/** Orders an advisor assigned to the conversation (0453). A failure never blocks the turn. */
+/** Orders an advisor assigned to the conversation (0453). Only the ones assigned by hand: the analytics auto-detection
+ *  (0455, source 'auto') matches by phone/email and is not proof enough for Nova to talk about an order. A failure never
+ *  blocks the turn. */
 async function loadLinkedOrders(conversationId: string): Promise<string[]> {
   try {
-    const { data, error } = await serviceClient().from("conversation_orders").select("ref").eq("conversation_id", conversationId).order("linked_at").limit(5);
+    const { data, error } = await serviceClient().from("conversation_orders").select("ref").eq("conversation_id", conversationId).eq("source", "manual").order("linked_at").limit(5);
     if (error) throw error;
     return (data ?? []).map((r: any) => String(r.ref));
   } catch (e) {

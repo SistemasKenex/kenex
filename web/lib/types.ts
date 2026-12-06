@@ -590,7 +590,9 @@ export interface CommerceOrder {
   dispatch?: { agency?: string | null; tracking?: string | null; status?: string | null; date?: string | null } | null;
   url?: string | null;
   /** Assigned to the conversation by hand (0453): who and when. */
-  linked?: { ref: string; by: string | null; at: string } | null;
+  /** source (0456): manual = an advisor assigned it; auto = detected after a purchase link; consulta = the customer asked
+   *  about it (postventa, not a sale). matched_by: how auto-detection found it. */
+  linked?: { ref: string; by: string | null; at: string; source?: 'manual' | 'auto' | 'consulta'; matched_by?: string | null } | null;
 }
 
 /** «Asignar orden»: a search result from Odoo (read only). */
@@ -856,4 +858,60 @@ export interface Analytics {
     carts: (AnalyticsKN & { qty: number })[];
   };
   csat: { sent: number; answered: number; avg: number | null; nps: number | null; dist: { s: number; n: number }[]; ai: number | null; human: number | null };
+  /** 0455: demand vs advisors by hour of day (sums over the period; online over presence_days). */
+  staffing: { presence_since: string | null; presence_days: number; hours: { h: number; inbound: number; handoffs: number; online: number; writers: number }[] };
+  gaps_n: number;
+  /** 0456: orders customers asked about (postventa), not counted as sales. */
+  service_orders: { n: number; convs: number };
+}
+/** RPC admin_kb_gaps (0455): what Nova couldn't answer. */
+export interface KbGap {
+  at: string;
+  conversation_id: UUID;
+  number: number;
+  brand: string | null;
+  kind: 'traspaso' | 'catalogo' | 'kb' | 'sin_dato';
+  sub: string | null;
+  detail: string | null;
+  question: string | null;
+}
+export interface KbGapInsight {
+  id: string | null;
+  created_at: string;
+  n_items: number;
+  date_from?: string;
+  date_to?: string;
+  result: {
+    resumen: string;
+    temas: { tema: string; veces: number; ejemplos: string[]; que_documentar: string; conversaciones: number[] }[];
+    productos_pedidos: { producto: string; veces: number }[];
+  };
+}
+export interface AnalyticsDigest {
+  id: string;
+  country: string;
+  date_from: string;
+  date_to: string;
+  narrative: { titular: string; resumen: string; destacados: string[]; alertas: string[]; recomendaciones: string[] } | null;
+  data: Analytics;
+  emailed_to: string[];
+  email_status: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+export interface AlertItem {
+  id: UUID;
+  number: number;
+  brand: string | null;
+  channel: ChannelKind | null;
+  kind: 'sla' | 'sin_asignar';
+  contact: string;
+  assignee: string | null;
+  wait_s: number | null;
+  sla_min: number;
+  awaiting: boolean;
+}
+export interface AlertsSnapshot {
+  at: string;
+  items: AlertItem[];
 }
