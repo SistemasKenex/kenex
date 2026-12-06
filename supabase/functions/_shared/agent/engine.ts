@@ -23,7 +23,7 @@ import { STORES } from "../shopify.ts";
 
 export const MAX_TOOL_ROUNDS = 4;
 /** Handoff reasons that always reach a person, even if the model's final output forgets to say so. */
-const MUST_HANDOFF = new Set<string>(["pide_persona", "enojo_reclamo", "garantia_reclamo", "pago_no_reflejado", "cambio_o_cancelacion", "identidad_no_verificada", "nota_de_voz_ininteligible"]);
+const MUST_HANDOFF = new Set<string>(["pide_persona", "enojo_reclamo", "garantia_reclamo", "pago_no_reflejado", "cambio_o_cancelacion", "identidad_no_verificada", "nota_de_voz_ininteligible", "pago_asistido"]);
 const MAX_TOKENS = 4000;
 /** Tools that change identity run first and one at a time; the rest of the round runs in parallel. */
 const SEQUENTIAL_TOOLS = new Set(["odoo_identify", "request_identity"]);

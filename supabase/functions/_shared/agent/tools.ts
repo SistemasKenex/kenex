@@ -15,6 +15,7 @@ import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaOrderStatus } from "../cash
 import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
 import { MAX_UNVERIFIED_ORDER_LOOKUPS } from "./guard.ts";
+import { customerTextForVerify } from "./prompt.ts";
 import {
   type AgentPorts,
   type CartCheckout,
@@ -31,11 +32,30 @@ import {
 } from "./types.ts";
 
 // "otro" is reserved for the motor (kill switches); the model must pick a concrete reason.
-const MODEL_HANDOFF_REASONS = HANDOFF_REASONS.filter((r) => r !== "otro");
+const MODEL_HANDOFF_REASONS = HANDOFF_REASONS.filter((r) => r !== "otro" && r !== "pago_asistido");
 
-const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
+/**
+ * How each payment method is closed (Gabriel, 6-dic-2026): Pago Móvil, transferencia, Cashea and cash in USD go to an
+ * advisor; débito inmediato and national card get the store's bolívares checkout; the rest of divisas get the Shopify
+ * checkout pre-filled with the customer's data.
+ */
+const PAY_METHODS: Record<string, { route: "asesor" | "bs" | "usd"; label: string; customer?: string; advisor?: string; after?: string; onlyBrand?: string }> = {
+  pago_movil: { route: "asesor", label: "Pago Móvil", customer: "Dile que un asesor le escribirá por aquí para completar el pago con Pago Móvil y le pedirá el comprobante para procesar su pedido.", advisor: "Enviar datos de Pago Móvil, pedir el comprobante y procesar la orden en el admin." },
+  transferencia_bs: { route: "asesor", label: "transferencia en bolívares", customer: "Dile que un asesor le escribirá por aquí con los datos para la transferencia y le pedirá el comprobante para procesar su pedido.", advisor: "Enviar datos de transferencia, pedir el comprobante y procesar la orden en el admin." },
+  cashea: { route: "asesor", label: "Cashea", customer: "Dile que un asesor le escribirá por aquí con el link de Cashea para que complete la compra en cuotas.", advisor: "Generar el link manual de Cashea y enviárselo al cliente." },
+  efectivo_usd: { route: "asesor", label: "efectivo en divisas", customer: "Dile que un asesor le escribirá por aquí para coordinar la entrega y el pago en efectivo.", advisor: "Coordinar entrega y recepción del pago en efectivo (solo Caracas)." },
+  debito_inmediato: { route: "bs", label: "débito inmediato" },
+  tarjeta_nacional: { route: "bs", label: "tarjeta nacional de débito o crédito" },
+  paypal: { route: "usd", label: "PayPal" },
+  zelle: { route: "usd", label: "Zelle, Venmo o Banesco Panamá", after: "Después de pagar, confirma el pago por WhatsApp." },
+  tarjeta_usd: { route: "usd", label: "tarjeta en divisas (Sigma Pay)", onlyBrand: "casio", after: "Tu banco puede pedirte un código de autorización de la transacción." },
+  deposito_usd: { route: "usd", label: "depósito bancario", onlyBrand: "casio" },
+};
+
+const obj = (properties: Record<string, unknown>, required: string[] = [], description?: string) => ({
   type: "object" as const,
   additionalProperties: false,
+  ...(description ? { description } : {}),
   properties,
   required,
 });
@@ -86,9 +106,28 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "cart_checkout",
     description:
-      "Cuando el cliente quiere pagar: verifica el carrito en vivo y devuelve el link del carrito de la tienda con todos los productos (allí elige pagar en bolívares o en divisas). " +
-      "Si el cliente eligió productos que aún no están en el carrito, agrégalos antes con cart_update. Usa exactamente el link que devuelve; nunca escribas links a mano.",
-    input_schema: obj({}),
+      "Cuando el cliente quiere pagar. Primero pregúntale cómo va a pagar y llama con ese método: " +
+      "pago_movil, transferencia_bs, cashea o efectivo_usd → pasa la conversación a un asesor, que cierra el pago (la herramienta hace el traspaso); " +
+      "debito_inmediato o tarjeta_nacional → link directo al pago en bolívares de la tienda; " +
+      "paypal, zelle (también Venmo o Banesco Panamá), tarjeta_usd o deposito_usd → link del pago en divisas con sus datos ya llenos (pide antes correo, nombre, apellido y teléfono, y la dirección si es envío). " +
+      "Si el cliente eligió productos que aún no están en el carrito, agrégalos antes con cart_update. Verifica el carrito en vivo.",
+    input_schema: obj({
+      metodo: {
+        type: "string",
+        enum: ["pago_movil", "transferencia_bs", "cashea", "debito_inmediato", "tarjeta_nacional", "efectivo_usd", "paypal", "zelle", "tarjeta_usd", "deposito_usd"],
+      },
+      cliente: obj({
+        email: { type: "string", description: "Correo tal como lo escribió el cliente" },
+        nombre: { type: "string" },
+        apellido: { type: "string" },
+        telefono: { type: "string" },
+        direccion: { type: "string", description: "Dirección de envío que escribió el cliente (calle o avenida, edificio o casa), copiada tal cual. Obligatoria si es envío" },
+        direccion2: { type: "string", description: "Piso, apartamento, punto de referencia" },
+        ciudad: { type: "string" },
+        estado: { type: "string", description: "Estado de Venezuela, por ejemplo Miranda o Distrito Capital" },
+        codigo_postal: { type: "string", description: "Solo si el cliente lo dio; nunca lo inventes" },
+      }, [], "Datos que el cliente escribió en la conversación, copiados tal cual (no los repitas en tu mensaje)."),
+    }, ["metodo"]),
   },
   {
     name: "odoo_identify",
@@ -191,6 +230,7 @@ export class TurnState {
   assets: KbAssetRef[] = [];
   cartLinks: string[] = [];
   cartCheckout: CartCheckout | null = null;
+  addressNudged = false;
   evidence: string[] = []; // JSON of every tool result this turn (verifiers read it)
   handoff: { reason: HandoffReason; summary: string } | null = null;
   ignoredHandoff = false;
@@ -277,7 +317,7 @@ export class ToolExecutor {
       case "cart_update":
         return { result: await this.cartUpdateTool(Array.isArray(a.items) ? a.items : [], a.mode === "set" ? "set" : "add") };
       case "cart_checkout":
-        return { result: await this.cartCheckoutTool() };
+        return { result: await this.cartCheckoutTool(String(a.metodo ?? ""), a.cliente && typeof a.cliente === "object" ? a.cliente : {}) };
       case "odoo_identify":
         return { result: await this.identify() };
       case "odoo_orders":
@@ -474,30 +514,94 @@ export class ToolExecutor {
     };
   }
 
-  private async cartCheckoutTool(): Promise<ToolResult> {
+  private async cartCheckoutTool(metodo: string, cliente: Record<string, any>): Promise<ToolResult> {
     if (!this.ports.cart) return { error: "El carrito no está disponible en este canal." };
     const v = await this.ports.cart.view(true);
     if (!v.items.length) return { error: "El carrito está vacío. Agrega los productos con cart_update primero." };
     if (!v.checkout_url) return { error: "Todo lo del carrito está agotado ahora mismo.", agotados: v.unavailable, instruccion: "Ofrece alternativas disponibles con catalog_search." };
     const ok = v.items.filter((i) => i.available);
-    this.state.cartLinks.push(v.checkout_url);
-    this.state.cartCheckout = {
-      url: v.checkout_url,
-      items: ok.map((i) => ({ variant_gid: i.variant_gid, title: i.title, variant_title: i.variant_title, qty: i.qty, price_usd: i.price_usd, image_url: i.image_url })),
-      subtotal_usd: v.subtotal_usd,
-      bs_label: v.bs_label,
-      unavailable: v.unavailable,
-      payment_note: v.payment_note,
-    };
-    return {
-      link: v.checkout_url,
+    const base = {
       items: this.cartLines({ ...v, items: ok }),
       subtotal_usd: v.subtotal_usd,
       ...(v.bs_label ? { ref_bs_texto: v.bs_label } : {}),
       ...(v.unavailable.length ? { agotados_excluidos: v.unavailable } : {}),
-      pago: v.payment_note,
+    };
+    const m = PAY_METHODS[metodo];
+    if (!m) {
+      return {
+        ...base,
+        falta: "metodo",
+        instruccion: "Antes del link pregúntale cómo quiere pagar: en bolívares (Pago Móvil, transferencia, débito inmediato, tarjeta nacional o Cashea) o en divisas (PayPal, Zelle, efectivo… según la tienda). Luego vuelve a llamar cart_checkout con ese método.",
+      };
+    }
+    if (m.onlyBrand && m.onlyBrand !== this.input.brand) {
+      return { ...base, error: "metodo_no_disponible", instruccion: "Ese método no está en esta tienda. Ofrece los que sí: tarjeta nacional o débito inmediato en bolívares, o PayPal y Zelle en divisas (según kb_search)." };
+    }
+    const lines = ok.map((i) => `${i.qty} × ${[i.title, i.variant_title].filter(Boolean).join(" · ")}`).join("; ");
+
+    if (m.route === "asesor") {
+      const datos = Object.entries(cliente).filter(([, x]) => typeof x === "string" && x.trim()).map(([k, x]) => `${k}: ${String(x).trim().slice(0, 120)}`).join(", ");
+      const summary = `Pago asistido (${m.label}). Carrito: ${lines}. Subtotal ${v.subtotal_usd} USD${v.bs_label ? ` (${v.bs_label})` : ""}.${datos ? ` Datos del cliente: ${datos}.` : ""} ${m.advisor}`;
+      const h = this.handoffTool("pago_asistido", summary);
+      return { ...base, ...h, metodo: m.label, instruccion: `${m.customer} ${String(h.instruccion ?? "")}`.trim() };
+    }
+
+    let url: string | null = null;
+    let note: string;
+    if (m.route === "bs") {
+      url = v.bs_checkout_url ?? null;
+      note = `Pagas en bolívares con ${m.label}: en el link completas tus datos y el pago.`;
+    } else {
+      const said = customerTextForVerify(this.input);
+      const pre = {
+        email: String(cliente.email ?? "").trim() || lastMatch(said, /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g),
+        first_name: String(cliente.nombre ?? "").trim(),
+        last_name: String(cliente.apellido ?? "").trim(),
+        phone: String(cliente.telefono ?? "").trim() || lastMatch(said, /(?:\+?58[\s-]?)?0?4\d{2}[\s.-]?\d{3}[\s.-]?\d{4}/g),
+        address1: String(cliente.direccion ?? "").trim(),
+        address2: String(cliente.direccion2 ?? "").trim(),
+        city: String(cliente.ciudad ?? "").trim(),
+        province: String(cliente.estado ?? "").trim(),
+        zip: /^\d{4}$/.test(String(cliente.codigo_postal ?? "").trim()) ? String(cliente.codigo_postal).trim() : "", // VE postal codes are 4 digits; the model once put part of the address here
+      };
+      const faltan = [
+        ...(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pre.email) ? [] : ["correo"]),
+        ...(pre.first_name ? [] : ["nombre"]),
+        ...(pre.last_name ? [] : ["apellido"]),
+        ...(pre.phone.replace(/\D/g, "").length >= 10 ? [] : ["teléfono"]),
+      ];
+      // The customer wrote an address but the model left it out (seen 6-dic): ask the model, not the customer
+      if (!faltan.length && !pre.address1 && /\b(av(enida)?\.?|calle|urb(anizaci[oó]n)?\.?|edif(icio)?\.?|sector|casa|quinta|carrera|direcci[oó]n)\s/i.test(said) && !this.state.addressNudged) {
+        this.state.addressNudged = true;
+        return { ...base, falta_en_cliente: "direccion", instruccion: "El cliente ya escribió su dirección de envío en la conversación: vuelve a llamar cart_checkout con cliente.direccion (y direccion2 si dio piso o referencia) copiada tal cual, sin preguntarle de nuevo." };
+      }
+      if (faltan.length) {
+        return {
+          ...base,
+          faltan,
+          instruccion: `Para dejarle el pago en divisas listo, pídele en un solo mensaje: ${faltan.join(", ")}${pre.address1 ? "" : ", y si es envío, la dirección con ciudad y estado"}. Cuando responda, vuelve a llamar cart_checkout con metodo y cliente.`,
+        };
+      }
+      url = v.usd_checkout ? v.usd_checkout(pre) : null;
+      note = `Pagas en divisas con ${m.label}: tus datos ya van cargados; revísalos, elige el envío y completa el pago.${m.after ? ` ${m.after}` : ""}`;
+    }
+    if (!url) return { ...base, error: "No pude armar el link de pago.", instruccion: "Pasa a una persona (error_sistema) para cerrar la compra." };
+    this.state.cartLinks.push(url);
+    this.state.cartCheckout = {
+      url,
+      items: ok.map((i) => ({ variant_gid: i.variant_gid, title: i.title, variant_title: i.variant_title, qty: i.qty, price_usd: i.price_usd, image_url: i.image_url })),
+      subtotal_usd: v.subtotal_usd,
+      bs_label: v.bs_label,
+      unavailable: v.unavailable,
+      payment_note: note,
+    };
+    return {
+      ...base,
+      link_adjunto: true,
+      metodo: m.label,
+      pago: note,
       nota: "El envío se calcula al pagar.",
-      instruccion: "Envía el link tal cual, el subtotal y la frase de pago (pago). Si hubo agotados, dilo y ofrece una alternativa.",
+      instruccion: "Confirma el pedido en pocas líneas (productos, subtotal y la frase de pago). El link se adjunta solo al final de tu mensaje: no lo escribas. No repitas los datos personales del cliente. Si hubo agotados, dilo y ofrece una alternativa.",
     };
   }
 
@@ -875,7 +979,17 @@ function dispatchView(d: Awaited<ReturnType<NonNullable<AgentPorts["commerce"]>[
 function maskArgs(a: Record<string, any>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(a ?? {}) };
   if ("doc_last4" in out) out.doc_last4 = out.doc_last4 ? "****" : null;
+  if (out.cliente && typeof out.cliente === "object") {
+    // tool_calls keeps which fields came, not the customer's data (it stays in the conversation itself)
+    out.cliente = Object.fromEntries(Object.entries(out.cliente as Record<string, unknown>).map(([k, v]) => [k, v ? "(dado)" : v]));
+  }
   return out;
+}
+
+/** Last match of a pattern in the customer's text (fallback when the model leaves a field out). */
+function lastMatch(text: string, re: RegExp): string {
+  const all = [...text.matchAll(re)];
+  return all.length ? all[all.length - 1][0].trim() : "";
 }
 
 /** "compatible_con" for accessories (models listed in the store's own description). */

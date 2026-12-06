@@ -68,11 +68,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - Tokens de Meta; credenciales Shopify Casio VE; usuario bot de solo lectura en Odoo (hoy se usa la clave de un admin real).
 - Contacto en Cashea; SLAs y turnos; logística de garantías VE.
 
-### Checkout con datos del cliente (investigado 6-dic, pendiente de decisión)
-- Pedidos en Bs: los crea `checkout-app` (servidor checkout-bs en Heroku, otro equipo) en `/pages/checkout`, ya PAGADOS, con etiquetas: referencia, monto Bs, tasa, método (`debito_inmediato`, `cashea`, `Tarjeta`) y envío (`mrw`, `delivery_caracas`). Los últimos 40 pedidos de Cubitt entraron así. Esa página no lee datos desde la URL.
-- Permalink directo al checkout de Shopify (sin `storefront=true`): prellena correo, nombre, apellido, dirección y ciudad (probado). Si pasa por el carrito, solo queda el correo.
-- Pedido borrador (`draftOrderCreate`; la app tiene `write_draft_orders`): prueba #D5000 creada y borrada con permiso de Gabriel. El link de pago lleva al checkout de Shopify con los datos cargados, pero solo ofrece PayPal y divisas manuales: no hay métodos en Bs. Pago Móvil = borrador + soporte + el vendedor lo completa en el admin. Débito inmediato y tarjeta en Bs requieren cambios en checkout-app. No se completó ningún borrador: un pedido completado entra a Odoo.
-- Esperando: quién lleva checkout-app; qué etiquetas lee el conector de Odoo; si se levanta "Shopify solo lectura" para los borradores.
+### Cobro por método de pago (decidido por Gabriel 6-dic, en producción)
+`cart_checkout(metodo, cliente)` (`_shared/agent/tools.ts`, `PAY_METHODS`). Nova pregunta cómo paga y:
+- **Pago Móvil, transferencia en Bs, Cashea, efectivo en divisas** → traspaso `pago_asistido` (lo hace la herramienta, con carrito, subtotal y datos en el resumen): el asesor envía datos y pide el comprobante, genera el link manual de Cashea o coordina el efectivo (solo Caracas).
+- **Débito inmediato, tarjeta nacional** → `bsCheckoutLink`: `/cart/clear?return_to=/cart/add?items[n][id]…&return_to=/pages/checkout` (vacía el carrito viejo y cae en el checkout en Bs de checkout-app). Esa página no acepta datos por URL: el cliente los llena.
+- **PayPal, Zelle/Venmo/Banesco Panamá, tarjeta en divisas y depósito (solo Casio)** → `usdCheckoutLink`: permalink sin `storefront=true` + `checkout[email]` y `checkout[shipping_address][…]` (correo, nombre, apellido, dirección, ciudad, estado → zona, código postal de 4 dígitos, teléfono). Probado en las dos tiendas: llegan todos los campos.
+- El link va en el payload `cart_checkout` (botón en la web; WhatsApp e Instagram lo agregan al final del texto). Si el modelo omite correo o teléfono se toman de lo que escribió el cliente; si omite la dirección se le pide que la copie. `tool_calls.args.cliente` guarda solo qué campos llegaron.
+- Shopify sigue en solo lectura (no se crean borradores). Pruebas automatizadas seguidas contra las tiendas disparan un 429 "Your connection needs to be verified" de Shopify por un rato.
 
 ## 4. Reglas que no cambian
 

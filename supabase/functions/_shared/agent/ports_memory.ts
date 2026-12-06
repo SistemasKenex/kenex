@@ -3,7 +3,7 @@
 // (catalog_search / kb_search) behind the same interfaces.
 
 import { type CatalogFilters, type CatalogItem, familySiblings, searchCatalog } from "../catalog.ts";
-import { cartLink, type LiveVariant, liveCheckVariant, type ShopifyReadOnlyClient, type StoreConfig } from "../shopify.ts";
+import { bsCheckoutLink, cartLink, type LiveVariant, usdCheckoutLink, liveCheckVariant, type ShopifyReadOnlyClient, type StoreConfig } from "../shopify.ts";
 import { foldForSearch } from "../text.ts";
 import type { CartPort, CartView, CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
 import type { Brand } from "../catalog.ts";
@@ -108,6 +108,8 @@ export class MemoryCartPort implements CartPort {
     return Promise.resolve({
       items, subtotal_usd: subtotal, bs_label: null,
       checkout_url: ok.length ? cartLink(this.store, ok.map((i) => ({ legacyId: i.legacy_id, qty: i.qty })), this.conversationId) : null,
+      bs_checkout_url: ok.length ? bsCheckoutLink(this.store, ok.map((i) => ({ legacyId: i.legacy_id, qty: i.qty })), this.conversationId) : null,
+      usd_checkout: ok.length ? (c) => usdCheckoutLink(this.store, ok.map((i) => ({ legacyId: i.legacy_id, qty: i.qty })), this.conversationId, c) : null,
       unavailable: items.filter((i) => !i.available).map((i) => i.title),
       payment_note: "En el carrito eliges si pagas en bolívares (Pago Móvil, débito inmediato, tarjeta o Cashea) o en divisas.",
     });

@@ -4,7 +4,7 @@
 
 import type { Brand, CatalogFilters, CatalogItem } from "../catalog.ts";
 import type { OdooCommerce } from "../odoo.ts";
-import type { LiveVariant, StoreConfig } from "../shopify.ts";
+import type { CheckoutPrefill, LiveVariant, StoreConfig } from "../shopify.ts";
 
 export type Channel = "whatsapp" | "instagram" | "webchat";
 export type Vertical = "ventas" | "pedidos" | "garantias" | "info";
@@ -56,6 +56,7 @@ export const HANDOFF_REASONS = [
   "pedido_no_encontrado",
   "identidad_no_verificada",
   "venta_especial", // corporate / wholesale / special discount / unpublished payment method
+  "pago_asistido", // Pago Móvil, transferencia, Cashea or cash in USD: an advisor closes the payment (Gabriel, 6-dic)
   "kb_sin_respuesta",
   "fuera_de_alcance_repetido",
   "verificador_bloqueo",
@@ -253,6 +254,8 @@ export interface CartView {
   subtotal_usd: number; // available items only
   bs_label: string | null; // "Bs X a tasa BCV del dd/mm/aaaa"
   checkout_url: string | null; // storefront permalink to the store's cart page (available items only)
+  bs_checkout_url?: string | null; // straight to the store's bolívares checkout (débito inmediato / tarjeta nacional)
+  usd_checkout?: ((c: CheckoutPrefill) => string) | null; // Shopify (divisas) checkout pre-filled with the customer's data
   unavailable: string[]; // sold-out items excluded from the link
   payment_note: string | null;
 }

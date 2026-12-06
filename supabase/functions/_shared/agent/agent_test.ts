@@ -389,22 +389,76 @@ Deno.test("verify: mention of a person of the team without a handoff → rewrite
   assert(!ok.flags.includes("team_mention_without_handoff"));
 });
 
-Deno.test("cart: update + checkout → storefront cart link and cart_checkout payload", async () => {
+Deno.test("cart: checkout by payment method (Bs direct, divisas pre-filled, asesor)", async () => {
   const { MemoryCartPort } = await import("./ports_memory.ts");
-  const { cartLink } = await import("../shopify.ts");
-  const p = { ...ports(), cart: new MemoryCartPort(STORES["VE:cubitt"], [ITEM], "conv-test") };
-  const url = cartLink(STORES["VE:cubitt"], [{ legacyId: 222, qty: 2 }], "conv-test");
+  const { cartLink, bsCheckoutLink, usdCheckoutLink } = await import("../shopify.ts");
+  const store = STORES["VE:cubitt"];
+  const url = cartLink(store, [{ legacyId: 222, qty: 2 }], "conv-test");
   assert(url.includes("/cart/222:2?storefront=true&utm_source=kenex"));
-  const client = fakeClient([
+  const bs = bsCheckoutLink(store, [{ legacyId: 222, qty: 2 }, { legacyId: 333, qty: 1 }], "conv-test");
+  assertEquals(decodeURIComponent(new URL(bs).searchParams.get("return_to")!), "/cart/add?items[0][id]=222&items[0][quantity]=2&items[1][id]=333&items[1][quantity]=1&return_to=/pages/checkout");
+  assert(bs.startsWith("https://cubitt.com.ve/cart/clear?"));
+  const usd = new URL(usdCheckoutLink(store, [{ legacyId: 222, qty: 2 }], "conv-test", { email: "a@b.co", first_name: "Ana", last_name: "Pérez", phone: "04141234567", province: "Miranda" }));
+  assertEquals(usd.pathname, "/cart/222:2");
+  assertEquals(usd.searchParams.get("checkout[email]"), "a@b.co");
+  assertEquals(usd.searchParams.get("checkout[shipping_address][last_name]"), "Pérez");
+  assertEquals(usd.searchParams.get("checkout[shipping_address][country]"), "VE");
+  assertFalse(usd.searchParams.has("storefront"));
+
+  // 1) débito inmediato → Bs link
+  let p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
+  let client = fakeClient([
     toolUse("cart_update", { items: [{ variant_id: "222", qty: 2 }], mode: "add" }, "tu_1"),
-    toolUse("cart_checkout", {}, "tu_2"),
-    final({ text: `¡Listo! Aquí tienes tu carrito: ${url} Subtotal: USD 118. En el carrito eliges si pagas en bolívares (Pago Móvil, débito inmediato, tarjeta o Cashea) o en divisas.`, intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+    toolUse("cart_checkout", { metodo: "debito_inmediato" }, "tu_2"),
+    final({ text: "¡Listo! Tu pedido: 2 AURA negro, subtotal USD 118. Pagas en bolívares con débito inmediato: en el link completas tus datos y el pago.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
   ]);
-  const r = await new HaikuAgentEngine({ client }).runTurn(input("quiero 2 del aura negro, pásame el link", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  let r = await new HaikuAgentEngine({ client }).runTurn(input("quiero 2 del aura negro, pago con débito inmediato", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
   assertEquals(r.outcome, "answered", r.error + JSON.stringify(r.guardFlags));
-  assertEquals(r.reply?.cartCheckout?.url, url);
+  assertEquals(r.reply?.cartCheckout?.url, bsCheckoutLink(store, [{ legacyId: 222, qty: 2 }], "conv-test"));
   assertEquals(r.reply?.cartCheckout?.subtotal_usd, 118);
   assertEquals(r.reply?.cartCheckout?.items[0].qty, 2);
+
+  // 2) PayPal without data → asks; with data → pre-filled link
+  p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
+  await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
+  const cliente = { email: "ana@example.com", nombre: "Ana", apellido: "Pérez", telefono: "0414 123 4567", direccion: "Av. Principal 1", ciudad: "Caracas", estado: "Distrito Capital" };
+  client = fakeClient([
+    toolUse("cart_checkout", { metodo: "paypal" }, "tu_1"),
+    toolUse("cart_checkout", { metodo: "paypal", cliente }, "tu_2"),
+    final({ text: "¡Listo! Subtotal USD 59. Pagas en divisas con PayPal: tus datos ya van cargados; revísalos, elige el envío y completa el pago.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+  ]);
+  r = await new HaikuAgentEngine({ client }).runTurn(input("pago con paypal", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  assertEquals(r.outcome, "answered", r.error + JSON.stringify(r.guardFlags));
+  const first = JSON.stringify(r.toolCalls[0]);
+  assert(first.includes("correo") && first.includes("apellido"), first);
+  const co = new URL(r.reply!.cartCheckout!.url);
+  assertEquals(co.searchParams.get("checkout[shipping_address][first_name]"), "Ana");
+  assertEquals(co.searchParams.get("checkout[shipping_address][province]"), "Distrito Capital");
+
+  // 3) Pago Móvil → handoff to an advisor (pago_asistido), no link
+  p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
+  await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
+  client = fakeClient([
+    toolUse("cart_checkout", { metodo: "pago_movil" }, "tu_1"),
+    final({ text: "¡Perfecto! Un asesor te escribirá por aquí para completar el pago con Pago Móvil y te pedirá el comprobante.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+  ]);
+  r = await new HaikuAgentEngine({ client }).runTurn(input("pago móvil", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  assertEquals(r.handoff?.reason, "pago_asistido", JSON.stringify(r.guardFlags));
+  assert(r.handoff!.summary.includes("Pago Móvil") && r.handoff!.summary.includes("1 ×"), r.handoff!.summary);
+  assertEquals(r.reply?.cartCheckout ?? null, null);
+
+  // 4) the model leaves the email out: it is taken from what the customer wrote
+  p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
+  await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
+  client = fakeClient([
+    toolUse("cart_checkout", { metodo: "zelle", cliente: { nombre: "Ana", apellido: "Pérez" } }, "tu_1"),
+    final({ text: "¡Listo! Subtotal USD 59. Pagas en divisas con Zelle, Venmo o Banesco Panamá.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+  ]);
+  r = await new HaikuAgentEngine({ client }).runTurn(input("Ana Pérez, ana.perez@example.com, 0414-123-4567", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  const co4 = new URL(r.reply!.cartCheckout!.url);
+  assertEquals(co4.searchParams.get("checkout[email]"), "ana.perez@example.com");
+  assertEquals(co4.searchParams.get("checkout[shipping_address][phone]"), "0414-123-4567");
+  assertEquals(JSON.stringify(r.toolCalls[0].args).includes("Ana"), false);
 });
 
 Deno.test("water labels give meters and ATM; trust objection is not a warranty claim", async () => {

@@ -3,7 +3,7 @@
 import type { CartLine, CartView } from "./agent/types.ts";
 import { bsLabel } from "./agent/tools.ts";
 import type { Brand } from "./catalog.ts";
-import { cartLink, liveCheckVariant, STORES } from "./shopify.ts";
+import { bsCheckoutLink, cartLink, liveCheckVariant, STORES, usdCheckoutLink } from "./shopify.ts";
 import { rpc } from "./supa.ts";
 
 /** Payment choice on the cart page, same in both VE stores (verified by the KB team, 5-dic-2026). */
@@ -82,11 +82,14 @@ export async function cartView(
   const ok = items.filter((i) => i.available && i.price_usd !== null);
   const subtotal = round2(ok.reduce((s, i) => s + (i.price_usd ?? 0) * i.qty, 0));
   const fx = ok.length ? await fxNow(country) : null;
+  const linkItems = ok.map((i) => ({ legacyId: i.legacy_id, qty: i.qty }));
   return {
     items,
     subtotal_usd: subtotal,
     bs_label: fx && subtotal > 0 ? bsLabel(round2(subtotal * fx.rate), fx.valid_on) : null,
-    checkout_url: store && ok.length ? cartLink(store, ok.map((i) => ({ legacyId: i.legacy_id, qty: i.qty })), conversationId) : null,
+    checkout_url: store && ok.length ? cartLink(store, linkItems, conversationId) : null,
+    bs_checkout_url: store && ok.length ? bsCheckoutLink(store, linkItems, conversationId) : null,
+    usd_checkout: store && ok.length ? (c) => usdCheckoutLink(store, linkItems, conversationId, c) : null,
     unavailable: items.filter((i) => !i.available).map((i) => [i.title, i.variant_title].filter(Boolean).join(" · ")),
     payment_note: CART_PAYMENT_NOTE[country] ?? null,
   };

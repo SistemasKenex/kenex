@@ -198,8 +198,10 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
           externalId = await igSend({ attachment: { type: "image", payload: { url: p.payload.url } } });
           if (p.body) await igSend({ text: String(p.body).slice(0, 1000) });
         } else {
-          const text = p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? "");
-          externalId = await igSend({ text: text.slice(0, 1000) });
+          const co = p.payload?.cart_checkout;
+          const body = p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? "");
+          const text = co?.url && !body.includes(co.url) ? `${body.slice(0, Math.max(0, 990 - co.url.length))}\n${co.url}` : body.slice(0, 1000);
+          externalId = await igSend({ text });
         }
         await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: externalId, p_error: null });
       }

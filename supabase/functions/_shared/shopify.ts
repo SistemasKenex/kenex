@@ -427,6 +427,56 @@ export function cartLink(store: StoreConfig, items: CartItem[], conversationId: 
   return `${store.publicUrl}/cart/${parts.join(",")}?storefront=true&${utm(conversationId)}`;
 }
 
+/**
+ * Bolívares checkout straight away (débito inmediato / tarjeta nacional): empties whatever the browser had in the
+ * cart, adds these items and lands on the store's own Bs checkout page (/pages/checkout, run by checkout-app).
+ * Verified 6-dic-2026 with Playwright on both VE stores, several items and quantities (cart.js matched, total right).
+ */
+export function bsCheckoutLink(store: StoreConfig, items: CartItem[], conversationId: string): string {
+  if (!items.length) throw new Error("bsCheckoutLink: no items");
+  const add = items.map((i, n) => {
+    if (!Number.isInteger(i.legacyId) || i.legacyId <= 0) throw new Error("bsCheckoutLink: bad variant id");
+    const qty = Math.min(Math.max(1, Math.trunc(i.qty)), 10);
+    return `items[${n}][id]=${i.legacyId}&items[${n}][quantity]=${qty}`;
+  }).join("&");
+  const inner = `/cart/add?${add}&return_to=${encodeURIComponent("/pages/checkout")}`;
+  return `${store.publicUrl}/cart/clear?return_to=${encodeURIComponent(inner)}&${utm(conversationId)}`;
+}
+
+/** Customer data that pre-fills the Shopify (divisas) checkout. */
+export interface CheckoutPrefill {
+  email?: string;
+  first_name?: string;
+  last_name?: string;
+  address1?: string;
+  address2?: string;
+  city?: string;
+  province?: string; // state name ("Miranda", "Distrito Capital"); Shopify maps it to its zone code
+  zip?: string;
+  phone?: string;
+}
+
+/**
+ * Divisas checkout (Shopify) with the customer's data already filled in: the permalink without storefront=true goes
+ * straight to the checkout and accepts checkout[email] and checkout[shipping_address][…] (verified 6-dic-2026 on both
+ * VE stores: email, names, address, city, state → zone, zip and phone arrive filled).
+ */
+export function usdCheckoutLink(store: StoreConfig, items: CartItem[], conversationId: string, c: CheckoutPrefill): string {
+  if (!items.length) throw new Error("usdCheckoutLink: no items");
+  const parts = items.map((i) => {
+    if (!Number.isInteger(i.legacyId) || i.legacyId <= 0) throw new Error("usdCheckoutLink: bad variant id");
+    return `${i.legacyId}:${Math.min(Math.max(1, Math.trunc(i.qty)), 10)}`;
+  });
+  const q = new URLSearchParams();
+  const clean = (v?: string) => (v ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120);
+  if (clean(c.email)) q.set("checkout[email]", clean(c.email));
+  const addr: Array<[keyof CheckoutPrefill, string]> = [["first_name", "first_name"], ["last_name", "last_name"], ["address1", "address1"], ["address2", "address2"], ["city", "city"], ["province", "province"], ["zip", "zip"], ["phone", "phone"]];
+  for (const [k, f] of addr) if (clean(c[k])) q.set(`checkout[shipping_address][${f}]`, clean(c[k]));
+  if ([...q.keys()].some((k) => k.startsWith("checkout[shipping_address]"))) q.set("checkout[shipping_address][country]", "VE");
+  const qs = q.toString();
+  return `${store.publicUrl}/cart/${parts.join(",")}?${qs ? `${qs}&` : ""}${utm(conversationId)}`;
+}
+
 /** Fallback when the cart link is not validated: product page with the variant selected. */
 export function productLink(store: StoreConfig, handle: string, conversationId: string, legacyVariantId?: number): string {
   const v = legacyVariantId ? `variant=${legacyVariantId}&` : "";
