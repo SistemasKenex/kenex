@@ -329,6 +329,8 @@ export class HaikuAgentEngine implements AgentEngine {
     // Warranty claims always go to a person (Gabriel): enforce it if the model did not hand off.
     let replyText = output.mode === "reply" ? output.text : "";
     let vertical = output.vertical;
+    // Order handoffs land in the "Pedidos y postventa" queue (motor_save_turn picks the queue by vertical).
+    if (handoff && ["cambio_o_cancelacion", "pago_no_reflejado", "pedido_no_encontrado"].includes(handoff.reason)) vertical = "pedidos";
     if (!handoff && output.mode === "reply" && warrantyClaim) {
       handoff = { reason: "garantia_reclamo", summary: `El cliente pide garantía, cambio o reporta un defecto. Último mensaje: ${lastCustomer}` };
       guardFlags.push("forced_handoff_warranty");

@@ -32,7 +32,8 @@ interface Invitation {
   link_expired: boolean;
 }
 interface InviteResult {
-  email_status: 'sent' | 'email_pending' | 'failed';
+  email_status: 'sent' | 'email_pending' | 'failed' | 'none';
+  created_with_password?: boolean;
   email_message: string | null;
   invite_url?: string;
   reset_url?: string;
@@ -293,7 +294,8 @@ export function UsuariosView() {
             setInviting(false);
             team.reload();
             invitations.reload();
-            if (r.email_status === 'sent') toast(`Invitación enviada a ${email}`);
+            if (r.created_with_password) toast(`Usuario creado: ${email} ya puede entrar con la contraseña que le pusiste`);
+            else if (r.email_status === 'sent') toast(`Invitación enviada a ${email}`);
             else if (r.invite_url) setShare({ email, url: r.invite_url, ttl: r.link_ttl ?? '1 hora', reason: r.email_message });
           }}
         />
@@ -340,6 +342,20 @@ function ShareLink({ email, url, ttl, reason, onClose }: ShareState & { onClose:
   );
 }
 
+function pwOk(pw: string): boolean {
+  return pw.length >= 10 && pw.length <= 72 && /[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(pw) && /\d/.test(pw);
+}
+function genPassword(): string {
+  // Unambiguous characters; 14 long with at least one letter of each case and one digit.
+  const al = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const buf = new Uint32Array(14);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    const pw = Array.from(buf, (n) => al[n % al.length]).join('');
+    if (/[A-Z]/.test(pw) && /[a-z]/.test(pw) && /\d/.test(pw)) return pw;
+  }
+}
+
 function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: InviteResult, email: string) => void }) {
   const s = useSession();
   const platform = Boolean(s.profile?.is_platform_admin) || s.memberships.some((m) => m.active && m.role === 'admin' && m.country === null);
@@ -353,6 +369,9 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
   const [role, setRole] = useState<Role>('agent');
   const [max, setMax] = useState(8);
   const [sel, setSel] = useState<string[]>([]);
+  const [withPw, setWithPw] = useState(false);
+  const [pw, setPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const allCountries = country === '*';
@@ -365,6 +384,7 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
     const em = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return setErr('Escribe un correo válido.');
     if (name.trim().length < 2) return setErr('Escribe el nombre completo.');
+    if (withPw && !pwOk(pw)) return setErr('La contraseña debe tener al menos 10 caracteres, con letras y números.');
     setBusy(true);
     try {
       const r = await adminUsers<InviteResult>({
@@ -375,6 +395,7 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
         role: allCountries ? 'admin' : role,
         queue_ids: allCountries || role === 'campaigns' ? [] : sel,
         max_concurrent: max,
+        ...(withPw ? { password: pw } : {}),
       });
       onDone(r, em);
     } catch (e2) {
@@ -388,7 +409,9 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
     <Modal title="Invitar usuario" onClose={onClose} width={560}>
       <form onSubmit={submit} noValidate>
         <p className="faint" style={{ margin: '0 0 14px', fontSize: 12.5 }}>
-          Le llega un correo para crear su contraseña. Entra con el rol, el país y las colas que elijas aquí.
+          {withPw
+            ? 'La cuenta queda lista con la contraseña que pongas aquí. Entra con su correo y, si quiere, la cambia desde su menú.'
+            : 'Le llega un correo para crear su contraseña. Entra con el rol, el país y las colas que elijas aquí.'}
         </p>
         <div className="fld">
           <label htmlFor="inv-email">Correo</label>
@@ -451,6 +474,44 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
             </div>
           </fieldset>
         ) : null}
+        <div className="fld">
+          <label className="between" style={{ fontSize: 13 }}>
+            <span>Ponerle contraseña ahora</span>
+            <Toggle checked={withPw} onChange={setWithPw} label="Ponerle contraseña ahora" />
+          </label>
+          {withPw ? (
+            <>
+              <div className="row" style={{ gap: 8, marginTop: 8 }}>
+                <input
+                  id="inv-pw"
+                  className="inp"
+                  type={showPw ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder="Mínimo 10 caracteres, letras y números"
+                  value={pw}
+                  onChange={(e) => setPw(e.target.value)}
+                  aria-label="Contraseña inicial"
+                />
+                <button type="button" className="btn" onClick={() => setShowPw((v) => !v)}>
+                  {showPw ? 'Ocultar' : 'Ver'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setPw(genPassword());
+                    setShowPw(true);
+                  }}
+                >
+                  Generar
+                </button>
+              </div>
+              <p className="faint" style={{ margin: '6px 0 0', fontSize: 12 }}>
+                No se envía correo. Pásale la contraseña por un canal privado; Kenex no la vuelve a mostrar.
+              </p>
+            </>
+          ) : null}
+        </div>
         {err ? (
           <div className="auth-err" role="alert">
             <Icon name="alert" size="sm" />
@@ -462,8 +523,8 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
             Cancelar
           </button>
           <button type="submit" className="btn pri" disabled={busy}>
-            <Icon name="mail" size="sm" />
-            {busy ? 'Invitando…' : 'Enviar invitación'}
+            <Icon name={withPw ? 'check' : 'mail'} size="sm" />
+            {busy ? (withPw ? 'Creando…' : 'Invitando…') : withPw ? 'Crear usuario' : 'Enviar invitación'}
           </button>
         </div>
       </form>

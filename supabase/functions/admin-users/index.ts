@@ -255,9 +255,16 @@ async function invite(c: Caller, b: any) {
   const max = parseMax(b.max_concurrent, 8);
   const dryRun = b.dry_run === true;
   const base = appBase(b.app_url);
+  const password = b.password == null || b.password === "" ? null : String(b.password);
+  if (password !== null) assertPassword(password);
 
   // Existing account?
   const { data: existing } = await svc().from("profiles").select("id").eq("email", email).maybeSingle();
+  if (existing && password !== null) {
+    // Setting the password of an existing account = taking it over: not allowed from here.
+    throw new HttpError(409, "Ese correo ya tiene cuenta en Kenex: no se le puede poner contraseña desde aquí. Invítalo sin contraseña o usa «Restablecer contraseña».");
+  }
+  if (password !== null) return await createWithPassword(c, { email, fullName, country, role, queues, max, password });
   if (existing) {
     const t = await loadTarget(existing.id);
     if (!t.active) throw new HttpError(409, "Esa cuenta está desactivada. Reactívala desde la lista de usuarios.");
@@ -304,6 +311,45 @@ async function invite(c: Caller, b: any) {
     ...(d.status !== "sent" ? { invite_url: link.url, link_ttl: ttlLabel() } : {}),
     ...(dryRun ? { email_preview: content } : {}),
   };
+}
+
+/** Same rule as the acceptance page: 10+ characters with letters and digits (Auth itself only asks for 6). */
+function assertPassword(pw: string) {
+  if (pw.length < 10 || pw.length > 72 || !/[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(pw) || !/\d/.test(pw)) {
+    throw new HttpError(400, "La contraseña debe tener al menos 10 caracteres, con letras y números.");
+  }
+}
+
+/** "Ponerle contraseña ahora": creates the account already confirmed, with the password chosen by the admin.
+ *  No email and no link; the person signs in at /login and can change it from «Cambiar mi contraseña». */
+async function createWithPassword(
+  c: Caller,
+  a: { email: string; fullName: string; country: string | null; role: Role; queues: string[]; max: number; password: string },
+) {
+  const { data, error } = await svc().auth.admin.createUser({
+    email: a.email, password: a.password, email_confirm: true, user_metadata: { full_name: a.fullName },
+  });
+  if (error || !data?.user) {
+    if (/already.*registered|already exists|email_exists/i.test(error?.message ?? "")) {
+      throw new HttpError(409, "Ese correo ya tiene cuenta en Kenex: invítalo sin contraseña o usa «Restablecer contraseña».");
+    }
+    if (/weak|pwned/i.test(error?.message ?? "")) throw new HttpError(400, "Esa contraseña es muy débil o aparece en filtraciones conocidas. Elige otra.");
+    throw new HttpError(502, `Supabase Auth no creó la cuenta: ${error?.message ?? "respuesta vacía"}`);
+  }
+  const userId = data.user.id;
+  const { data: prof } = await svc().from("profiles").select("id").eq("id", userId).maybeSingle();
+  if (!prof) {
+    const { error: pe } = await svc().from("profiles").insert({ id: userId, email: a.email, full_name: a.fullName });
+    if (pe) throw new HttpError(500, `Cuenta creada, pero no se pudo crear el perfil: ${pe.message}`);
+  } else {
+    await svc().from("profiles").update({ full_name: a.fullName, email: a.email, active: true }).eq("id", userId);
+  }
+  await upsertMembership(userId, a.country, a.role, a.max);
+  if (a.country) await setQueues(userId, a.country, a.queues);
+  await audit(c.id, "user.create_with_password", userId, {
+    email: a.email, country: a.country, role: a.role, queues: a.queues, max_concurrent: a.max,
+  });
+  return { user_id: userId, created_with_password: true, email_status: "none" as const, email_message: null };
 }
 
 async function loadInvitation(c: Caller, id: unknown) {

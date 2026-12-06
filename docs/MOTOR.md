@@ -57,19 +57,28 @@ agent-turn: motor_claim (due, sin lock, handled_by='ai', no pausada; FOR UPDATE 
 ### Carrito conversacional (0108)
 Contrato completo en `docs/CAMBIOS-CONTRATO.md` (sección Carrito). `conversation_cart_items` + Broadcast `cart.update`; webchat `cart_add` / `cart_set_qty` / `cart_get`; cada clic = mensaje `kind:'event'` con `payload.cart` que agenda un turno (debounce: varios clics = un turno) y el agente responde corto. `cart_checkout` devuelve el permalink `/cart/{id}:{qty},…?storefront=true&utm…` (cae en la página del carrito con "Pago en bolívares" y "Pago en divisas"; verificado con Playwright en ambas tiendas) y el mensaje lleva `payload.cart_checkout`. WhatsApp: ficha interactiva con botón "Agregar al carrito" (`cart_add:<variant_gid>`), sin probar.
 
+### Notas de voz e imágenes (0110)
+Contrato en `docs/CAMBIOS-CONTRATO.md` (sección Adjuntos webchat). Webchat: `upload_url` (subida firmada a `media/webchat/<conv>/<uuid>.<ext>`, imagen ≤ 8 MB jpeg/png/webp, audio ≤ 3 min y ≤ 10 MB webm/mp4/ogg) → PUT → `send` con `kind` + `storage_path` (`motor_webchat_send_media` valida ruta, tamaño y tipo reales en `storage.objects`). WhatsApp usa el mismo camino (`processWhatsAppMedia`: baja de Graph, sube a `media/whatsapp/...`).
+- Audio: `motor_claim` no toma la conversación mientras haya un audio `stt_status='pending'` de menos de 25 s; al terminar AssemblyAI (sync, 0,2–0,4 s en pruebas) `wakeAgentNow` despierta el turno. Confianza < 0,3 → `unintelligible`. El agente recibe `[nota de voz] <texto>`; si falló, pide que escriba o repita; 2 fallos seguidos → traspaso `nota_de_voz_ininteligible` (forzado en código). `purge_after` +12 meses.
+- Imagen: va a Haiku como bloque de imagen solo en el turno en que llega (máx. 4; o la anterior si el cliente la señala dentro de 30 min). Producto → identificar y ofrecer del catálogo; pantalla rota + garantía → traspaso con la foto citada en el resumen; capture de pago → nunca confirma, traspasa; ajena → reconduce. Nunca afirma lo que no se ve.
+- `poll` devuelve `media_url` firmada (1 h), `mime`, `duration_s`, `transcript`; nunca `storage_path`.
+
 ### Reglas de identidad (en código, no en el prompt)
-- Nivel 0: no se consulta Odoo por un pedido (no hay oráculo de existencia); la herramienta devuelve "pide número de pedido + últimos 4 de la cédula".
+- Con número de pedido (SCU…, SCA…, S… o número de Cashea) se busca de inmediato, sin pedir cédula ("pedido conocido"): estado, despachado o no, agencia y guía. Montos, factura, datos personales y cambios piden los últimos 4 (nivel 2). No encontrado → pide verificar; a la segunda (`identity.lookupMisses`) → traspaso `pedido_no_encontrado`.
+- Cashea: `odoo_order_by_ref` busca también `sale.order.csh_order_id` (`= X` o `=like X-%`, sufijo de tienda). Si no está en Odoo, `cashea_order_status` (solo GET `{CASHEA_API_HOST}/orders/merchant/{Cubitt|Casio}`, pagina las órdenes recientes; sin montos ni datos del comprador). Interruptor `CASHEA_TOOL_DISABLED=true`.
+- "Compré por error" / cancelar / cambiar: se busca el pedido, se explica que lo gestiona un asesor, se pide el motivo y se traspasa `cambio_o_cancelacion` → "VE · Pedidos y postventa" (los motivos de pedidos fuerzan la vertical `pedidos`). Sin prometer reembolso ni anulación; el asesor verifica identidad.
 - Nivel 1 (solo WhatsApp: número verificado por Meta que coincide con un único contacto): estado, agencia y guía de SUS pedidos. Sin montos ni facturas.
 - Nivel 2 (pedido + últimos 4 de cédula/RIF del titular): montos y facturación de ese pedido. Obligatorio en web e Instagram. 2 intentos fallidos → traspaso `identidad_no_verificada`; 3 → bloqueado.
 - La cédula nunca se devuelve ni se registra (en `tool_calls.args` queda `****`).
 - Verificado por un asesor (0109): si `conversations.identity_level = 2` está por encima de lo que verificó el motor, la conversación queda `humanVerified` (persistido en `conversation_state.identity`) con el `odoo_partner_id` del contacto: estado, montos y facturas de los pedidos de ese cliente.
 
 ### Verificadores deterministas (antes de enviar)
-Montos, links, códigos/guías, fechas y estados deben salir de herramientas del turno; sin correos, teléfonos o cédulas que no estén en la evidencia; sin códigos de descuento; sin nombres de sistemas internos; sin admitir culpa ni darle la razón a un reclamo ("tienes razón", "fue un error nuestro", "lamentamos el mal servicio", disculpas por fallas…); sin "voy a buscar" sin haber llamado una herramienta; largo por canal (WA/IG 900, web 1.200). Falla → una reescritura con los motivos; falla otra vez → mensaje seguro ("Déjame confirmar ese dato con una persona del equipo…") + traspaso `verificador_bloqueo`. Salida vacía o inválida → un reintento con herramientas; refusal → traspaso.
+Montos, links, códigos/guías, fechas y estados deben salir de herramientas del turno; sin correos, teléfonos o cédulas que no estén en la evidencia; sin códigos de descuento; sin nombres de sistemas internos; sin admitir culpa ni darle la razón a un reclamo ("tienes razón", "fue un error nuestro", "lamentamos el mal servicio", disculpas por fallas…); sin "voy a buscar" sin haber llamado una herramienta; largo por canal (WA/IG 900, web 1.200). Falla → una reescritura con los motivos; falla otra vez → mensaje seguro ("Déjame confirmar ese dato con una persona del equipo…") + traspaso `verificador_bloqueo`. Salida vacía, inválida o solo un saludo cuando el cliente preguntó algo → reintento con herramientas; si vuelve a fallar, segundo reintento (cita al cliente, nombra `catalog_search`/`kb_search`, esfuerzo medium); refusal → traspaso.
 
 ### Traspasos
 `handoff_to_human` traspasa de verdad (la IA deja de responder): el modelo no puede usar el motivo `otro` y una llamada de "prueba" ("no se necesita traspaso todavía") se ignora (`isNoopHandoff`). Mencionar a una persona del equipo o "el sistema" sin traspaso real es un fallo del verificador (`team_mention_without_handoff`, `internal_leak`) → reescritura.
 Fuera del horario de atención, el resultado de `handoff_to_human` le da al agente la próxima atención ("el lunes 7 de diciembre a partir de las 9:00 a. m.") y el horario, y lo cita tal cual. Garantías: las tramita una persona; las preguntas de política (cuánto dura, qué cubre, si incluye la correa) las responde Nova desde la KB sin traspasar y ofrece pasar con un asesor; con intención de trámite (hacer válida, pedir o reclamar la garantía, cambio o reemplazo, "no sirve", "defectuoso", "dañado", falla + pedido de solución por garantía o cambio, seguimiento de un caso) el turno termina en `garantia_reclamo` → "VE · Garantías" (si el modelo no traspasa, el código lo fuerza: `forced_handoff_warranty`, detector `mentionsWarrantyClaim`). Solo una ayuda rápida con pasos de la KB si el cliente pregunta cómo resolver una falla sin pedir garantía.
+Un `handoff_to_human` "suelto" (la salida dice `handoff.needed=false`, el texto no menciona traspaso y el motivo no es obligatorio) se descarta (`ignored_stray_handoff:<motivo>`). Todo traspaso fuera de horario sin la próxima atención en el texto la agrega (`appended_next_open`); la frase de garantía no se duplica.
 `handoff_to_human` o `handoff.needed` en la salida → `handoffs` + nota privada con el resumen para el asesor + cola por vertical (garantía → "VE · Garantías") + `assign_conversation(id, 'ai_handoff')` (asignado o en cola; `handled_by='human'`).
 
 ## 4. Interruptores (kill switches)
@@ -79,11 +88,12 @@ Fuera del horario de atención, el resultado de `handoff_to_human` le da al agen
 - Por conversación: `ai_paused = true` o `handled_by = 'human'`.
 - Cron: `select cron.unschedule('kenex-motor-sweep');` detiene el barrido.
 
-## 5. Base de datos del motor (0100–0109)
+## 5. Base de datos del motor (0100–0110)
 - Esquema privado `kenex_motor`: `conversation_state` (identidad, fallos), `inbound_events` (dedupe), `outbox`, `webhook_events`, `rate_limits`.
 - RPC (solo `service_role`): `motor_webchat_start/session/send/poll`, `motor_ingest`, `motor_claim`, `motor_context`, `motor_save_turn`, `motor_release`, `motor_outbox_claim/done/enqueue`, `motor_webhook_store/pending/done`, `motor_catalog_upsert/finish`, `motor_rate_hit`, `motor_call`, `motor_sweep`.
 - Cron: `kenex-motor-sweep` (10 s) y `kenex-catalog-sync` (07:00 UTC). El secreto `kenex_internal_secret` está en Vault (nunca en SQL versionado).
 - `ai_profiles` v1 para VE/cubitt y VE/casio.
+- Adjuntos (0110): `media` + `kind`, `source`, `stt_confidence`, `stt_error`; `media_limits_ok`, `motor_webchat_send_media`; `motor_webchat_poll`, `motor_claim` (espera transcripción ≤ 25 s) y `motor_context` (media del turno) redefinidas.
 - Horario de atención de personas (0107): `business_hours(country, brand null, weekday ISO 1–7, open_time, close_time)` y `business_holidays(country, date, name)`; RLS lectura por país, escritura admin. VE (ambas marcas): lunes a viernes 9:00–17:00, sábados 9:00–14:00, domingo sin atención. RPC `is_business_open(country, brand, at)`, `next_business_open(country, brand, at)` y `business_hours_info(...)`; `motor_context.hours`. El reparto (round robin) sigue usando los turnos de cada asesor; este horario solo define qué se le dice al cliente.
 - Tasa en Bs (0106): `motor_context.fx` = `motor_fx_rate(país)` = `current_fx_rate` del equipo FX (la vigente: mayor fecha valor ≤ hoy). Con `settings.fx_use_next_when_published = true` usaría la próxima apenas se publica; Gabriel decidió `false` (la tasa espera su fecha valor). Tasa con más de 4 días → sin Bs, solo USD. Texto y ficha: "Bs 70.896,62 a tasa BCV del 04/12/2026" (`ref_bs_texto` en las herramientas, `bs_label` en la ficha y en el pie de WhatsApp/Instagram).
 - `motor_call` (0105) manda también `Authorization: Bearer` con la clave anon guardada en Vault (`kenex_gateway_jwt`): catalog-sync, send-message y commerce-lookup se despliegan con verificación de JWT y el cron nocturno recibía 401 sin ella. La función sigue exigiendo `x-kenex-secret`.
@@ -96,6 +106,7 @@ python -I scripts/migrate.py --to 0199
 npx supabase secrets set --project-ref pfmorgdfdalskqetysax --env-file <tmp>
 #   ANTHROPIC_API_KEY ODOO_URL ODOO_DB ODOO_USER ODOO_API_KEY SHOPIFY_CUBITT_VE_SHOP/CLIENT_ID/CLIENT_SECRET
 #   SHOPIFY_CASIO_VE_SHOP/CLIENT_ID/CLIENT_SECRET ASSEMBLYAI_API_KEY KENEX_INTERNAL_SECRET
+#   CASHEA_API_HOST CASHEA_API_KEY_CUBITT_VE CASHEA_API_KEY_CASIO_VE (opcional: CASHEA_TOOL_DISABLED=true)
 #   (cuando lleguen: META_APP_SECRET META_VERIFY_TOKEN y el token de cada canal con el nombre de channel_accounts.token_secret_name)
 npx supabase functions deploy webchat agent-turn meta-webhook --no-verify-jwt --project-ref pfmorgdfdalskqetysax
 npx supabase functions deploy send-message commerce-lookup catalog-sync --project-ref pfmorgdfdalskqetysax
@@ -124,10 +135,30 @@ Pruebas reales (scripts fuera del repo, en el scratchpad de la sesión): conecto
 | catalog-sync desplegado | Casio 3.153 productos (755 disponibles, 50 s, 64 llamadas, cabe en el límite); Cubitt 68 (47 disponibles); 3.592 variantes; igual que la carga local |
 | Bs (código nuevo, probado en local contra la base real) | "Bs 161.838,37 a tasa BCV del 04/12/2026" = 173 USD × 935,4819 (tasa vigente) |
 
+| Producción `e2e_prod2` (17 turnos, antes de los arreglos de vacío/saludo) | Motor p50 5,7 s / p95 9,8 s; percibida p50 9,2 s / p95 13,0 s; USD 0,00085 por turno; 2 respuestas vacías (arregladas con el segundo reintento) |
+
+### Adjuntos y pedidos (5-dic-2026, código nuevo en local contra la base real)
+| Escenario | Resultado |
+|---|---|
+| Audio TTS "Hola, quiero el Aura Pro dos en negro, ¿cuánto cuesta?" (webm y m4a) | STT 180–420 ms, confianza ≈ 0,91, transcripción exacta; ficha del Aura Pro 2; percibida ≈ 7 s |
+| Audio de ruido ×2 | 1.º pide repetir o escribir; 2.º traspaso `nota_de_voz_ininteligible` |
+| Foto de reloj del catálogo | Ofrece modelos parecidos del catálogo sin inventar (no identificó el modelo exacto); percibida ≈ 9,8 s, ≈ USD 0,0015 |
+| Pantalla rota + garantía | Traspaso `garantia_reclamo` con la foto citada en el resumen |
+| Envío duplicado / límites | Idempotente; errores de tamaño y tipo en español |
+| Orden Cashea real (260182162) | Encontrada en Odoo por `csh_order_id` (S75231), estado sin pedir cédula |
+| Orden inexistente (249577174) | Dice que no aparece y pide verificar (2 fallos → traspaso: prueba unitaria) |
+| "Compré por error" | `cambio_o_cancelacion` → "VE · Pedidos y postventa" |
+| Cashea API desde la máquina local | GET OK (≈ 0,7–2 s para 300 órdenes); desde la función desplegada sin probar (lista blanca de IP) |
+| Métricas | Motor p50 ≈ 4,2 s / p95 ≈ 6,8 s; ≈ USD 0,001 por turno |
+
 Datos de prueba: contactos con `attrs.test = true`, conversaciones con etiqueta `test`, ya resueltas.
 
 ## 8. Riesgos y pendientes
-- Desplegar `agent-turn`, `webchat` y `meta-webhook` (`--no-verify-jwt`) para publicar prompt 2026-12-05.9: horario de atención, garantías, Bs con la tasa vigente, carrito, reglas de venta y de traspaso. Lo corre el coordinador con `--yes`.
+- Cashea: la API puede tener lista blanca de IP; si la función desplegada recibe 401/403, `CASHEA_TOOL_DISABLED=true` y queda pendiente pedir a Cashea que acepte las IP de Supabase. La búsqueda en Odoo por `csh_order_id` no depende de esto.
+- Storage: la política `kenex_storage_read` deja a cualquier miembro leer adjuntos de cualquier país (no filtra por país); el admin debería firmar por `media_select` (RLS por país).
+- Pruebas locales compiten con el barrido de pg_cron, que llama a la función desplegada: hasta desplegar, un turno puede responderlo el código viejo.
+- Identificación de productos por foto: aproximada; ofrece parecidos del catálogo, no garantiza el modelo exacto.
+- Desplegar `agent-turn`, `webchat` y `meta-webhook` (`--no-verify-jwt`) para publicar prompt 2026-12-05.11: adjuntos (voz e imágenes), regla de pedido conocido, Cashea, cancelaciones, reintentos y guardas de traspaso. Lo corre el coordinador con `--yes`, junto con los secretos de Cashea.
 - `catalog-sync` de Casio: 3.153 productos en ~50 s desplegado; si el catálogo crece mucho, partir la carga por cursor.
 - Carrito: el permalink `?storefront=true` se verificó con Playwright el 5-dic (cae en la página del carrito con los dos botones y conserva UTM). Confirmar periódicamente que sigue llevando al checkout propio de cada tienda (bolívares) y que el tema de Shopify no cambie ese comportamiento; confirmar con analítica que la UTM llega a la orden.
 - WhatsApp/Instagram listos en código, sin probar con tokens reales. Imágenes PNG de Casio: en WhatsApp se envían como texto con link hasta aplanarlas a JPEG.

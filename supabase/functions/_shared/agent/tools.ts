@@ -11,6 +11,7 @@
 import type Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type CatalogItem, cardName, waterLabelEs } from "../catalog.ts";
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
+import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
 import {
@@ -117,6 +118,13 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     name: "odoo_invoice_status",
     description: "Facturación de un pedido (facturado o no, número de factura, estado de pago). Requiere verificación de nivel 2 de ese pedido.",
     input_schema: obj({ order_ref: { type: "string" } }, ["order_ref"]),
+  },
+  {
+    name: "cashea_order_status",
+    description:
+      "Solo si odoo_order_by_ref no encontró un número de orden de Cashea (9 dígitos): confirma si esa orden existe en Cashea y su estado (abierta, en proceso, cancelada; por entregar o entregada). " +
+      "Solo revisa las órdenes más recientes (las últimas horas). No trae montos ni datos del comprador.",
+    input_schema: obj({ order_id: { type: "string" } }, ["order_id"]),
   },
   {
     name: "odoo_warranty",
@@ -280,6 +288,8 @@ export class ToolExecutor {
         return await this.invoice(String(a.order_ref ?? ""));
       case "odoo_warranty":
         return { result: await this.warranty() };
+      case "cashea_order_status":
+        return { result: await this.casheaStatus(String(a.order_id ?? "")) };
       case "kb_search":
         return { result: await this.kbSearch(String(a.query ?? ""), a.vertical ?? null) };
       case "kb_send_asset":
@@ -574,6 +584,28 @@ export class ToolExecutor {
     return { order, access: this.access(order) };
   }
 
+  /** Read-only check in Cashea for a recent order that is not in Odoo yet (investigacion/11). */
+  private async casheaStatus(orderId: string): Promise<ToolResult> {
+    const id = orderId.replace(/\D/g, "");
+    if (id.length < 8 || id.length > 10) return { error: "Número de orden de Cashea no válido (son 9 dígitos)." };
+    const r = await casheaOrderStatus(id, this.input.country, this.input.brand);
+    if (r.error) {
+      return { disponible: false, instruccion: "No se pudo consultar Cashea ahora. Sigue como si el pedido no apareciera: pide que verifique el número o traspasa si ya fue el segundo intento." };
+    }
+    if (!r.found) {
+      return { resultado: "no_encontrada_en_cashea_reciente", revisadas: r.scanned, nota: "No está entre las órdenes recientes de Cashea. Pide que verifique el número; si a la segunda tampoco aparece, traspasa (pedido_no_encontrado)." };
+    }
+    return {
+      resultado: "orden_cashea_encontrada",
+      orden_cashea: id,
+      estado: CASHEA_STATUS_ES[r.status ?? ""] ?? r.status ?? "sin estado",
+      entrega: CASHEA_DELIVERY_ES[r.deliveryStatus ?? ""] ?? r.deliveryStatus ?? "sin dato",
+      canal: r.channel === "IN_STORE" ? "tienda física" : r.channel === "IN_APP" ? "app de Cashea" : r.channel === "WEB_CHECKOUT" ? "tienda en línea" : r.channel,
+      fecha: r.createdAt ?? null,
+      nota: "La orden existe en Cashea pero todavía no aparece en nuestro registro de pedidos (suele tardar unos minutos u horas). No hay guía todavía. Si quiere cancelar o cambiar, traspasa (cambio_o_cancelacion).",
+    };
+  }
+
   private notFoundResult(ref: string): ToolResult {
     const id = this.state.identity;
     id.lookupMisses = (id.lookupMisses ?? 0) + 1;
@@ -583,7 +615,7 @@ export class ToolExecutor {
       intentos: id.lookupMisses,
       instruccion: id.lookupMisses >= 2
         ? "Tampoco aparece. Dilo con amabilidad y traspasa con handoff_to_human (pedido_no_encontrado), con los números que dio el cliente en el resumen."
-        : "No aparece con ese número. Dilo con amabilidad y pide que lo verifique (SCU…, SCA…, S… o el número de orden de Cashea). No pidas la cédula para buscarlo.",
+        : "No aparece con ese número. Si es un número de orden de Cashea (9 dígitos), confírmalo antes con cashea_order_status. Si tampoco, dilo con amabilidad y pide que lo verifique (SCU…, SCA…, S… o el número de orden de Cashea). No pidas la cédula para buscarlo.",
     };
   }
 

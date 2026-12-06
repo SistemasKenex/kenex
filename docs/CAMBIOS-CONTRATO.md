@@ -187,6 +187,35 @@ Migración `0108_conversation_cart.sql` (aplicada). Shopify sigue en solo lectur
 
 **WhatsApp** (sin probar hasta tener tokens): la ficha sale como mensaje interactivo con botón de respuesta "Agregar al carrito" (id `cart_add:<variant_gid>`); `meta-webhook` lo convierte en `cart_add` (idempotente por `wamid`).
 
+## Adjuntos webchat (equipo motor) · 5-dic-2026
+
+Migración `0110_media_attachments.sql` (aplicada). Notas de voz e imágenes del cliente en el chat web; WhatsApp usa el mismo procesamiento.
+
+**1. Pedir dónde subir** — `POST /functions/v1/webchat`
+`{action:'upload_url', session_token, kind:'audio'|'image', mime, bytes, duration_s?}` → `{upload_url, storage_path, content_type, expires_in: 7200}`
+- `storage_path` = `webchat/<conversation_id>/<uuid>.<ext>` en el bucket privado `media`.
+- Límites: imagen ≤ 8 MB (`image/jpeg`, `image/png`, `image/webp`; el front convierte HEIC y otros a JPEG y reduce a ≤ 1600 px). Audio ≤ 10 MB y ≤ 3 min (`audio/webm` o `video/webm` con opus de Chrome/Android, `audio/mp4`, `audio/x-m4a` o `audio/aac` de Safari/iOS, `audio/ogg`, `audio/mpeg`). El `mime` puede traer `;codecs=…`.
+- Errores 400 con texto en español listo para mostrar ("Formato de imagen no admitido. Envía una foto JPG, PNG o WebP.", "La imagen pesa más de 8 MB…", "La nota de voz dura más de 3 minutos…"). 429 si pasa de 10 subidas/min o 60/hora por sesión. 401/410 de sesión como siempre.
+
+**2. Subir el archivo**: `PUT <upload_url>` con el binario como cuerpo y `Content-Type: <content_type>`, sin otros encabezados. El servidor toma el tamaño y el tipo de lo que quedó en Storage, no de lo que declaró el navegador.
+
+**3. Enviar el mensaje**
+`{action:'send', session_token, client_msg_id, kind:'audio'|'image', storage_path, text?, duration_s?}` → `{message, duplicate}` (`message` ya trae `payload.media_url`).
+- Inserta el mensaje (`kind` audio o image, `body` = `text` o null) y su fila en `media` (`storage_path, mime, bytes, duration_s, kind, source='webchat'`; audio con `purge_after` = +12 meses y `stt_status='pending'`).
+- Idempotente por `client_msg_id` (reintento = `duplicate: true`, no duplica).
+- Errores 400: "Ese archivo no pertenece a este chat." (ruta de otra conversación), "El archivo no terminó de subir. Intenta de nuevo." (no está en Storage), límites de formato, tamaño o duración.
+- Audio: la transcripción (AssemblyAI, modelo fijado `universal-3-6-pro`, español, palabras clave de marcas y modelos) corre al recibir el `send`. El turno de la IA **espera la transcripción** (hasta 25 s; `motor_claim` no toma la conversación mientras haya un audio `pending`) y se despierta en cuanto termina.
+
+**4. Leer** — `poll` devuelve en los mensajes audio/image: `payload.media_url` (URL firmada de lectura, 1 h), `payload.mime`, `payload.bytes`, `payload.duration_s`, `payload.transcript` (cuando exista) y `payload.stt_status` (`pending`, `done`, `unintelligible`, `empty`, `failed`). `storage_path` no se expone. `poll` sigue filtrando por `created_at > after`: re-pedir con un `after` anterior al audio devuelve la transcripción cuando llega.
+
+**Inbox (admin)**: lee `public.media` con su JWT (RLS `media_select`: admin/supervisor del país o quien ve la conversación) y firma con su propio JWT `storage.from('media').createSignedUrl(storage_path, 3600)` (política `kenex_storage_read`: cualquier usuario con membresía activa; ojo, no filtra por país). Columnas útiles: `kind, source, storage_path, mime, bytes, duration_s, transcript, transcript_lang, stt_status, stt_confidence, stt_model, stt_ms`.
+
+**Qué hace la IA**
+- Nota de voz: recibe el texto transcrito marcado como nota de voz y responde como a un texto (con confianza baja confirma datos críticos). Si no se entiende (vacía, ruido o confianza < 0.3), pide con amabilidad que lo escriba o lo repita; a la segunda seguida pasa a una persona (`nota_de_voz_ininteligible`).
+- Imagen: va a Claude Haiku 5.5 como bloque de imagen (base64 desde Storage; por URL firmada si pasa de 7 MB) **solo en el turno donde llega** (y la última anterior si el cliente la señala: "¿y ese cuánto cuesta?", hasta 30 min). Foto de reloj → estilo y lo más parecido del catálogo con ficha, sin afirmar modelos que no se lean; pantalla rota o falla con pedido de garantía → traspaso `garantia_reclamo` y el resumen menciona la foto; captura de pago → no confirma pagos, traspasa a pedidos; imagen sin relación → reconduce.
+
+**WhatsApp**: `meta-webhook` guarda la nota de voz o la imagen en `media` (`whatsapp/<conversation_id>/<uuid>.<ext>`), crea la misma fila (audio `pending` → transcripción) y despierta al agente; mismo comportamiento de la IA.
+
 ## Usuarios e invitaciones (equipo usuarios) · 5-dic-2026
 
 Migración `0410_user_invitations.sql` (aplicada) y Edge Function `admin-users` (desplegada **con** verificación de JWT). Correo por Resend desde `supabase/functions/_shared/email/` (`templates.ts`: invitación y restablecer contraseña, HTML + texto; `resend.ts`: envío con `Idempotency-Key`).

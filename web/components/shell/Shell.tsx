@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Icon } from '../Icon';
-import { Avatar, ErrorState, Loading, Menu, ToastProvider } from '../ui';
+import { Avatar, ErrorState, Loading, Menu, ToastProvider, useToast } from '../ui';
+import { ChangePassword } from './ChangePassword';
 import { CommandK } from './CommandK';
 import { FxRateBadge } from './FxRate';
 import { NewVersionBanner } from './NewVersion';
@@ -140,7 +141,9 @@ function Nav({ pathname }: { pathname: string }) {
 
 function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSearch: () => void }) {
   const s = useSession();
+  const toast = useToast();
   const [dark, setDark] = useState(false);
+  const [pwOpen, setPwOpen] = useState(false);
   useEffect(() => {
     let t: string | null = null;
     try {
@@ -269,7 +272,7 @@ function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSe
           </button>
         }
       >
-        {() => (
+        {(close) => (
           <>
             <div className="umh">
               <Avatar name={name} />
@@ -283,6 +286,18 @@ function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSe
                 </span>
               </div>
             </div>
+            {s.email ? (
+              <button
+                className="po"
+                onClick={() => {
+                  close();
+                  setPwOpen(true);
+                }}
+              >
+                <Icon name="key" size="sm" />
+                Cambiar mi contraseña
+              </button>
+            ) : null}
             <button className="po" onClick={s.signOut}>
               <Icon name="logout" size="sm" />
               Cerrar sesión
@@ -290,6 +305,16 @@ function TopBar({ title, crumb, onSearch }: { title: string; crumb: string; onSe
           </>
         )}
       </Menu>
+      {pwOpen && s.email ? (
+        <ChangePassword
+          email={s.email}
+          onClose={() => setPwOpen(false)}
+          onDone={() => {
+            setPwOpen(false);
+            toast('Contraseña actualizada');
+          }}
+        />
+      ) : null}
     </header>
   );
 }
