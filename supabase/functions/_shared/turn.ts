@@ -9,6 +9,7 @@ import type { Announcement } from "./agent/announcements.ts";
 import { bsLabel } from "./agent/tools.ts";
 import { hoursText } from "./agent/hours.ts";
 import { imageSourceFor } from "./media.ts";
+import { DispatchLabels } from "./dispatch_label.ts";
 
 let engine: HaikuAgentEngine | null = null;
 let odoo: OdooCommerce | null | undefined;
@@ -73,6 +74,7 @@ function messageText(m: any, md?: any): string {
     return md?.stt_status === "done" && md?.transcript ? `[nota de voz] ${md.transcript}` : "[nota de voz no entendida]";
   }
   if (m.kind === "image" && m.direction === "in") return `[imagen${m.body ? `: ${m.body}` : ""}]`;
+  if (m.kind === "image" && m.payload?.type === "dispatch_label") return `[foto de la guía de envío adjunta: ${m.body ?? ""}]`;
   if (m.kind === "product_card") {
     const p = m.payload ?? {};
     return `[ficha enviada: ${p.title ?? m.body ?? "producto"}${p.price_usd ? ` · ${p.price_usd} USD` : ""}]`;
@@ -271,11 +273,18 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     voiceFailuresInRow,
     // handed off, nobody answered yet: the AI keeps attending in the meantime (0430)
     waitingForHuman: conv.handled_by === "human" && !conv.human_replied_at,
+    // shipping-label photos already sent in the last 6 h (0452): not attached again
+    sentLabels: messages
+      .filter((m) => m.payload?.type === "dispatch_label" && Date.now() - new Date(m.created_at).getTime() < 6 * 3600_000)
+      .map((m) => Number(m.payload.dispatch_id)).filter((n) => Number.isFinite(n)),
   };
 
+  const commerce = commerceFor(conv.country);
+  const labels = commerce ? new DispatchLabels(commerce, conv.country) : null;
   const ports: AgentPorts = {
     catalog: new DbCatalogPort(conv.country, conv.brand),
-    commerce: commerceFor(conv.country),
+    commerce,
+    ...(labels ? { labels } : {}),
     kb: new DbKbPort(),
     fx: new CtxFxPort(usableRate(ctx.fx)),
     cart: new DbCartPort(conversationId, conv.country, conv.brand),
@@ -313,6 +322,19 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
           variant_gid: c.variantGid,
           legacy_id: Number(c.variantId),
         },
+      });
+    }
+    // photo of the shipping guide, right after the text that gives it (0452); shadow mode only suggests text
+    for (const l of (labels && ctx.inbox?.ai_mode !== "shadow" ? r.reply.labels ?? [] : [])) {
+      const copy = await labels!.copyForConversation({ id: l.dispatchId, labelAtUtc: l.labelAtUtc }, conversationId).catch((e) => {
+        console.error("label copy:", e instanceof Error ? e.message : e);
+        return null;
+      });
+      if (!copy) continue;
+      replies.push({
+        kind: "image",
+        body: `Guía de envío${l.agency ? ` ${l.agency}` : ""}${l.tracking ? ` · ${l.tracking}` : ""}`,
+        payload: { type: "dispatch_label", dispatch_id: l.dispatchId, storage_path: copy.path, media: { mime: copy.mime, bytes: copy.bytes } },
       });
     }
     for (const a of r.reply.assets) {

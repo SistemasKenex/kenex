@@ -133,6 +133,16 @@ export interface TurnInput {
   }>;
   /** Voice notes in a row (current batch included) that could not be understood. 2 → person. */
   voiceFailuresInRow?: number;
+  /** Odoo dispatch ids whose label photo was already sent in this conversation recently (not sent again). */
+  sentLabels?: number[];
+}
+
+/** Shipping-label photo to attach after the reply text (Odoo logistics.dispatch.label_image). */
+export interface LabelRef {
+  dispatchId: number;
+  labelAtUtc: string;
+  agency: string | null;
+  tracking: string | null;
 }
 
 export interface ProductCard {
@@ -186,7 +196,7 @@ export type TurnOutcomeKind = "answered" | "handoff" | "silent" | "blocked" | "e
 
 export interface TurnResult {
   outcome: TurnOutcomeKind;
-  reply: { text: string; cards: ProductCard[]; assets: KbAssetRef[]; cartCheckout?: CartCheckout | null } | null;
+  reply: { text: string; cards: ProductCard[]; assets: KbAssetRef[]; cartCheckout?: CartCheckout | null; labels?: LabelRef[] } | null;
   noReplyReason?: string;
   vertical: Vertical;
   intent: Intent;
@@ -222,6 +232,11 @@ export type CommercePort = Pick<
   "identifyByPhone" | "ordersForPartners" | "findOrderByRef" | "verifyDocLast4" | "dispatchForOrder" | "invoiceStatus" | "warrantyMoves"
 >;
 
+/** Reads the tracking number printed on a dispatch's label photo (cached per dispatch). null = no label or unreadable. */
+export interface LabelPort {
+  trackingNumber(d: { id: number; labelAtUtc: string }): Promise<string | null>;
+}
+
 export interface KbPort {
   search(query: string, opts: { country: string; brand: Brand; vertical?: Vertical | null; limit?: number }): Promise<KbHit[]>;
 }
@@ -237,6 +252,7 @@ export interface AgentPorts {
   kb: KbPort;
   fx?: FxPort;
   cart?: CartPort;
+  labels?: LabelPort;
 }
 
 export interface CartLine {

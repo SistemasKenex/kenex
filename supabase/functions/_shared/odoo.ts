@@ -185,6 +185,20 @@ export function odooDateToLocal(value: string | false | null | undefined): strin
   return new Date(d.getTime() - 4 * 3600_000).toISOString().slice(0, 10);
 }
 
+/** Odoo datetime (UTC, "YYYY-MM-DD HH:MM:SS") → ISO UTC. */
+export function odooUtcIso(value: string | false | null | undefined): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(value)) return null;
+  const d = new Date(value.replace(" ", "T") + (/[zZ]|[+-]\d{2}:?\d{2}$/.test(value) ? "" : "Z"));
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Odoo datetime (UTC) → Caracas local "YYYY-MM-DD HH:MM" (UTC-4, no DST). */
+export function odooDateTimeToLocal(value: string | false | null | undefined): string | null {
+  const iso = odooUtcIso(value);
+  if (!iso) return null;
+  return new Date(new Date(iso).getTime() - 4 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
+}
+
 export type OrderRefKind = "shopify_cubitt" | "shopify_casio" | "odoo_sale" | "pos" | "cashea";
 
 export interface ParsedOrderRef {
@@ -273,8 +287,12 @@ export interface OrderRecord {
 }
 
 export interface DispatchInfo {
+  id: number;
   dispatch: string;
-  date: string | null;
+  date: string | null; // the day the dispatch was registered (not when it left)
+  /** When the thermal label was uploaded (label_image_date, Caracas time "YYYY-MM-DD HH:MM"): in practice, when it left. */
+  labelAt: string | null;
+  labelAtUtc: string | null; // same instant, ISO UTC (cache key for the label photo)
   agency: string | null;
   category: string | null; // Nacional | Delivery | Garantías
   trackingCode: string | null;
@@ -459,13 +477,16 @@ export class OdooCommerce {
       const rows = await this.odoo.searchRead<Record<string, unknown>>(
         "logistics.dispatch",
         [["sale_order_id", "=", order.id]],
-        ["name", "date", "agency_id", "category_id", "tracking_code", "tracking_status_id", "shipped"],
+        ["name", "date", "agency_id", "category_id", "tracking_code", "tracking_status_id", "shipped", "label_image_date"],
         5,
         "date desc",
       );
       const dispatches: DispatchInfo[] = rows.map((r) => ({
+        id: Number(r.id),
         dispatch: String(r.name),
         date: odooDateToLocal(r.date as string),
+        labelAt: odooDateTimeToLocal(r.label_image_date as string),
+        labelAtUtc: odooUtcIso(r.label_image_date as string),
         agency: m2oName(r.agency_id as M2O),
         category: m2oName(r.category_id as M2O),
         trackingCode: (r.tracking_code as string) || null,
@@ -490,6 +511,16 @@ export class OdooCommerce {
       }
       return { dispatches, pickings };
     });
+  }
+
+  /** The thermal label (shipping guide) photo of a dispatch: PNG bytes, or null if Odoo has none. Not cached (≈200 KB). */
+  async dispatchLabelImage(dispatchId: number): Promise<Uint8Array<ArrayBuffer> | null> {
+    const [r] = await this.odoo.read<{ label_image: string | false }>("logistics.dispatch", [dispatchId], ["label_image"]);
+    if (!r?.label_image) return null;
+    const bin = atob(r.label_image);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
   }
 
   /** Invoice status. Online orders are invoiced through the PdV: sale.order → pos.order.line → pos.order → account.move. */

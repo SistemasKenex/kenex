@@ -25,6 +25,7 @@ import {
   type IdentityState,
   type KbAssetRef,
   type KbHit,
+  type LabelRef,
   type ProductCard,
   type ToolCallLog,
   type TurnInput,
@@ -230,6 +231,8 @@ export class TurnState {
   products = new Map<string, CatalogItem>(); // product_id (numeric) → item seen this turn
   kbHits = new Map<string, KbHit>();
   assets: KbAssetRef[] = [];
+  /** Dispatches with a label photo seen this turn; attached when the reply gives their guide (pickLabels). */
+  labelCandidates: Array<LabelRef & { numbers: string[] }> = [];
   cartLinks: string[] = [];
   cartCheckout: CartCheckout | null = null;
   cartChanged = false; // cart_update changed something this turn: the reply carries the cart summary + link
@@ -808,7 +811,7 @@ export class ToolExecutor {
       result: {
         ...this.orderView(order, access),
         ...(order.casheaRef ? { orden_cashea: order.casheaRef } : {}),
-        despacho: dispatchView(d),
+        despacho: await this.dispatchView(d),
         ...this.statusNote(access),
       },
       orderLookup: this.lookupLog(order.ref, true),
@@ -821,7 +824,7 @@ export class ToolExecutor {
     if ("notFound" in r) return { result: this.notFoundResult(r.ref!), orderLookup: this.lookupLog(r.ref!, false) };
     const { order } = r as { order: OrderRecord };
     const d = await this.needCommerce().dispatchForOrder(order);
-    return { result: { pedido: order.ref, despacho: dispatchView(d) }, orderLookup: this.lookupLog(order.ref, true) };
+    return { result: { pedido: order.ref, despacho: await this.dispatchView(d) }, orderLookup: this.lookupLog(order.ref, true) };
   }
 
   private async invoice(ref: string) {
@@ -896,7 +899,55 @@ export class ToolExecutor {
     if (!id.verifiedRefs.includes(order.ref)) id.verifiedRefs.push(order.ref);
     if (order.partnerId && !id.partnerIds.includes(order.partnerId)) id.partnerIds.push(order.partnerId);
     const d = await commerce.dispatchForOrder(order);
-    return { result: { resultado: "verificado", ...this.orderView(order, "full"), despacho: dispatchView(d) }, orderLookup };
+    return { result: { resultado: "verificado", ...this.orderView(order, "full"), despacho: await this.dispatchView(d) }, orderLookup };
+  }
+
+  /** Dispatch rows for the model. Cashea: the MRW number is read from the label photo (Odoo keeps the Cashea code). */
+  private async dispatchView(d: Awaited<ReturnType<NonNullable<AgentPorts["commerce"]>["dispatchForOrder"]>>) {
+    if (d.dispatches.length) {
+      return await Promise.all(d.dispatches.slice(0, 3).map(async (x) => {
+        const cashea = !!x.trackingCode && /^CS-/i.test(x.trackingCode);
+        let mrw: string | null = null;
+        if (x.labelAtUtc && this.ports.labels && (cashea || !x.trackingCode)) {
+          mrw = await this.ports.labels.trackingNumber({ id: x.id, labelAtUtc: x.labelAtUtc }).catch(() => null);
+        }
+        const guia = mrw ?? (cashea ? null : x.trackingCode);
+        const already = (this.input.sentLabels ?? []).includes(x.id);
+        if (x.labelAtUtc) {
+          this.state.labelCandidates.push({
+            dispatchId: x.id,
+            labelAtUtc: x.labelAtUtc,
+            agency: x.agency,
+            tracking: guia ?? x.trackingCode,
+            numbers: [guia, x.trackingCode].filter((n): n is string => !!n),
+          });
+        }
+        return {
+          agencia: x.agency,
+          tipo: x.category,
+          guia,
+          ...(cashea ? { codigo_cashea: x.trackingCode } : {}),
+          estado_envio: x.status,
+          fecha_registro: x.date,
+          ...(x.labelAt ? { fecha_salida: x.labelAt } : {}),
+          ...(x.labelAt
+            ? { foto_guia: already ? "ya se le envió en esta conversación" : "se adjunta sola al mensaje en el que des la guía" }
+            : {}),
+          nota: [
+            x.status === "Enviado" ? "Salió por la agencia; no afirmes que ya fue entregado." : null,
+            x.labelAt ? "La fecha en que salió es fecha_salida (cuando se cargó la guía); fecha_registro es solo cuando se registró el despacho." : null,
+            cashea && guia ? "guia es el número de rastreo de MRW (impreso en la guía); codigo_cashea es la referencia de Cashea, no sirve para rastrear en MRW." : null,
+            cashea && !guia ? "No se pudo leer el número de MRW: da codigo_cashea como referencia de Cashea y di que en la foto de la guía está el número de rastreo de MRW." : null,
+          ].filter(Boolean).join(" ") || undefined,
+        };
+      }));
+    }
+    if (d.pickings.length) {
+      const p = d.pickings[0];
+      const estado = p.state === "done" ? "despachado desde el almacén" : p.state === "cancel" ? "salida anulada" : "en preparación";
+      return [{ estado_envio: estado, fecha: p.doneDate ?? p.scheduledDate }];
+    }
+    return [{ estado_envio: "aún sin despacho registrado (en preparación)" }];
   }
 
   // ── KB ──
@@ -969,23 +1020,20 @@ export class ToolExecutor {
   }
 }
 
-function dispatchView(d: Awaited<ReturnType<NonNullable<AgentPorts["commerce"]>["dispatchForOrder"]>>) {
-  if (d.dispatches.length) {
-    return d.dispatches.slice(0, 3).map((x) => ({
-      agencia: x.agency,
-      tipo: x.category,
-      guia: x.trackingCode,
-      estado_envio: x.status,
-      fecha: x.date,
-      nota: x.status === "Enviado" ? "Salió por la agencia; no afirmes que ya fue entregado." : undefined,
-    }));
-  }
-  if (d.pickings.length) {
-    const p = d.pickings[0];
-    const estado = p.state === "done" ? "despachado desde el almacén" : p.state === "cancel" ? "salida anulada" : "en preparación";
-    return [{ estado_envio: estado, fecha: p.doneDate ?? p.scheduledDate }];
-  }
-  return [{ estado_envio: "aún sin despacho registrado (en preparación)" }];
+/** Letters and digits only, upper case: "CS-0015 5266" and "cs0015 5266" compare equal. */
+const normCode = (x: string) => x.toUpperCase().replace(/[^0-9A-Z]/g, "");
+
+/**
+ * Label photos to attach: a dispatch looked up this turn whose guide number (MRW or Cashea code) is in the reply,
+ * or the only one when the reply talks about the guide without the number. Never one already sent recently.
+ */
+export function pickLabels(text: string, candidates: Array<LabelRef & { numbers: string[] }>, sent: number[] = []): LabelRef[] {
+  const fresh = candidates.filter((c, i) => !sent.includes(c.dispatchId) && candidates.findIndex((x) => x.dispatchId === c.dispatchId) === i);
+  if (!fresh.length) return [];
+  const t = normCode(text);
+  const byNumber = fresh.filter((c) => c.numbers.some((n) => normCode(n).length >= 6 && t.includes(normCode(n))));
+  const picked = byNumber.length ? byNumber : fresh.length === 1 && /\bgu[ií]as?\b/i.test(text) ? fresh : [];
+  return picked.slice(0, 2).map(({ numbers: _n, ...ref }) => ref);
 }
 
 function maskArgs(a: Record<string, any>): Record<string, unknown> {

@@ -17,7 +17,7 @@ import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } f
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
 import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
-import { TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
+import { pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
 import { verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
@@ -437,7 +437,15 @@ export class HaikuAgentEngine implements AgentEngine {
     return {
       ...base(),
       outcome: output.mode === "no_reply" ? (handoff ? "handoff" : "silent") : handoff ? "handoff" : "answered",
-      reply: output.mode === "reply" ? { text: polishReply(replyText, input, profile.personaName?.trim() || "Nova"), cards, assets: state.assets, cartCheckout: state.cartCheckout } : null,
+      reply: output.mode === "reply"
+        ? {
+          text: polishReply(replyText, input, profile.personaName?.trim() || "Nova"),
+          cards,
+          assets: state.assets,
+          cartCheckout: state.cartCheckout,
+          labels: pickLabels(replyText, state.labelCandidates, input.sentLabels), // shipping-label photo (0452)
+        }
+        : null,
       noReplyReason: output.mode === "no_reply" ? output.noReplyReason : undefined,
       vertical,
       intent: guardFlags.includes("forced_handoff_warranty") ? "garantia.reclamo" : output.intent,

@@ -282,6 +282,58 @@ Deno.test("orders: the number is enough to search (status + dispatch, no amounts
   assert(r3.toolCalls[0].summary.includes("pedido_no_encontrado"));
 });
 
+Deno.test("orders: shipping-label photo + MRW number read from the label (Cashea), sent once", async () => {
+  const order = {
+    id: 1, ref: "S74376", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-02", brand: [], invoiceStatus: "no",
+    invoiceStatusEs: "sin facturar", amountTotal: 40, currency: "USD", dispatchIds: [10924], posLineIds: [], invoiceIds: [], kind: "odoo_sale", casheaRef: "257901650",
+  };
+  const commerce: CommercePort = {
+    ...commerceStub,
+    findOrderByRef: () => Promise.resolve(order as any),
+    dispatchForOrder: () => Promise.resolve({
+      dispatches: [{
+        id: 10924, dispatch: "DSP/2026/10924", agency: "MRW CASHEA", category: "Nacional", trackingCode: "CS-001552666261202164732199640",
+        status: "Enviado", date: "2026-12-02", labelAt: "2026-12-06 12:23", labelAtUtc: "2026-12-06T16:23:00.000Z", shipped: false,
+      }],
+      pickings: [],
+    } as any),
+  };
+  const asked: number[] = [];
+  const labels = { trackingNumber: (d: { id: number }) => (asked.push(d.id), Promise.resolve("303100502000089")) };
+  const p = { ...ports(), commerce, labels };
+  const c1 = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "257901650" }),
+    final({ text: "Tu pedido salió por MRW el 6 de diciembre. Tu guía de MRW es 303100502000089; te adjunto la foto de la guía.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r1 = await new HaikuAgentEngine({ client: c1 }).runTurn(input("la guía de mrw de mi pedido 257901650"), p, PROFILE);
+  assertEquals(asked, [10924]);
+  assert(r1.toolCalls[0].summary.includes("303100502000089"));
+  assert(r1.toolCalls[0].summary.includes("codigo_cashea"));
+  assert(r1.toolCalls[0].summary.includes("fecha_salida"));
+  assertEquals(r1.reply?.labels, [{ dispatchId: 10924, labelAtUtc: "2026-12-06T16:23:00.000Z", agency: "MRW CASHEA", tracking: "303100502000089" }]);
+
+  // already sent in this conversation → not attached again
+  const c2 = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "257901650" }),
+    final({ text: "La guía de MRW es 303100502000089.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r2 = await new HaikuAgentEngine({ client: c2 }).runTurn(input("¿me repites la guía?", { sentLabels: [10924] }), p, PROFILE);
+  assertEquals(r2.reply?.labels, []);
+});
+
+Deno.test("orders: label picking and the double reading of the tracking number", async () => {
+  const { pickLabels } = await import("./tools.ts");
+  const { agreedTrackingNumber } = await import("../dispatch_label.ts");
+  const cand = [{ dispatchId: 1, labelAtUtc: "x", agency: "MRW", tracking: "303101200008670", numbers: ["303101200008670"] }];
+  assertEquals(pickLabels("Tu guía es 3031 0120 0008 670", cand).length, 1); // spaced digits still match
+  assertEquals(pickLabels("Aquí tienes la guía de tu envío.", cand).length, 1); // only one dispatch, talks about the guide
+  assertEquals(pickLabels("Tu pedido está confirmado.", cand).length, 0);
+  assertEquals(pickLabels("Tu guía es 303101200008670", cand, [1]).length, 0);
+  assertEquals(agreedTrackingNumber("303100502000089", "303100502000089"), "303100502000089");
+  assertEquals(agreedTrackingNumber("303100502000089", "303100502000088"), null);
+  assertEquals(agreedTrackingNumber("", ""), null);
+});
+
 Deno.test("orders: Cashea numbers parse with or without store suffix; cédula-like 7 digits do not", async () => {
   const { parseOrderRef } = await import("../odoo.ts");
   assertEquals(parseOrderRef("249577173"), { kind: "cashea", ref: "249577173" });

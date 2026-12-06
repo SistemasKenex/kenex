@@ -3,6 +3,7 @@
 import { json, preflight } from "../_shared/http.ts";
 import { odooFromEnv, type OrderRecord } from "../_shared/odoo.ts";
 import { userClient } from "../_shared/supa.ts";
+import { DispatchLabels } from "../_shared/dispatch_label.ts";
 
 Deno.serve(async (req) => {
   const pre = preflight(req);
@@ -36,10 +37,15 @@ Deno.serve(async (req) => {
       const o = await odoo.findOrderByRef(r);
       if (o) orders.set(o.ref, o);
     }
+    const labels = new DispatchLabels(odoo, "VE");
     const out = [];
     for (const o of [...orders.values()].slice(0, 10)) {
       const [d, inv] = await Promise.all([odoo.dispatchForOrder(o), odoo.invoiceStatus(o)]);
       const dp = d.dispatches[0];
+      // MRW CASHEA: Odoo keeps the Cashea code (CS-…); the MRW number is read from the label photo (0452, cached)
+      const mrw = dp?.labelAtUtc && /^CS-/i.test(dp.trackingCode ?? "")
+        ? await labels.trackingNumber({ id: dp.id, labelAtUtc: dp.labelAtUtc }).catch(() => null)
+        : null;
       out.push({
         source: "odoo",
         ref: o.ref,
@@ -50,7 +56,7 @@ Deno.serve(async (req) => {
         items: [],
         invoice_status: inv.statusEs,
         invoices: inv.invoices.map((i) => ({ number: i.number, date: i.date, payment: i.paymentStateEs })),
-        dispatch: dp ? { agency: dp.agency, tracking: dp.trackingCode, status: dp.status, date: dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: d.pickings[0].state === "done" ? "despachado del almacén" : "en preparación", date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
+        dispatch: dp ? { agency: dp.agency, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: d.pickings[0].state === "done" ? "despachado del almacén" : "en preparación", date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
         url: null,
       });
     }
