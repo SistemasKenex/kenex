@@ -284,6 +284,8 @@ export interface OrderRecord {
   kind: OrderRefKind;
   /** Cashea order number the customer gave (sale.order.csh_order_id without the store suffix). */
   casheaRef?: string;
+  /** Odoo contact name (staff screens only; never sent to the model). */
+  partnerName?: string | null;
 }
 
 export interface DispatchInfo {
@@ -373,6 +375,7 @@ export class OdooCommerce {
       id: r.id as number,
       ref: parsed?.ref ?? name,
       partnerId: m2oId(r.partner_id as M2O),
+      partnerName: m2oName(r.partner_id as M2O),
       state: String(r.state ?? ""),
       stateEs: SALE_STATE_ES[String(r.state)] ?? String(r.state ?? ""),
       date: odooDateToLocal(r.date_order as string),
@@ -422,6 +425,7 @@ export class OdooCommerce {
           id: r.id as number,
           ref: parsed.ref,
           partnerId: m2oId(r.partner_id as M2O),
+          partnerName: m2oName(r.partner_id as M2O),
           state: String(r.state),
           stateEs: r.state === "cancel" ? "anulado" : "pagado en tienda",
           date: odooDateToLocal(r.date_order as string),
@@ -452,6 +456,37 @@ export class OdooCommerce {
       }
       return null;
     });
+  }
+
+  /**
+   * Staff search (ficha → «Asignar orden», 0453): order number (SCU/SCA/S, Cashea, store ticket) or the customer's
+   * phone, cédula/RIF or name. Up to `limit` sale orders, newest first. Read only, like everything here.
+   */
+  async searchOrders(input: string, limit = 8): Promise<OrderRecord[]> {
+    const q = input.trim().replace(/\s+/g, " ");
+    if (q.length < 3) return [];
+    const out = new Map<number | string, OrderRecord>();
+    const byRef = parseOrderRef(q);
+    if (byRef) {
+      const o = await this.findOrderByRef(q);
+      if (o) out.set(`${o.kind}:${o.id}`, o);
+      if (byRef.kind !== "cashea") return [...out.values()]; // an explicit SCU/SCA/S/ticket number: that order or nothing
+    }
+    const digits = q.replace(/\D/g, "");
+    const lettersOnly = q.replace(/[\d\s.\-]/g, "");
+    let domain: unknown[] | null = null;
+    const phone = digits.length >= 10 && /^[+\d\s().\-]+$/.test(q) ? normalizePhoneVE(q) : null;
+    if (phone) domain = ["|", ["partner_id.phone_sanitized", "=", phone.e164], ["partner_id.phone_mobile_search", "ilike", phone.last10]];
+    else if (/^[VEJGP]?\s*-?\s*[\d.]{6,12}$/i.test(q) && digits.length >= 6 && digits.length <= 10) domain = [["partner_id.vat", "ilike", digits]];
+    else if (lettersOnly.length >= 3) domain = [["partner_id.name", "ilike", q]];
+    if (domain) {
+      const rows = await this.odoo.searchRead("sale.order", [...domain, ["state", "!=", "cancel"]], ORDER_FIELDS, Math.min(limit, 20), "date_order desc");
+      for (const r of rows) {
+        const o = this.toOrder(r);
+        out.set(`${o.kind}:${o.id}`, o);
+      }
+    }
+    return [...out.values()].slice(0, limit);
   }
 
   /** Level-2 factor: last 4 digits of the cédula/RIF of the order's contact (or of the dispatch). Never returns the document. */

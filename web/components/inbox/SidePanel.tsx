@@ -3,10 +3,11 @@ import { Icon } from '../Icon';
 import { useState } from 'react';
 import { Chan, ErrorState, Loading, useToast } from '../ui';
 import { CartBlock } from './CartBlock';
+import { OrderLinker } from './OrderLinker';
 import { ContactCard, ConversationMetaEditor, MemoryBlock, removeProduct } from './ContactCard';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
-import { fetchContactPanel, fetchOrders } from '@/lib/data/conversations';
+import { fetchContactPanel, fetchOrders, unlinkOdooOrder } from '@/lib/data/conversations';
 import { fetchProductsByRefs } from '@/lib/data/admin';
 import { errMsg, shortTime, usd } from '@/lib/format';
 import { STATUS_LABEL } from '@/lib/labels';
@@ -113,6 +114,32 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
         ) : null}
         {orders.data?.map((o) => (
           <div className="ord" key={`${o.source}-${o.ref}`}>
+            {o.linked ? (
+              <div className="olinked">
+                <Icon name="link" size="xs" />
+                <span className="ell">
+                  Asignada{o.linked.by ? ` por ${o.linked.by}` : ''} · {shortTime(o.linked.at)}
+                </span>
+                {canEditConv ? (
+                  <button
+                    type="button"
+                    className="iconbtn"
+                    aria-label={`Quitar la orden ${o.ref} de esta conversación`}
+                    title="Quitar de esta conversación"
+                    onClick={() =>
+                      unlinkOdooOrder(conv.id, o.linked!.ref)
+                        .then(() => {
+                          toast(`Orden ${o.ref} quitada de la conversación`);
+                          orders.reload();
+                        })
+                        .catch((e) => toast(`No se pudo quitar: ${errMsg(e)}`))
+                    }
+                  >
+                    <Icon name="x" size="xs" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <div className="oh">
               <b>{o.ref}</b>
               {o.status ? <span className="pill pri">{o.status}</span> : null}
@@ -147,6 +174,9 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
             </div>
           </div>
         ))}
+        {canEditConv && conv.country === 'VE' ? (
+          <OrderLinker conversationId={conv.id} linkedRefs={(orders.data ?? []).filter((o) => o.linked).map((o) => o.ref.toUpperCase())} onLinked={orders.reload} />
+        ) : null}
       </div>
 
       {refs.length || canEditConv ? (

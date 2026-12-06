@@ -1151,3 +1151,10 @@
 .csat-page h1{font-size:18px;margin:0 0 10px}
 @media (max-width:380px){.csat-scale{gap:3px}.csat-n{height:30px;font-size:12px;border-radius:6px}}
 
+
+/* «Asignar orden» de Odoo en la ficha (0453) */
+.olink{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:var(--r-md,10px);background:var(--surface-2)}
+.olink-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto}
+.olink-list li{display:flex;align-items:center;gap:8px;padding:8px;border-radius:var(--r-sm);background:var(--surface);border:1px solid var(--line-2);font-size:12.5px}
+.olinked{display:flex;align-items:center;gap:6px;margin:-2px 0 6px;font-size:11.5px;font-weight:600;color:var(--p600)}
+.olinked .iconbtn{margin-left:auto;width:24px;height:24px}

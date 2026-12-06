@@ -735,7 +735,9 @@ export class ToolExecutor {
     // and the answer is the same whether the order exists or not (no enumeration of other customers' orders).
     const id = this.state.identity;
     const seen = id.lookedUpRefs ?? [];
-    if (access !== "full" && !seen.includes(parsed.ref) && seen.length >= MAX_UNVERIFIED_ORDER_LOOKUPS) {
+    // an order an advisor assigned to the conversation (0453) does not count against the cap
+    const linked = (this.input.linkedOrders ?? []).some((r) => parseOrderRef(r)?.ref === parsed.ref);
+    if (access !== "full" && !linked && !seen.includes(parsed.ref) && seen.length >= MAX_UNVERIFIED_ORDER_LOOKUPS) {
       this.state.guardNotes.push("vigilante:order_lookup_cap");
       return {
         error: {
@@ -748,7 +750,7 @@ export class ToolExecutor {
       };
     }
     if (!order) return { notFound: true as const, ref: parsed.ref };
-    if (access === "status" && !seen.includes(parsed.ref)) id.lookedUpRefs = [...seen, parsed.ref];
+    if (access === "status" && !linked && !seen.includes(parsed.ref)) id.lookedUpRefs = [...seen, parsed.ref];
     return { order, access: access! };
   }
 

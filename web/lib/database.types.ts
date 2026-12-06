@@ -1630,6 +1630,42 @@ export type Database = {
           },
         ]
       }
+      conversation_orders: {
+        Row: {
+          conversation_id: string
+          linked_at: string
+          linked_by: string | null
+          odoo_order_id: number | null
+          ref: string
+          summary: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          conversation_id: string
+          linked_at?: string
+          linked_by?: string | null
+          odoo_order_id?: number | null
+          ref: string
+          summary?: NonNullable<Json>
+        }
+        Update: {
+          conversation_id?: string
+          linked_at?: string
+          linked_by?: string | null
+          odoo_order_id?: number | null
+          ref?: string
+          summary?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversation_orders_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       conversations: {
         Row: {
           agent_due_at: string | null
@@ -2071,6 +2107,57 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "conversations"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      dispatch_labels: {
+        Row: {
+          bytes: number | null
+          country: string
+          created_at: string
+          dispatch_id: number
+          label_at: string
+          ocr_cost_usd: number
+          ocr_model: string | null
+          ocr_status: string
+          storage_path: string
+          tracking_number: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          bytes?: number | null
+          country: string
+          created_at?: string
+          dispatch_id: number
+          label_at: string
+          ocr_cost_usd?: number
+          ocr_model?: string | null
+          ocr_status?: string
+          storage_path: string
+          tracking_number?: string | null
+          updated_at?: string
+        }
+        Update: {
+          bytes?: number | null
+          country?: string
+          created_at?: string
+          dispatch_id?: number
+          label_at?: string
+          ocr_cost_usd?: number
+          ocr_model?: string | null
+          ocr_status?: string
+          storage_path?: string
+          tracking_number?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dispatch_labels_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
           },
         ]
       }
@@ -3946,6 +4033,15 @@ export type Database = {
           vertical: string
         }[]
       }
+      link_conversation_order: {
+        Args: {
+          p_conversation_id: string
+          p_odoo_order_id: number
+          p_ref: string
+          p_summary?: Json
+        }
+        Returns: Json
+      }
       motor_ai_budget: { Args: { p_conversation_id: string }; Returns: Json }
       motor_call: {
         Args: { p_body?: Json; p_function: string; p_timeout_ms?: number }
@@ -4133,6 +4229,10 @@ export type Database = {
       take_conversation: {
         Args: { p_conversation_id: string }
         Returns: string
+      }
+      unlink_conversation_order: {
+        Args: { p_conversation_id: string; p_ref: string }
+        Returns: Json
       }
       update_contact: {
         Args: { p_contact_id: string; p_patch: Json }

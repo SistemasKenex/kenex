@@ -126,6 +126,8 @@ export interface TurnInput {
   /** Exact tokens the agent must never output (e.g. discount codes read by catalog-sync). */
   forbiddenTokens?: string[];
   announcements?: Announcement[]; // Novedades (0441): promotions, events, situations with dates
+  /** Odoo orders an advisor assigned to this conversation by hand (0453): known without asking the number. */
+  linkedOrders?: string[];
   /** Customer images for this turn only (Claude image blocks; base64 from Storage or a signed URL). */
   images?: Array<{
     source: { type: "base64"; media_type: "image/jpeg" | "image/png" | "image/webp"; data: string } | { type: "url"; url: string };

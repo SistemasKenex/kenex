@@ -589,6 +589,21 @@ export interface CommerceOrder {
   invoice_status?: string | null;
   dispatch?: { agency?: string | null; tracking?: string | null; status?: string | null; date?: string | null } | null;
   url?: string | null;
+  /** Assigned to the conversation by hand (0453): who and when. */
+  linked?: { ref: string; by: string | null; at: string } | null;
+}
+
+/** «Asignar orden»: a search result from Odoo (read only). */
+export interface OdooOrderHit {
+  ref: string;
+  odoo_id: number;
+  kind: string;
+  cashea: string | null;
+  date: string | null;
+  status: string;
+  total: number;
+  currency: string | null;
+  customer: string | null;
 }
 
 // ---------- Agent ----------

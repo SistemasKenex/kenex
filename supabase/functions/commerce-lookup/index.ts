@@ -1,5 +1,7 @@
 // Contact card in the admin: Odoo orders (read only) of a contact. JWT of the user; RLS must let them see
 // the contact. Body {contact_id, conversation_id?} → {orders: [...]}. Staff see amounts (they are logged in).
+// «Asignar orden» (0453): {action:"search", conversation_id, q} → {results} and {action:"link", conversation_id, ref}
+// → the order is looked up again in Odoo and saved with link_conversation_order (permission checked there).
 import { json, preflight } from "../_shared/http.ts";
 import { odooFromEnv, type OrderRecord } from "../_shared/odoo.ts";
 import { userClient } from "../_shared/supa.ts";
@@ -14,14 +16,23 @@ Deno.serve(async (req) => {
   const { data: auth } = await db.auth.getUser();
   if (!auth?.user) return json(req, { error: "Sesión inválida" }, 401);
   const body = await req.json().catch(() => ({}));
+  if (body.action === "search" || body.action === "link") return await orderLink(req, db, body);
   const { data: contact } = await db.from("contacts").select("id,country,phone_e164,odoo_partner_id").eq("id", String(body.contact_id ?? "")).maybeSingle();
   if (!contact) return json(req, { error: "No tienes acceso a este contacto" }, 403);
   if (contact.country !== "VE") return json(req, { orders: [], note: "Este país no tiene Odoo conectado." });
 
   let refs: string[] = [];
+  const linked = new Map<string, { by: string | null; at: string }>();
   if (body.conversation_id) {
     const { data: conv } = await db.from("conversations").select("order_refs").eq("id", String(body.conversation_id)).maybeSingle();
     refs = conv?.order_refs ?? [];
+    // orders assigned by hand (0453) go first; who assigned them is shown on the card
+    const { data: lk } = await db.from("conversation_orders").select("ref,linked_by,linked_at").eq("conversation_id", String(body.conversation_id)).order("linked_at");
+    const ids = [...new Set((lk ?? []).map((r) => r.linked_by).filter(Boolean))];
+    const { data: people } = ids.length ? await db.from("profiles").select("id,full_name").in("id", ids) : { data: [] };
+    const nameOf = new Map((people ?? []).map((p: { id: string; full_name: string | null }) => [p.id, p.full_name]));
+    for (const r of lk ?? []) linked.set(r.ref, { by: r.linked_by ? nameOf.get(r.linked_by) ?? null : null, at: r.linked_at });
+    refs = [...linked.keys(), ...refs.filter((r: string) => !linked.has(r))];
   }
   try {
     const odoo = odooFromEnv();
@@ -33,13 +44,19 @@ Deno.serve(async (req) => {
     }
     const orders = new Map<string, OrderRecord>();
     if (partnerIds.length) for (const o of await odoo.ordersForPartners(partnerIds, 8)) orders.set(o.ref, o);
-    for (const r of refs.slice(0, 5)) {
+    const linkedOf = new Map<string, { by: string | null; at: string; ref: string }>();
+    for (const r of refs.slice(0, linked.size + 5)) {
       const o = await odoo.findOrderByRef(r);
-      if (o) orders.set(o.ref, o);
+      if (!o) continue;
+      orders.set(o.ref, o);
+      const l = linked.get(r);
+      if (l) linkedOf.set(o.ref, { ...l, ref: r });
     }
     const labels = new DispatchLabels(odoo, "VE");
     const out = [];
-    for (const o of [...orders.values()].slice(0, 10)) {
+    // assigned orders first, then the newest
+    const sorted = [...orders.values()].sort((a, b) => Number(linkedOf.has(b.ref)) - Number(linkedOf.has(a.ref)));
+    for (const o of sorted.slice(0, 10)) {
       const [d, inv] = await Promise.all([odoo.dispatchForOrder(o), odoo.invoiceStatus(o)]);
       const dp = d.dispatches[0];
       // MRW CASHEA: Odoo keeps the Cashea code (CS-…); the MRW number is read from the label photo (0452, cached)
@@ -58,6 +75,7 @@ Deno.serve(async (req) => {
         invoices: inv.invoices.map((i) => ({ number: i.number, date: i.date, payment: i.paymentStateEs })),
         dispatch: dp ? { agency: dp.agency, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: d.pickings[0].state === "done" ? "despachado del almacén" : "en preparación", date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
         url: null,
+        linked: linkedOf.has(o.ref) ? { ref: linkedOf.get(o.ref)!.ref, by: linkedOf.get(o.ref)!.by, at: linkedOf.get(o.ref)!.at } : null,
       });
     }
     return json(req, { orders: out, matched_by: contact.odoo_partner_id ? "odoo_partner_id" : partnerIds.length ? "phone" : refs.length ? "order_refs" : "none" });
@@ -65,3 +83,46 @@ Deno.serve(async (req) => {
     return json(req, { error: `No se pudo consultar Odoo: ${String((e as Error).message).slice(0, 200)}` }, 502);
   }
 });
+
+type Db = NonNullable<ReturnType<typeof userClient>>;
+
+/** «Asignar orden» in the card (0453): search Odoo (read only) and save the chosen order. */
+async function orderLink(req: Request, db: Db, body: Record<string, unknown>): Promise<Response> {
+  const convId = String(body.conversation_id ?? "");
+  const { data: conv } = await db.from("conversations").select("id,country").eq("id", convId).maybeSingle();
+  if (!conv) return json(req, { error: "No tienes acceso a esta conversación" }, 403);
+  if (conv.country !== "VE") return json(req, { error: "Este país no tiene Odoo conectado." }, 400);
+  const view = (o: OrderRecord) => ({
+    ref: o.ref,
+    odoo_id: o.id,
+    kind: o.kind,
+    cashea: o.casheaRef ?? null,
+    date: o.date,
+    status: o.stateEs,
+    total: o.amountTotal,
+    currency: o.currency,
+    customer: o.partnerName ?? null,
+  });
+  try {
+    const odoo = odooFromEnv();
+    if (body.action === "search") {
+      const q = String(body.q ?? "").slice(0, 80);
+      const found = await odoo.searchOrders(q, 8);
+      return json(req, { results: found.map(view) });
+    }
+    // link: the ref must resolve to a real order in Odoo now (never trust the client's summary)
+    const o = await odoo.findOrderByRef(String(body.ref ?? "").slice(0, 40));
+    if (!o) return json(req, { error: "No se encontró esa orden en Odoo." }, 404);
+    const v = view(o);
+    const { data, error } = await db.rpc("link_conversation_order", {
+      p_conversation_id: convId,
+      p_ref: o.ref,
+      p_odoo_order_id: o.kind === "pos" ? null : o.id,
+      p_summary: { date: v.date, status: v.status, total: v.total, currency: v.currency, customer: v.customer, kind: v.kind, cashea: v.cashea },
+    });
+    if (error) return json(req, { error: error.message }, error.code === "42501" ? 403 : 400);
+    return json(req, { ok: true, order: v, new: (data as { new?: boolean })?.new ?? true });
+  } catch (e) {
+    return json(req, { error: `No se pudo consultar Odoo: ${String((e as Error).message).slice(0, 200)}` }, 502);
+  }
+}

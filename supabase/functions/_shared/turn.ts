@@ -126,6 +126,18 @@ export interface TurnSummary {
 
 /** Novedades (0441) of the country for this brand or both: current and upcoming, plus the ones that ended or were
  *  turned off in the last 45 days (Nova says they no longer apply). A failure never blocks the turn. */
+/** Orders an advisor assigned to the conversation (0453). A failure never blocks the turn. */
+async function loadLinkedOrders(conversationId: string): Promise<string[]> {
+  try {
+    const { data, error } = await serviceClient().from("conversation_orders").select("ref").eq("conversation_id", conversationId).order("linked_at").limit(5);
+    if (error) throw error;
+    return (data ?? []).map((r: any) => String(r.ref));
+  } catch (e) {
+    console.warn("órdenes asignadas no disponibles:", (e as Error).message);
+    return [];
+  }
+}
+
 async function loadAnnouncements(country: string, brand: string): Promise<Announcement[]> {
   try {
     const from = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
@@ -242,6 +254,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
   // service hours of people (business_hours, 0107); assignment keeps using each advisor's shifts
   const hours = hoursText(ctx.hours ?? null, new Date());
   const announcements = await loadAnnouncements(conv.country, conv.brand);
+  const linkedOrders = await loadLinkedOrders(conversationId);
 
   const input: TurnInput = {
     conversationId,
@@ -269,6 +282,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     })),
     forbiddenTokens: Array.isArray(ctx.forbidden_tokens) ? ctx.forbidden_tokens.map(String) : [],
     announcements,
+    linkedOrders,
     images: images.map((i) => ({ source: i.source, label: i.label })),
     voiceFailuresInRow,
     // handed off, nobody answered yet: the AI keeps attending in the meantime (0430)

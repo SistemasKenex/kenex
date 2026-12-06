@@ -17,6 +17,7 @@ import type {
   InboxCounts,
   Media,
   Message,
+  OdooOrderHit,
   Vertical,
 } from '../types';
 import type { BrandFilter } from '../session';
@@ -322,4 +323,18 @@ export async function fetchOrders(contactId: string, conversationId: string): Pr
   if (error) throw error;
   const d = data as { orders?: CommerceOrder[] } | CommerceOrder[] | null;
   return Array.isArray(d) ? d : (d?.orders ?? []);
+}
+
+/** «Asignar orden» (0453): search Odoo orders (read only) by number, phone, cédula or customer name. */
+export async function searchOdooOrders(conversationId: string, q: string): Promise<OdooOrderHit[]> {
+  const d = await invokeFn<{ results?: OdooOrderHit[] } | null>('commerce-lookup', { action: 'search', conversation_id: conversationId, q });
+  return d?.results ?? [];
+}
+/** Assign an Odoo order to the conversation; the function looks it up again in Odoo before saving. */
+export async function linkOdooOrder(conversationId: string, ref: string): Promise<void> {
+  await invokeFn('commerce-lookup', { action: 'link', conversation_id: conversationId, ref });
+}
+export async function unlinkOdooOrder(conversationId: string, ref: string): Promise<void> {
+  const { error } = await supabase().rpc('unlink_conversation_order', { p_conversation_id: conversationId, p_ref: ref });
+  if (error) throw error;
 }
