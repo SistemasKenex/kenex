@@ -200,9 +200,11 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
       </button>
       <div className="ttl">
         <div className="crumb">{crumb}</div>
-        <h1>{title}</h1>
+        <div className="ttl-h">
+          <h1>{title}</h1>
+          {routeKey && s.status !== 'preview' ? <TutorialButton module={routeKey} title={title} /> : null}
+        </div>
       </div>
-      {routeKey && s.status !== 'preview' ? <TutorialButton module={routeKey} title={title} /> : null}
       <div className="seg seg-country" role="group" aria-label="País">
         {s.countries.map((c) => (
           <button

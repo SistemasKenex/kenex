@@ -1063,11 +1063,12 @@
 .fld label.between{display:flex;margin:0;font-weight:500;color:var(--text)}
 
 /* Tutorials (components/shell/Tutorial.tsx): "Ver tutorial" in the top bar + player popup */
-.tutbtn{flex-shrink:0;color:var(--p600);border-color:var(--p200,var(--line));background:var(--p50)}
+.top .ttl-h{display:flex;align-items:center;gap:8px;min-width:0}
+/* Small pill next to the module title: no extra width in a crowded top bar */
+.tutbtn{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 7px 0 5px;border:0;border-radius:9px;background:var(--p50);color:var(--p600);font-size:11px;font-weight:700;letter-spacing:0;text-transform:none;cursor:pointer;flex-shrink:0;white-space:nowrap}
 .tutbtn:hover{background:var(--p100)}
-/* The top bar is full at common laptop widths: icon only (tooltip + aria-label keep the name) */
-@media (max-width:1279px){.tutbtn .long{display:none}.tutbtn{width:32px;padding:0;justify-content:center;border-radius:50%}}
-.tutbtn svg{width:13px;height:13px}
+.top .ttl:has(.tutbtn){max-width:300px}
+.tutbtn svg{width:9px;height:9px}
 .tut{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px;align-items:start}
 .tut-player video{display:block;width:100%;height:auto;max-height:72vh;background:#14183d;border-radius:var(--r-md,10px)}
 .tut-now{display:flex;flex-direction:column;gap:3px;margin-top:10px;font-size:13px;line-height:1.45}
@@ -1087,5 +1088,4 @@
 @media (max-width:900px){
   .tut{grid-template-columns:1fr}
   .tut-list{max-height:none}
-  .tutbtn .long{display:none}
 }
