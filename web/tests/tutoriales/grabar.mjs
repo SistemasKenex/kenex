@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { grabarCapitulo, convertir, hojaDeContacto } from './grabacion.mjs';
+import { clip, textosDelGuion } from './voz.mjs';
 import { sembrar } from './estudio/demo.mjs';
 import { psql } from './estudio/local.mjs';
 
@@ -28,8 +29,15 @@ const solo = args.includes('--solo') ? args[args.indexOf('--solo') + 1] : null;
 const soloSubir = args.includes('--solo-subir');
 const subir = args.includes('--subir') || soloSubir;
 const headed = args.includes('--headed');
+const sinVoz = args.includes('--sin-voz');
 
 const G = await import('./guiones/' + modulo + '.mjs');
+// Narration clips first (cached), so recording never stalls waiting for the TTS service.
+if (!sinVoz && !args.includes('--solo-subir')) {
+  const textos = textosDelGuion(fs.readFileSync(path.join(AQUI, 'guiones', modulo + '.mjs'), 'utf8'));
+  for (const t of textos) clip(t);
+  console.log(`voz: ${textos.length} textos listos`);
+}
 const OUT = path.join(AQUI, 'out', modulo);
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -52,7 +60,7 @@ for (const cap of soloSubir ? [] : G.capitulos) {
   if (cap.preparar) psql(cap.preparar);
   const tmp = path.join(OUT, '_webm', cap.id);
   fs.rmSync(tmp, { recursive: true, force: true });
-  const r = await grabarCapitulo({ ruta: cap.ruta, guion: cap.guion, dir: tmp, headed });
+  const r = await grabarCapitulo({ ruta: cap.ruta, guion: cap.guion, dir: tmp, headed, narrar: !sinVoz });
   if (r.fallo) {
     const lineas = String(r.fallo.message || r.fallo).split(/\r?\n/).filter((l) => l.trim()).slice(0, 4);
     console.error('  ✗ el guion falló:', lineas.join(' | '), '→', path.join(tmp, 'fallo.png'));
@@ -61,7 +69,7 @@ for (const cap of soloSubir ? [] : G.capitulos) {
   if (r.externas.length) { console.error('  ✗ salió de la máquina — no se publica:', r.externas); fallos++; continue; }
   if (r.errores.length) console.warn('  ! errores de consola:', r.errores.slice(0, 5));
   const mp4 = path.join(OUT, cap.id + '.mp4'), poster = path.join(OUT, cap.id + '.jpg');
-  const info = convertir({ webm: r.webm, inicio: r.inicio, mp4, poster });
+  const info = convertir({ webm: r.webm, inicio: r.inicio, mp4, poster, clips: r.clips });
   hojaDeContacto(mp4, path.join(OUT, cap.id + '-hoja.jpg'), Math.max(2, Math.ceil(info.duracion / 16)));
   console.log(`  ✓ ${info.duracion.toFixed(1)} s · ${(info.bytes / 1048576).toFixed(1)} MB → ${path.relative(RAIZ, mp4)}`);
   hechos.push({ ...cap, mp4, poster, duracion: info.duracion });

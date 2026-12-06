@@ -3384,6 +3384,7 @@ export type Database = {
       }
       admin_inbox_counts: {
         Args: {
+          p_assignee?: string
           p_brand?: string
           p_channel?: string
           p_country: string
@@ -3412,7 +3413,7 @@ export type Database = {
         }[]
       }
       admin_stage_counts: {
-        Args: { p_brand?: string; p_country: string; p_vertical?: string }
+        Args: { p_brand?: string; p_country: string; p_owner?: string; p_vertical?: string }
         Returns: {
           ai_count: number
           oldest_entered_at: string

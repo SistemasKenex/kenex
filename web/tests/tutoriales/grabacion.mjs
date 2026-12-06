@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { LOCAL, psql } from './estudio/local.mjs';
 import { DEMO_PASSWORD } from './estudio/demo.mjs';
+import { clip, mezclar } from './voz.mjs';
 
 export const BASE = 'http://localhost:3107';
 export const ANCHO = 1440, ALTO_APP = 900, FRANJA = 86, ALTO = ALTO_APP + FRANJA;
@@ -63,8 +64,21 @@ const UI = `
 })();`;
 
 // ── Visible actions ──────────────────────────────────────────────────────────────────────────────
-export function acciones(page) {
+export function acciones(page, voz = null) {
   let pos = { x: 720, y: 420 };
+  // Narration: a new subtitle waits until the previous clip finished; clips are logged with their
+  // offset from marcarInicio() and mixed into the mp4 afterwards (voz.mjs).
+  let finVoz = 0;
+  const hablar = async (texto) => {
+    if (!voz || !texto) return 0;
+    const espera = finVoz - Date.now();
+    if (espera > 0) await page.waitForTimeout(espera);
+    const c = clip(texto);
+    voz.clips.push({ file: c.file, abs: Date.now() + 150 });
+    finVoz = Date.now() + 150 + c.dur * 1000 + 350;
+    return c.dur * 1000;
+  };
+  const esperarVoz = async () => { const e = finVoz - Date.now(); if (e > 0) await page.waitForTimeout(e); };
   const pausa = (ms) => page.waitForTimeout(ms);
   const moverA = async (x, y) => {
     const pasos = Math.max(8, Math.min(32, Math.round(Math.hypot(x - pos.x, y - pos.y) / 22)));
@@ -79,8 +93,19 @@ export function acciones(page) {
   };
   const a = {
     page, pausa, moverA,
-    sub: async (txt, ms = 0, etiqueta) => { await page.evaluate(([t, e]) => window.__tut.sub(t, e), [txt, etiqueta || null]); if (ms) await pausa(ms); },
-    portada: async (k, t, d, ms = 3000) => { await page.evaluate(([k, t, d]) => window.__tut.portada(k, t, d), [k, t, d || '']); await pausa(ms); },
+    sub: async (txt, ms = 0, etiqueta) => {
+      if (txt) { const e = finVoz - Date.now(); if (e > 0) await pausa(e); } else await esperarVoz();
+      await page.evaluate(([t, e]) => window.__tut.sub(t, e), [txt, etiqueta || null]);
+      await hablar(txt);
+      if (ms) await pausa(ms);
+    },
+    portada: async (k, t, d, ms = 3000) => {
+      await page.evaluate(([k, t, d]) => window.__tut.portada(k, t, d), [k, t, d || '']);
+      await pausa(400);
+      const dur = await hablar(`${t}. ${d || ''}`);
+      await pausa(Math.max(ms - 400, dur + 300));
+    },
+    esperarVoz,
     quitarPortada: async () => { await page.evaluate(() => window.__tut.quitarPortada()); await pausa(700); },
     resaltar: async (loc, ms = 1600) => { const b = await caja(loc); await page.evaluate(r => window.__tut.resaltar(r), b); await pausa(ms); await page.evaluate(() => window.__tut.resaltar(null)); },
     señalar: async (loc, ms = 900) => { const b = await caja(loc); await moverA(b.x + Math.min(b.width / 2, 60), b.y + b.height / 2); await pausa(ms); },
@@ -203,15 +228,18 @@ export async function abrirEstudio({ ruta, dir, headed = false, email = 'daniela
 }
 
 /** Records one chapter: opens the studio, runs the script, returns the webm and where it starts. */
-export async function grabarCapitulo({ ruta, guion, dir, headed = false }) {
+export async function grabarCapitulo({ ruta, guion, dir, headed = false, narrar = true }) {
   fs.mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
   const e = await abrirEstudio({ ruta, dir, headed });
   const page = e.page;
-  const a = acciones(page);
-  let inicio = null, fallo = null;
+  const voz = narrar ? { clips: [] } : null;
+  const a = acciones(page, voz);
+  let inicio = null, inicioAbs = 0, fallo = null;
   try {
-    await guion(page, a, { marcarInicio: () => { inicio = (Date.now() - t0) / 1000; } });
+    await guion(page, a, { marcarInicio: () => { inicioAbs = Date.now(); inicio = (inicioAbs - t0) / 1000; } });
+    await a.esperarVoz();
+    await page.waitForTimeout(500);
   } catch (err) {
     fallo = err;
     await page.screenshot({ path: dir + '/fallo.png' }).catch(() => {});
@@ -220,13 +248,15 @@ export async function grabarCapitulo({ ruta, guion, dir, headed = false }) {
   const video = page.video();
   await e.cerrar();
   const webm = video ? await video.path() : null;
-  return { webm, inicio: inicio ?? 0, errores, externas, fallo };
+  const clips = (voz?.clips ?? []).map((c) => ({ file: c.file, t: (c.abs - inicioAbs) / 1000 + 0.1 }));
+  return { webm, inicio: inicio ?? 0, errores, externas, fallo, clips };
 }
 
 // webm → H.264 mp4 (from the title card) + poster.
-export function convertir({ webm, inicio, mp4, poster }) {
+export function convertir({ webm, inicio, mp4, poster, clips = [] }) {
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', webm, '-ss', String(Math.max(0, inicio - 0.1)),
     '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '25', '-movflags', '+faststart', '-an', mp4]);
+  mezclar(mp4, clips);
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-ss', '1.0', '-i', mp4, '-frames:v', '1', '-q:v', '3', poster]);
   const dur = parseFloat(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', mp4]).toString());
   return { duracion: dur, bytes: fs.statSync(mp4).size };

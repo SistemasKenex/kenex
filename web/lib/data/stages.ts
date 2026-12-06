@@ -27,11 +27,17 @@ export async function renameStage(stageId: string, name: string): Promise<void> 
   if (error) throw error;
 }
 
-export async function fetchStageCounts(country: string, brand: BrandFilter, vertical: Vertical | null): Promise<StageCountRow[]> {
+/** «Asesor» filter on the board: everyone, my conversations, unassigned (a person must take them), the AI's, or one
+ *  advisor's (supervisors; `u:<user id>`). Same rule in admin_stage_counts (0440) so the counters match the cards. */
+export type OwnerFilter = 'all' | 'mine' | 'unassigned' | 'ai' | `u:${string}`;
+const ownerParam = (o: OwnerFilter) => (o === 'all' ? undefined : o.startsWith('u:') ? o.slice(2) : o);
+
+export async function fetchStageCounts(country: string, brand: BrandFilter, vertical: Vertical | null, owner: OwnerFilter = 'all'): Promise<StageCountRow[]> {
   const { data, error } = await supabase().rpc('admin_stage_counts', {
     p_country: country,
     p_brand: brand === 'all' ? undefined : brand,
     p_vertical: vertical ?? undefined,
+    p_owner: ownerParam(owner),
   });
   if (error) throw error;
   return (data ?? []) as StageCountRow[];
@@ -43,10 +49,21 @@ export interface CardCursor {
 }
 const CARD_PAGE = 8;
 /** Open stages: unresolved conversations. Terminal stages (won/lost/closed): entered in the last 30 days (same rule as admin_stage_counts). */
-export async function fetchStageCards(country: string, brand: BrandFilter, stage: Pick<PipelineStage, 'id' | 'kind'>, cursor: CardCursor | null): Promise<Page<ConversationListItem, CardCursor>> {
+export async function fetchStageCards(
+  country: string,
+  brand: BrandFilter,
+  stage: Pick<PipelineStage, 'id' | 'kind'>,
+  cursor: CardCursor | null,
+  owner: OwnerFilter = 'all',
+  userId: string | null = null,
+): Promise<Page<ConversationListItem, CardCursor>> {
   let q = supabase().from('conversations').select('*, contact:contacts(id, name, phone_e164)').eq('country', country).eq('stage_id', stage.id);
   q = stage.kind === 'open' ? q.neq('status', 'resolved') : q.gte('stage_entered_at', new Date(Date.now() - 30 * 86400000).toISOString());
   if (brand !== 'all') q = q.eq('brand', brand);
+  if (owner === 'mine') q = q.eq('assignee_user_id', userId ?? '00000000-0000-0000-0000-000000000000');
+  else if (owner === 'unassigned') q = q.is('assignee_user_id', null).eq('handled_by', 'human');
+  else if (owner === 'ai') q = q.eq('handled_by', 'ai');
+  else if (owner.startsWith('u:')) q = q.eq('assignee_user_id', owner.slice(2));
   if (cursor) q = q.or(`stage_entered_at.gt."${cursor.ts}",and(stage_entered_at.eq."${cursor.ts}",id.gt.${cursor.id})`);
   const { data, error } = await q.order('stage_entered_at', { ascending: true, nullsFirst: false }).order('id').limit(CARD_PAGE);
   if (error) throw error;

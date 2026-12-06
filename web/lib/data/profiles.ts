@@ -49,3 +49,26 @@ export function useNames(ids: (string | null | undefined)[], country: string | n
   }, [key, country]);
   return (id) => (id ? (cache.get(id) ?? null) : null);
 }
+
+export interface Advisor {
+  id: string;
+  name: string;
+}
+/** People who can hold conversations in a country (admin, supervisor, agent), A→Z, for the «Asesor» filter.
+ *  Names from admin_directory; roles from memberships (readable by supervisors and admins, who are the only ones
+ *  that see the per-advisor options). */
+export async function fetchAdvisors(country: string): Promise<Advisor[]> {
+  if (!SUPABASE_CONFIGURED) return [];
+  const sb = supabase();
+  const [dir, ms] = await Promise.all([
+    sb.rpc('admin_directory', { p_country: country }),
+    sb.from('memberships').select('user_id, role').or(`country.eq.${country},country.is.null`).eq('active', true).in('role', ['admin', 'supervisor', 'agent']),
+  ]);
+  if (dir.error) throw dir.error;
+  if (ms.error) throw ms.error;
+  const ok = new Set((ms.data ?? []).map((m) => m.user_id as string));
+  return ((dir.data ?? []) as { user_id: string; full_name: string | null }[])
+    .filter((p) => ok.has(p.user_id))
+    .map((p) => ({ id: p.user_id, name: p.full_name || 'Sin nombre' }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}

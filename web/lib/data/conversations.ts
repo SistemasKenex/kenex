@@ -32,6 +32,7 @@ export interface InboxFilters {
   vertical: Vertical | null;
   stageId: string | null;
   ids: string[] | null; // restrict to these ids (result of a text search)
+  assignee: string | null; // «Asesor» filter (supervisors): only this advisor's conversations
   userId: string | null;
 }
 export interface ConvCursor {
@@ -52,6 +53,7 @@ export async function fetchConversations(f: InboxFilters, cursor: ConvCursor | n
   if (f.channel) q = q.eq('channel_kind', f.channel);
   if (f.vertical) q = q.eq('vertical', f.vertical);
   if (f.stageId) q = q.eq('stage_id', f.stageId);
+  if (f.assignee) q = q.eq('assignee_user_id', f.assignee);
   if (f.ids) q = q.in('id', f.ids.length ? f.ids : ['00000000-0000-0000-0000-000000000000']);
   switch (f.tab) {
     case 'mine':
@@ -92,6 +94,7 @@ export async function fetchInboxCounts(f: Omit<InboxFilters, 'tab' | 'ids' | 'st
     p_channel: f.channel ?? undefined,
     p_vertical: f.vertical ?? undefined,
     p_stage_id: f.stageId ?? undefined,
+    p_assignee: f.assignee ?? undefined,
   });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as Partial<InboxCounts> | null;

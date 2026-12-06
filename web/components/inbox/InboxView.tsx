@@ -11,7 +11,7 @@ import { useSidePanelPref } from '@/lib/sidePanelPref';
 import { useAsync, useDebounced, useKeyset, useMediaQuery, useNow } from '@/lib/hooks';
 import { useMessageBroadcast, useRealtime } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase/client';
-import { useNames } from '@/lib/data/profiles';
+import { fetchAdvisors, useNames } from '@/lib/data/profiles';
 import {
   ACTIVE_STATUSES,
   fetchConversation,
@@ -37,6 +37,7 @@ function matches(c: ConversationListItem, f: InboxFilters): boolean {
   if (f.vertical && c.vertical !== f.vertical) return false;
   if (f.stageId && c.stage_id !== f.stageId) return false;
   if (f.ids && !f.ids.includes(c.id)) return false;
+  if (f.assignee && c.assignee_user_id !== f.assignee) return false;
   if (f.tab === 'mine' && c.assignee_user_id !== f.userId) return false;
   if (f.tab === 'unassigned' && (c.assignee_user_id || c.handled_by !== 'human')) return false;
   if (f.tab === 'ai' && c.handled_by !== 'ai') return false;
@@ -74,6 +75,8 @@ export function InboxView() {
   const [channel, setChannel] = useState<ChannelKind | null>(null);
   const [vertical, setVertical] = useState<Vertical | null>(null);
   const [stageId, setStageId] = useState<string | null>(null);
+  // «Asesor» (supervisors and admins): only one advisor's conversations. Mías / Sin asignar / IA are the tabs.
+  const [assignee, setAssignee] = useState<string | null>(null);
   const [q, setQ] = useState(params.get('q') ?? '');
   const dq = useDebounced(q.trim(), 350);
   const [sel, setSel] = useState<string | null>(params.get('c'));
@@ -131,20 +134,22 @@ export function InboxView() {
       vertical,
       stageId,
       ids: dq.length >= 2 ? (searchIds.data ?? []) : null,
+      assignee: s.canSupervise ? assignee : null,
       userId: s.userId,
     }),
-    [s.country, s.brand, tab, status, channel, vertical, stageId, dq, searchIds.data, s.userId],
+    [s.country, s.brand, tab, status, channel, vertical, stageId, dq, searchIds.data, s.userId, s.canSupervise, assignee],
   );
   const ready = s.status === 'ready' || s.status === 'preview';
   const searching = dq.length >= 2 && searchIds.loading;
   const list = useKeyset<ConversationListItem, ConvCursor>((cur) => fetchConversations(filters, cur), [JSON.stringify(filters)], ready && !searching);
   const counts = useAsync(
-    () => fetchInboxCounts({ country: s.country, brand: s.brand, channel, vertical, stageId, userId: s.userId }),
-    [s.country, s.brand, channel, vertical, stageId, s.userId],
+    () => fetchInboxCounts({ country: s.country, brand: s.brand, channel, vertical, stageId, assignee: filters.assignee, userId: s.userId }),
+    [s.country, s.brand, channel, vertical, stageId, filters.assignee, s.userId],
     { mine: 0, unassigned: 0, ai: 0, waiting: 0, all: 0 },
     ready,
   );
   const names = useNames(list.items.map((c) => c.assignee_user_id), s.country);
+  const advisors = useAsync(() => fetchAdvisors(s.country), [s.country], [], s.status === 'ready' && s.canSupervise);
   // Counters reload at most every 3 s even under a burst of realtime events.
   const countsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reloadCounts = () => {
@@ -275,7 +280,7 @@ export function InboxView() {
     ['all', 'Todas', counts.data?.all ?? 0],
   ];
   const vStages = stageList.filter((x) => !vertical || x.pipeline.vertical === vertical);
-  const anyFilter = channel || vertical || stageId || status !== 'active' || q;
+  const anyFilter = channel || vertical || stageId || status !== 'active' || q || assignee;
 
   return (
     <div className={`inbox ${sideOpen ? '' : 'side-closed'} ${mOpen && selected ? 'm-thread' : ''} ${sheet ? 'sheet-open' : ''}`}>
@@ -299,7 +304,7 @@ export function InboxView() {
         </div>
         <div className="qtabs" role="tablist" aria-label="Bandejas">
           {tabs.map(([k, l, n]) => (
-            <button key={k} role="tab" aria-selected={tab === k} className={k === 'waiting' && n ? 'hot' : ''} onClick={() => setTab(k)} aria-label={`${l}: ${n}`}>
+            <button key={k} role="tab" aria-selected={tab === k} className={k === 'waiting' && n ? 'hot' : ''} onClick={() => (setTab(k), (k === 'mine' || k === 'unassigned') && setAssignee(null))} aria-label={`${l}: ${n}`}>
               <b>{fmt(n)}</b>
               <span>{l}</span>
             </button>
@@ -319,6 +324,26 @@ export function InboxView() {
             ))}
             <option value="any">Estado: todas</option>
           </select>
+          {s.canSupervise ? (
+            <select
+              className={`sel chip ${assignee ? 'on' : ''}`}
+              value={assignee ?? ''}
+              onChange={(e) => {
+                const v = e.target.value || null;
+                setAssignee(v);
+                if (v && (tab === 'mine' || tab === 'unassigned')) setTab('all');
+              }}
+              aria-label="Asesor"
+              title="Ver solo las conversaciones asignadas a un asesor"
+            >
+              <option value="">Asesor: todos</option>
+              {(advisors.data ?? []).map((a) => (
+                <option key={a.id} value={a.id}>
+                  Asesor: {a.id === s.userId ? `${a.name} (tú)` : a.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <select className={`sel chip ${channel ? 'on' : ''}`} value={channel ?? ''} onChange={(e) => setChannel((e.target.value || null) as ChannelKind | null)} aria-label="Canal">
             <option value="">Canal: todos</option>
             {CHANNEL_KINDS.map((x) => (
@@ -362,6 +387,7 @@ export function InboxView() {
                 setStageId(null);
                 setStatusF('active');
                 setQ('');
+                setAssignee(null);
               }}
             >
               Limpiar

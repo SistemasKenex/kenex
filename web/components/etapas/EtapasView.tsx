@@ -6,8 +6,8 @@ import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, Loading, Menu, Modal, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { useAsync, useKeyset, useNow } from '@/lib/hooks';
-import { useNames } from '@/lib/data/profiles';
-import { fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type StageWithPipeline } from '@/lib/data/stages';
+import { fetchAdvisors, useNames } from '@/lib/data/profiles';
+import { fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type OwnerFilter, type StageWithPipeline } from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
 import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel } from '@/lib/labels';
@@ -20,6 +20,8 @@ export function EtapasView() {
   const s = useSession();
   const [view, setView] = useState<'tablero' | 'embudo'>('tablero');
   const [vertical, setVertical] = useState<Vertical>('ventas');
+  const [owner, setOwner] = useState<OwnerFilter>('all');
+  const advisors = useAsync(() => fetchAdvisors(s.country), [s.country], [], s.status === 'ready' && s.canSupervise);
   const stages = useAsync(() => fetchStages(s.country), [s.country], []);
   const vstages = useMemo(() => (stages.data ?? []).filter((x) => x.pipeline.vertical === vertical).sort((a, b) => a.position - b.position), [stages.data, vertical]);
 
@@ -60,6 +62,29 @@ export function EtapasView() {
           <span>Marca:</span>
           <b>{s.brand === 'all' ? 'Todas' : s.brand === 'cubitt' ? 'Cubitt' : 'Casio'}</b>
         </span>
+        {view === 'tablero' ? (
+          <select
+            className={`sel chip ${owner !== 'all' ? 'on' : ''}`}
+            value={owner}
+            onChange={(e) => setOwner(e.target.value as OwnerFilter)}
+            aria-label="Asesor"
+            title="Ver las conversaciones de un asesor, las tuyas, las sin asignar o las que atiende la IA"
+          >
+            <option value="all">Asesor: todos</option>
+            <option value="mine">Asesor: mías</option>
+            <option value="unassigned">Asesor: sin asignar</option>
+            <option value="ai">Asesor: atiende la IA</option>
+            {s.canSupervise && advisors.data?.length ? (
+              <optgroup label="Por asesor">
+                {advisors.data.map((a) => (
+                  <option key={a.id} value={`u:${a.id}`}>
+                    Asesor: {a.id === s.userId ? `${a.name} (tú)` : a.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+          </select>
+        ) : null}
       </div>
       {stages.error ? <ErrorState error={`No se pudieron cargar las etapas: ${stages.error}`} onRetry={stages.reload} /> : null}
       {stages.loading ? <Loading label="Cargando etapas…" /> : null}
@@ -72,7 +97,7 @@ export function EtapasView() {
       ) : null}
       {vstages.length ? (
         view === 'tablero' ? (
-          <Board vertical={vertical} stages={vstages} onRenamed={stages.reload} />
+          <Board vertical={vertical} stages={vstages} owner={owner} onRenamed={stages.reload} />
         ) : (
           <Funnel vertical={vertical} />
         )
@@ -82,11 +107,11 @@ export function EtapasView() {
 }
 
 // ======================= TABLERO =======================
-function Board({ vertical, stages, onRenamed }: { vertical: Vertical; stages: StageWithPipeline[]; onRenamed: () => void }) {
+function Board({ vertical, stages, owner, onRenamed }: { vertical: Vertical; stages: StageWithPipeline[]; owner: OwnerFilter; onRenamed: () => void }) {
   const s = useSession();
   const toast = useToast();
   const editable = canEdit(s.role);
-  const counts = useAsync(() => fetchStageCounts(s.country, s.brand, vertical), [s.country, s.brand, vertical], []);
+  const counts = useAsync(() => fetchStageCounts(s.country, s.brand, vertical, owner), [s.country, s.brand, vertical, owner], []);
   const countBy = useMemo(() => new Map((counts.data ?? []).map((r: StageCountRow) => [r.stage_id, r])), [counts.data]);
   const [ver, setVer] = useState<Record<string, number>>({});
   const [pending, setPending] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
@@ -147,6 +172,7 @@ function Board({ vertical, stages, onRenamed }: { vertical: Vertical; stages: St
             siblings={stages}
             count={countBy.get(st.id)}
             version={ver[st.id] ?? 0}
+            owner={owner}
             editable={editable}
             isOver={over === st.id}
             onRenamed={onRenamed}
@@ -205,6 +231,7 @@ function Column(props: {
   siblings: StageWithPipeline[];
   count: StageCountRow | undefined;
   version: number;
+  owner: OwnerFilter;
   editable: boolean;
   isOver: boolean;
   onRenamed: () => void;
@@ -214,12 +241,15 @@ function Column(props: {
   onDragStart: (c: ConversationListItem) => void;
   onMoveTo: (c: ConversationListItem, to: StageWithPipeline) => void;
 }) {
-  const { stage: st, siblings, count, version, editable } = props;
+  const { stage: st, siblings, count, version, owner, editable } = props;
   const s = useSession();
   const toast = useToast();
   const router = useRouter();
   const now = useNow(60000);
-  const cards = useKeyset<ConversationListItem, CardCursor>((cur) => fetchStageCards(s.country, s.brand, st, cur), [s.country, s.brand, st.id, st.kind, version]);
+  const cards = useKeyset<ConversationListItem, CardCursor>(
+    (cur) => fetchStageCards(s.country, s.brand, st, cur, owner, s.userId),
+    [s.country, s.brand, st.id, st.kind, version, owner, s.userId],
+  );
   const names = useNames(cards.items.map((c) => c.assignee_user_id), s.country);
   const [edit, setEdit] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
