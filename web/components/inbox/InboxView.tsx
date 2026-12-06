@@ -24,7 +24,7 @@ import {
 import { fetchStages, type StageWithPipeline } from '@/lib/data/stages';
 import { globalSearch } from '@/lib/data/admin';
 import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
-import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, contactLabel, conversationPreview } from '@/lib/labels';
+import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview } from '@/lib/labels';
 import { CHANNEL_KINDS, CONVERSATION_STATUSES, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
 
 function matches(c: ConversationListItem, f: InboxFilters): boolean {
@@ -39,7 +39,7 @@ function matches(c: ConversationListItem, f: InboxFilters): boolean {
   if (f.tab === 'mine' && c.assignee_user_id !== f.userId) return false;
   if (f.tab === 'unassigned' && (c.assignee_user_id || c.handled_by !== 'human')) return false;
   if (f.tab === 'ai' && c.handled_by !== 'ai') return false;
-  if (f.tab === 'waiting' && !(c.handled_by === 'human' && c.status === 'pending')) return false;
+  if (f.tab === 'waiting' && !awaitingAdvisor(c)) return false;
   return true;
 }
 const byRecent = (a: ConversationListItem, b: ConversationListItem) =>
@@ -266,7 +266,7 @@ export function InboxView() {
     ['mine', 'Mías', counts.data?.mine ?? 0],
     ['unassigned', 'Sin asignar', counts.data?.unassigned ?? 0],
     ['ai', 'IA', counts.data?.ai ?? 0],
-    ['waiting', 'Esperando humano', counts.data?.waiting ?? 0],
+    ['waiting', 'Esperan asesor', counts.data?.waiting ?? 0],
     ['all', 'Todas', counts.data?.all ?? 0],
   ];
   const vStages = stageList.filter((x) => !vertical || x.pipeline.vertical === vertical);
@@ -380,13 +380,14 @@ export function InboxView() {
             </Empty>
           ) : null}
           {list.items.map((c) => {
-            const wait = c.handled_by === 'human' && c.status !== 'resolved' ? minutesSince(c.last_inbound_at, now || undefined) : 0;
-            const sla = wait >= 30 ? 'late' : wait >= 10 ? 'warn' : '';
+            const awaiting = awaitingAdvisor(c);
+            const wait = awaiting ? minutesSince(c.last_inbound_at, now || undefined) : 0;
+            const sla = wait >= 30 ? 'late' : 'warn';
             const nm = contactLabel(c);
             const assignee = names(c.assignee_user_id);
             const preview = conversationPreview(c);
             return (
-              <button key={c.id} className={`cv ${sel === c.id ? 'on' : ''}`} onClick={() => selectConv(c.id)} aria-current={sel === c.id}>
+              <button key={c.id} className={`cv ${sel === c.id ? 'on' : ''} ${awaiting ? 'await' : ''}`} onClick={() => selectConv(c.id)} aria-current={sel === c.id}>
                 <span className="avwrap" style={{ display: 'block' }}>
                   <Avatar name={nm} />
                   <Chan kind={c.channel_kind} title={false} />
@@ -408,10 +409,13 @@ export function InboxView() {
                       </span>
                     ) : null}
                     <span className="who">
-                      {sla ? (
-                        <span className={`sla ${sla}`} title="Tiempo esperando respuesta humana">
+                      {awaiting ? (
+                        <span
+                          className={`sla ${sla}`}
+                          title={`Espera respuesta del asesor desde hace ${waitTxt(wait)}${aiCovering(c) ? ' · la IA responde mientras tanto' : ''}`}
+                        >
                           <Icon name="clock" size="xs" />
-                          {waitTxt(wait)}
+                          Espera asesor{wait >= 1 ? ` · ${waitTxt(wait)}` : ''}
                         </span>
                       ) : null}
                       {c.handled_by === 'ai' ? (

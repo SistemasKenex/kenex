@@ -1588,6 +1588,7 @@ export type Database = {
           last_message_direction: string | null
           last_message_kind: string | null
           last_message_preview: string | null
+          awaiting_advisor: boolean
           number: number
           order_refs: string[]
           outcome: string | null

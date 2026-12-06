@@ -10,7 +10,7 @@ import { useNames } from '@/lib/data/profiles';
 import { fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type StageWithPipeline } from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
-import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, contactLabel } from '@/lib/labels';
+import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel } from '@/lib/labels';
 import { canEdit } from '@/lib/nav';
 import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
 
@@ -339,6 +339,7 @@ function Column(props: {
             <span>Sin conversaciones</span>
           )}
           {count?.ai_count ? <span> · {fmt(Number(count.ai_count))} con IA</span> : null}
+          {count?.waiting_count ? <span className="bwait"> · {fmt(Number(count.waiting_count))} {Number(count.waiting_count) === 1 ? 'espera' : 'esperan'} asesor</span> : null}
         </div>
       </header>
       <div className="bcards">
@@ -353,10 +354,12 @@ function Column(props: {
           const age = minutesSince(c.stage_entered_at, now || undefined);
           const nm = contactLabel(c);
           const owner = names(c.assignee_user_id);
+          const awaiting = awaitingAdvisor(c);
+          const wait = awaiting ? minutesSince(c.last_inbound_at, now || undefined) : 0;
           return (
             <article
               key={c.id}
-              className="kcard"
+              className={`kcard ${awaiting ? 'await' : ''}`}
               draggable
               tabIndex={0}
               onDragStart={(e) => {
@@ -409,6 +412,14 @@ function Column(props: {
               <div className="kc2">
                 <span className="ell">{c.intent ?? c.summary ?? `Conversación #${c.number}`}</span>
               </div>
+              {awaiting ? (
+                <div className="kwait" title={aiCovering(c) ? 'La IA responde mientras tanto' : undefined}>
+                  <span className={`sla ${wait >= 30 ? 'late' : 'warn'}`}>
+                    <Icon name="clock" size="xs" />
+                    Espera asesor{wait >= 1 ? ` · ${waitTxt(wait)}` : ''}
+                  </span>
+                </div>
+              ) : null}
               <div className="kc3">
                 <span className={`age a${ageBucket(age)}`} title="Tiempo en la etapa">
                   <Icon name="clock" size="xs" />

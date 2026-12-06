@@ -399,6 +399,8 @@ export interface StageCountRow {
   open_count: number;
   ai_count: number;
   oldest_entered_at: ISODate | null;
+  /** Conversations a person owes a reply (0435). */
+  waiting_count?: number;
 }
 /** Row of RPC admin_stage_funnel. */
 export interface StageFunnelRow {

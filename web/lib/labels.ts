@@ -52,6 +52,16 @@ export function conversationPreview(c: Pick<Conversation, 'last_message_preview'
 export const LOST_REASONS = ['Sin respuesta 48 h', 'Sin stock', 'Precio', 'Eligió otro canal o la tienda física', 'Otro'];
 
 /** Display name of a conversation's contact: name (also from the web chat pre-chat) → phone → anonymous label. Never the conversation number. */
+/** A person owes the customer a reply (same rule as conversations.awaiting_advisor, 0435; Realtime does not send
+ *  generated columns, so it is computed here from the base fields). */
+export function awaitingAdvisor(c: Pick<Conversation, 'handled_by' | 'status' | 'human_replied_at' | 'last_message_direction'>): boolean {
+  return c.handled_by === 'human' && (c.status === 'open' || c.status === 'pending') && (!c.human_replied_at || c.last_message_direction === 'in');
+}
+/** While nobody has replied after the handoff the AI keeps answering (0430). */
+export function aiCovering(c: Pick<Conversation, 'handled_by' | 'status' | 'human_replied_at' | 'ai_paused'>): boolean {
+  return c.handled_by === 'human' && !c.ai_paused && !c.human_replied_at && (c.status === 'open' || c.status === 'pending');
+}
+
 export function contactLabel(c: { contact?: { name?: string | null; phone_e164?: string | null } | null; channel_kind?: ChannelKind | null }): string {
   return c.contact?.name?.trim() || c.contact?.phone_e164 || (c.channel_kind === 'webchat' ? 'Visitante web' : 'Contacto sin nombre');
 }

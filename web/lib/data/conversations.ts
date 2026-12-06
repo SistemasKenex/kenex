@@ -64,7 +64,7 @@ export async function fetchConversations(f: InboxFilters, cursor: ConvCursor | n
       q = q.eq('handled_by', 'ai');
       break;
     case 'waiting':
-      q = q.eq('handled_by', 'human').eq('status', 'pending');
+      q = q.eq('awaiting_advisor', true);
       break;
   }
   if (cursor) q = q.or(`last_message_at.lt."${cursor.ts}",and(last_message_at.eq."${cursor.ts}",id.lt.${cursor.id})`);
