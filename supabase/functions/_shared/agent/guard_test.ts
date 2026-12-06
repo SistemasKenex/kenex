@@ -244,3 +244,15 @@ Deno.test("vigilante: an internal rule that restates the public answer is not a 
   const reply = "Los pedidos de la tienda online, también los pagados con Cashea en la web, no se retiran en las tiendas: se despachan desde nuestra sede central en Boleíta, Caracas.";
   assertFalse(verifyReply(reply, { ...vctx, evidence: [ev] }).flags.includes("internal_kb_quote"));
 });
+
+Deno.test("prompt: order numbers given earlier are listed in the context (seen 6-dic: 'el que te pasé' got 'pásame el número')", () => {
+  const msg = buildUserMessage(input("El que te pase", {
+    history: [
+      { author: "customer", text: "254174222 información de mi pedido que hice por cashea, cuando lo mandan?" },
+      { author: "agent", text: "Encontré tu pedido de Cashea. Está confirmado y ya salió." },
+      { author: "customer", text: "Como en cuánto tiempo llegaría?" },
+    ],
+  }));
+  assert(msg.includes("pedidos que el cliente ya dio en esta conversación: 254174222"));
+  assertFalse(buildUserMessage(input("hola", { history: [] })).includes("pedidos que el cliente ya dio"));
+});
