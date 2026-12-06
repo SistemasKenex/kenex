@@ -95,7 +95,7 @@ export async function processMetaBody(body: any): Promise<number> {
               token: tokenFor(account), graph: GRAPH, mediaId: waMedia.id, mime: waMedia.mime_type ?? (kind === "audio" ? "audio/ogg" : "image/jpeg"),
               kind: kind as "audio" | "image", conversationId, country: inbox.country, messageId: r.message_id,
             }).catch((e) => { console.error("wa media:", e.message); return null; });
-            if (out && r.handled_by === "ai") await wakeAgentNow(conversationId, r.due_at).catch(() => {});
+            if (out && (r.ai_active ?? r.handled_by === "ai")) await wakeAgentNow(conversationId, r.due_at).catch(() => {});
           }
           n++;
         }

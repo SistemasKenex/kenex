@@ -161,9 +161,9 @@ Deno.serve(async (req) => {
               // transcription runs in the background; motor_claim waits for it, then we wake the agent right away
               background((async () => {
                 await transcribeMedia(r.media_id);
-                if (r.handled_by === "ai") await wakeAgentNow(r.conversation_id, r.due_at);
+                if (r.ai_active ?? r.handled_by === "ai") await wakeAgentNow(r.conversation_id, r.due_at);
               })());
-            } else if (r.handled_by === "ai") {
+            } else if (r.ai_active ?? r.handled_by === "ai") {
               wakeAgent(r.conversation_id, Number(r.debounce_ms ?? 2000));
             }
           }
@@ -179,7 +179,7 @@ Deno.serve(async (req) => {
         const r = await rpc<any>("motor_webchat_send", { p_token_hash: hash, p_client_msg_id: clientMsgId, p_text: text });
         const se = sessionError(req, r);
         if (se) return se;
-        if (!r.duplicate && r.handled_by === "ai") wakeAgent(r.conversation_id, Number(r.debounce_ms ?? 2000));
+        if (!r.duplicate && (r.ai_active ?? r.handled_by === "ai")) wakeAgent(r.conversation_id, Number(r.debounce_ms ?? 2000));
         return json(req, { message: r.message ?? null, duplicate: !!r.duplicate });
       }
       case "poll": {
@@ -221,7 +221,7 @@ Deno.serve(async (req) => {
         if (!ev.duplicate) {
           const r = await cartChange(conv.id, gid, qty, isAdd ? "add" : "set", "contact");
           if (r.error) return json(req, { error: "No se pudo actualizar el carrito." }, 409);
-          if (cs.s.handled_by === "ai") wakeAgent(conv.id, Number(cs.s.debounce_ms ?? 2000));
+          if (cs.s.ai_active ?? cs.s.handled_by === "ai") wakeAgent(conv.id, Number(cs.s.debounce_ms ?? 2000));
         }
         return json(req, { ...cartOut(await cartView(conv.id, conv.country, conv.brand as any, { live: false })), duplicate: ev.duplicate });
       }
