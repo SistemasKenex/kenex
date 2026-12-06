@@ -6,7 +6,9 @@ brand: casio
 vertical: info
 status: published
 source_kind: web
-source_file: https://casiostore.rower.com.ve/pages/tiendas
+source_file:
+  - https://casiostore.rower.com.ve/pages/tiendas
+  - Decisión de Gabriel (Telegram, 6-dic-2026) - retiro de pedidos online en la sede de Boleíta
 tags: [tiendas, sucursales, direccion, telefono, horario]
 extraido: 2026-12-05
 total: 7 tiendas minoristas + 1 punto de ventas al mayor
@@ -58,6 +60,18 @@ La página no publica horarios por tienda. Hasta que Kenex los confirme, el agen
 - Teléfono: 0424-5676061
 - Mapa: https://www.google.com/maps/search/?api=1&query=Casio+Store+Sambil+Barquisimeto+Nivel+planta+baja%2C+Local+10%2C+Barquisimeto
 
+## ¿Puedo retirar en una tienda mi pedido online o de Cashea?
+<!-- key: retiro-pedido-online | tags: retirar, retiro, buscar el pedido, pasar a buscar, recoger, pick up, retiro en tienda, cashea, pedido web, pedido online, sede, boleita, oficina, direccion de retiro -->
+No. Los pedidos hechos en la tienda online (también los pagados con Cashea en la web) no se retiran en las tiendas: se despachan desde nuestra sede central en Boleíta, Caracas.
+
+Si prefieres no esperar el envío, puedes retirarlo directamente en la sede:
+
+- Dirección: Calle Miraima, final avenida Boleíta Norte, Edificio Jeszuryn, piso 1, oficina 1-A, urbanización Boleíta Norte, Caracas.
+- Referencia: una calle más arriba del Boleíta Center, frente al edificio Draza.
+- Ubicación en el mapa: https://maps.google.com/?q=10.499454,-66.820992
+
+Antes de ir, escríbenos por aquí con tu número de pedido para coordinar el retiro.
+
 ## Ventas al mayor
 <!-- key: ventas-al-mayor -->
 - Dirección: Final de la Av. Principal de Boleíta Norte, Calle Miraima, Caracas
@@ -80,3 +94,4 @@ La página no publica horarios por tienda. Hasta que Kenex los confirme, el agen
 - Recomendar la tienda más cercana según la ciudad o zona que diga el cliente; si no la dice, preguntar.
 - Si el cliente quiere saber si un modelo está en una tienda física, el agente no lo afirma: el stock que conoce es el de la tienda online. Ofrece traspasar o el contacto de la tienda.
 - No dar horarios de tiendas Casio hasta que Kenex los confirme.
+- Los pedidos web (también los de Cashea en la web) NO se retiran en las tiendas; se retiran en la sede de Boleíta (sección «¿Puedo retirar en una tienda mi pedido online o de Cashea?»; Gabriel, 6-dic-2026).

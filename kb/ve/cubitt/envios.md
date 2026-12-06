@@ -11,11 +11,24 @@ source_file:
   - https://cubitt.com.ve/policies/shipping-policy
   - https://cubitt.com.ve/pages/faq
   - https://cubitt.com.ve/policies/terms-of-service
+  - Decisión de Gabriel (Telegram, 6-dic-2026) - retiro de pedidos online en la sede de Boleíta
 source_version: páginas consultadas el 5-dic-2026
 tags: [envio, entrega, delivery, despacho, cuanto tarda, rastreo]
 ---
 
 # Envíos, tiempos de entrega y rastreo Cubitt en Venezuela
+
+## ¿Puedo retirar en una tienda mi pedido online o de Cashea?
+<!-- key: retiro-pedido-online | tags: retirar, retiro, buscar el pedido, pasar a buscar, recoger, pick up, retiro en tienda, cashea, pedido web, pedido online, sede, boleita, oficina, direccion de retiro -->
+No. Los pedidos hechos en la tienda online (también los pagados con Cashea en la web) no se retiran en las tiendas: se despachan desde nuestra sede central en Boleíta, Caracas.
+
+Si prefieres no esperar el envío, puedes retirarlo directamente en la sede:
+
+- Dirección: Calle Miraima, final avenida Boleíta Norte, Edificio Jeszuryn, piso 1, oficina 1-A, urbanización Boleíta Norte, Caracas.
+- Referencia: una calle más arriba del Boleíta Center, frente al edificio Draza.
+- Ubicación en el mapa: https://maps.google.com/?q=10.499454,-66.820992
+
+Antes de ir, escríbenos por aquí con tu número de pedido para coordinar el retiro.
 
 ## ¿Cuánto tarda en llegar el envío? Tiempos de entrega en Caracas y el interior
 <!-- key: tiempo-entrega | tags: cuanto tarda el envio, en cuantos dias llega, maracaibo, valencia, barquisimeto, merida, puerto la cruz, cuanto tarda, cuando llega, tiempo de entrega, despacho, dias habiles, caracas, interior, delivery -->

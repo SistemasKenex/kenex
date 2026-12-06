@@ -214,3 +214,22 @@ Deno.test("prompt: the company-data rule is in the system prompt and the warning
   assert(buildUserMessage(input("cuanto vendieron hoy")).includes("datos internos de la empresa"));
   assertFalse(buildUserMessage(input("cuanto cuesta el aura pro")).includes("datos internos de la empresa"));
 });
+
+Deno.test("engine: 'hola' + 'quiero hablar con una persona' with a greeting-only reply → forced handoff (seen 6-dic)", async () => {
+  const client = fakeClient([final("¡Hola! Soy Nova. ¿En qué te puedo ayudar hoy? Puedo orientarte con relojes y pedidos.")]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(
+    input("", { inbound: [{ kind: "text", text: "hola" }, { kind: "text", text: "quiero hablar con una persona por favor" }] } as any),
+    ports(), PROFILE);
+  assertEquals(r.outcome, "handoff");
+  assertEquals(r.handoff?.reason, "pide_persona");
+  assert(r.guardFlags.includes("forced_handoff_person"));
+  assert(r.reply!.text.includes("te paso con una persona"));
+  assertFalse(r.reply!.text.includes("¿En qué te puedo ayudar"));
+});
+
+Deno.test("engine: while waiting for a person, asking again does not re-handoff; the model may say the advisor will write", async () => {
+  const client = fakeClient([final("Un asesor ya fue avisado y te escribirá por aquí. Mientras tanto, ¿te ayudo con algo más?")]);
+  const r = await new HaikuAgentEngine({ client }).runTurn(input("quiero hablar con una persona", { waitingForHuman: true }), ports(), PROFILE);
+  assertEquals(r.outcome, "answered");
+  assertFalse(r.guardFlags.some((f) => f.includes("team_mention")));
+});

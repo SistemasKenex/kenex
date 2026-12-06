@@ -14,7 +14,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } from "./output.ts";
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
-import { buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
+import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
@@ -382,6 +382,22 @@ export class HaikuAgentEngine implements AgentEngine {
           : "\n\nTe paso con una persona del equipo de garantías, que te escribirá por aquí.";
       } else if (closed && !tellsWhen) {
         replyText += `\n\nTe responderá por aquí ${when}. Nuestro horario de atención: ${input.humanHours}.`;
+      }
+    }
+
+    // The customer asked for a person and the model did not hand off (seen in production 6-dic): enforce it.
+    if (!handoff && output.mode === "reply" && !input.waitingForHuman && asksForPerson(inboundText(input))) {
+      handoff = { reason: "pide_persona", summary: `El cliente pide hablar con una persona. Último mensaje: ${lastCustomer}` };
+      guardFlags.push("forced_handoff_person");
+      if (!mentionsHandoff(replyText)) {
+        const closed = input.humanAvailableNow === false && input.humanHours;
+        const line = closed
+          ? `Te paso con una persona del equipo, que te responderá por aquí ${input.humanNextOpen ?? "en el próximo horario de atención"}. Mientras tanto, también puedo ayudarte yo.`
+          : "Claro, te paso con una persona del equipo, que te escribirá por aquí. Mientras tanto, también puedo ayudarte yo.";
+        // a greeting + generic offer is replaced; anything substantive is kept
+        replyText = /en qu[eé] te puedo ayudar|qu[eé] est[aá]s buscando|c[oó]mo te puedo ayudar/i.test(replyText) && replyText.length < 400
+          ? line
+          : `${replyText}\n\n${line}`;
       }
     }
 

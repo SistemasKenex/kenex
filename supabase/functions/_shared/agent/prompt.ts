@@ -224,6 +224,14 @@ export function customerAsked(input: TurnInput): boolean {
   return input.inbound.some((m) => m.kind === "image" || m.kind === "audio" || (m.kind !== "cart" && stripGreeting(m.text ?? "").length >= 6));
 }
 
+/** The customer explicitly asks for a person (seen 6-dic: "hola" + "quiero hablar con una persona" got only a greeting). */
+export function asksForPerson(text: string): boolean {
+  const f = foldText(text);
+  return /\b(quiero|necesito|deseo|puedo|podria|me gustaria|quisiera|prefiero|quiero que me atienda|me atiende)\s+(hablar|conversar|comunicarme|que me atienda)\s+(con\s+)?(una persona|un humano|una persona real|un asesor|una asesora|alguien|un agente|un representante|un operador|una operadora|un vendedor|una vendedora)\b/.test(f) ||
+    /\b(pasame|comunicame|transfiereme|ponme)\s+con\s+(una persona|un humano|un asesor|una asesora|alguien|un agente|un vendedor)\b/.test(f) ||
+    /\b(atencion humana|hablar con humano|persona real|agente humano)\b/.test(f);
+}
+
 /** The reply already tells the customer a person takes over (so a forced handoff need not repeat it). */
 export function mentionsHandoff(text: string): boolean {
   return /\b(te paso con|te comunico con|te transfiero|(una persona|un asesor|una asesora|un especialista)\b[^.]{0,80}\b(retomar|escribir|contactar|responder|atender|revisar))/i

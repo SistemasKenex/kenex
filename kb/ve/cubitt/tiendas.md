@@ -132,4 +132,4 @@ Horario abreviado: L-S = lunes a sábado; D = domingos y feriados.
 <!-- key: reglas-agente | audience: interno -->
 - Recomendar la tienda más cercana según la ciudad o zona que diga el cliente; si no la dice, preguntar.
 - No afirmar que una tienda tiene un modelo en existencia: el stock que conoce el agente es el de la tienda online.
-- No prometer retiro de pedidos web en tienda ni recepción de garantías hasta que Kenex lo confirme.
+- Los pedidos web (también los de Cashea en la web) NO se retiran en las tiendas; se retiran en la sede de Boleíta (ver «¿Puedo retirar en una tienda mi pedido online o de Cashea?» en Envíos; Gabriel, 6-dic-2026). No prometer recepción de garantías en tienda hasta que Kenex lo confirme.
