@@ -742,3 +742,118 @@ export interface WebchatPollResponse {
   messages: WebchatMessage[];
   typing?: boolean;
 }
+
+/** RPC admin_analytics (0454): the whole Analítica module in one aggregated read. Times in seconds, money in USD. */
+export interface AnalyticsKpis {
+  convs: number;
+  contacts: number;
+  contacts_new: number;
+  inbound: number;
+  ai_only: number;
+  handed: number;
+  human: number;
+  resolved: number;
+  first_resp_p50: number | null;
+  human_first_p50: number | null;
+  handoffs: number;
+  handoffs_answered: number;
+  resolution_p50: number | null;
+  won: number;
+  won_usd: number;
+  links: number;
+  links_convs: number;
+  links_usd: number;
+  orders: number;
+  orders_usd: number;
+  ai_cost: number;
+  csat_n: number;
+  csat_avg: number | null;
+  nps: number | null;
+}
+export interface AnalyticsKN {
+  k: string;
+  n: number;
+}
+export interface AnalyticsAdvisor {
+  user_id: UUID;
+  name: string;
+  assigned: number;
+  attended: number;
+  msgs: number;
+  first_p50: number | null;
+  reply_p50: number | null;
+  resolved: number;
+  open_now: number;
+  won: number;
+  won_usd: number;
+  orders: number;
+  csat_n: number;
+  csat_avg: number | null;
+}
+export interface AnalyticsStage {
+  key: string;
+  name: string;
+  kind: StageKind;
+  now: number;
+  period: number;
+}
+export interface Analytics {
+  tz: string;
+  from: string;
+  to: string;
+  days_n: number;
+  brands: string[] | null;
+  kpis: AnalyticsKpis;
+  prev: AnalyticsKpis;
+  daily: { d: string; convs: number; ai_only: number; handoffs: number; won: number; links: number }[];
+  heat: { dow: number; h: number; n: number }[];
+  by_channel: (AnalyticsKN & { ai_only: number })[];
+  by_brand: AnalyticsKN[];
+  by_vertical: AnalyticsKN[];
+  handoff_reasons: AnalyticsKN[];
+  ai: { turns: number; cost: number; msgs: number; latency_p50: number | null; latency_p90: number | null; first_p50: number | null; first_p90: number | null; outcomes: AnalyticsKN[] };
+  times: {
+    human_first_p50: number | null;
+    human_first_p90: number | null;
+    handoffs: number;
+    handoffs_answered: number;
+    handoffs_in_sla: number;
+    reply_p50: number | null;
+    reply_p90: number | null;
+    resolution_p50: number | null;
+    resolution_p90: number | null;
+  };
+  now: { open: number; open_ai: number; awaiting: number; oldest_wait_s: number | null; unassigned: number };
+  advisors: AnalyticsAdvisor[];
+  sales: {
+    funnel: { key: string; name: string; n: number }[];
+    convs: number;
+    won_any: number;
+    lost_any: number;
+    won: number;
+    won_usd: number;
+    won_by_ai: number;
+    won_by_user: number;
+    lost: number;
+    lost_reasons: AnalyticsKN[];
+    links: number;
+    links_convs: number;
+    links_usd: number;
+    orders: number;
+    orders_convs: number;
+    orders_usd: number;
+    orders_auto: number;
+    orders_from_links: number;
+    pago_asistido: number;
+    by_brand: { k: string; won: number; won_usd: number; links: number; orders: number; orders_usd: number }[];
+    top_products: { k: string; qty: number; usd: number | null }[];
+  };
+  service: { vertical: 'pedidos' | 'garantias'; stages: AnalyticsStage[] | null }[];
+  topics: {
+    intents: AnalyticsKN[];
+    offered: (AnalyticsKN & { convs: number; usd: number | null })[];
+    interest: AnalyticsKN[];
+    carts: (AnalyticsKN & { qty: number })[];
+  };
+  csat: { sent: number; answered: number; avg: number | null; nps: number | null; dist: { s: number; n: number }[]; ai: number | null; human: number | null };
+}

@@ -4,6 +4,7 @@ import { supabase } from '../supabase/client';
 import type { Page } from '../hooks';
 import type {
   AiUsage,
+  Analytics,
   AiMode,
   AiRun,
   AssignmentEvent,
@@ -116,6 +117,17 @@ export async function fetchAiUsage(country: string, brand: BrandFilter, days: nu
   });
   if (error) throw error;
   return data as unknown as AiUsage;
+}
+/** Analítica (RPC admin_analytics, 0454): days [from, to] cut in the country's timezone, plus the previous period of the same length. */
+export async function fetchAnalytics(country: string, brand: BrandFilter, from: string, to: string): Promise<Analytics> {
+  const { data, error } = await supabase().rpc('admin_analytics', {
+    p_country: country,
+    p_brand: (brand === 'all' ? null : brand) as string,
+    p_from: from,
+    p_to: to,
+  });
+  if (error) throw error;
+  return data as unknown as Analytics;
 }
 export async function fetchToolCalls(run: Pick<AiRun, 'id' | 'created_at'>): Promise<ToolCall[]> {
   const t = new Date(run.created_at).getTime();

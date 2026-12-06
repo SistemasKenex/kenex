@@ -1637,6 +1637,7 @@ export type Database = {
           linked_by: string | null
           odoo_order_id: number | null
           ref: string
+          source: string
           summary: NonNullable<Json>
         }
         ComputedFields: never
@@ -1646,6 +1647,7 @@ export type Database = {
           linked_by?: string | null
           odoo_order_id?: number | null
           ref: string
+          source?: string
           summary?: NonNullable<Json>
         }
         Update: {
@@ -1654,6 +1656,7 @@ export type Database = {
           linked_by?: string | null
           odoo_order_id?: number | null
           ref?: string
+          source?: string
           summary?: NonNullable<Json>
         }
         Relationships: [
@@ -3782,6 +3785,15 @@ export type Database = {
     Functions: {
       admin_ai_usage: {
         Args: { p_brand: string; p_country: string; p_days: number }
+        Returns: Json
+      }
+      admin_analytics: {
+        Args: {
+          p_brand: string
+          p_country: string
+          p_from: string
+          p_to: string
+        }
         Returns: Json
       }
       admin_assign_queued: { Args: { p_country: string }; Returns: number }
