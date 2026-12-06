@@ -375,6 +375,7 @@ export interface CatalogItem {
   imageUrl: string | null;
   variants: CatalogVariant[];
   searchText: string; // folded: title, type, vendor, tags, colors, bullets, codes
+  detail?: string; // full product page text (description, hero, benefits, specs) for catalog_product
 }
 
 /** Ranks in-memory items with the same logic the SQL RPC will implement: available → exact model → text score → price. */

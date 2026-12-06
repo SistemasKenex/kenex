@@ -60,6 +60,19 @@ export function extractAmounts(text: string): number[] {
   return out;
 }
 
+const BUDGET_BEFORE = /(presupuesto( de)?|tus|tu|hasta|menos de|por debajo de|no pase de|no pasa de|dentro de|con|m[aá]ximo( de)?|tope( de)?)\s*$/i;
+/** Amounts in the reply that repeat a number the customer wrote, right after a budget phrase. */
+export function budgetEchoes(text: string, customerNums: Set<string>): Set<string> {
+  const out = new Set<string>();
+  const re = /(?:US\$|\$|USD)\s?(\d[\d.,]*\d|\d)|(\d[\d.,]*\d|\d)\s?(?:\$|USD|d[oó]lares)/gi;
+  for (const m of text.matchAll(re)) {
+    const n = parseAmount(m[1] ?? m[2]);
+    if (n === null || !customerNums.has(n.toFixed(2))) continue;
+    if (BUDGET_BEFORE.test(text.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0))) out.add(n.toFixed(2));
+  }
+  return out;
+}
+
 function evidenceNumbers(evidence: string): Set<string> {
   const set = new Set<string>();
   for (const m of evidence.matchAll(/-?\d+(?:\.\d+)?/g)) {
@@ -153,9 +166,11 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
     details.push("La respuesta está vacía.");
   }
 
-  // 1. Money
+  // 1. Money. The customer's own budget may be echoed ("con tus 100 USD", "hasta 100 $"): it blocked a whole
+  // recommendation on 6-dic. Only with a budget phrase before it, so "cuesta 100 $" still needs a tool.
+  const budget = budgetEchoes(text, evidenceNumbers(ctx.customerText));
   for (const n of extractAmounts(text)) {
-    if (!evNums.has(n.toFixed(2))) {
+    if (!evNums.has(n.toFixed(2)) && !budget.has(n.toFixed(2))) {
       flags.add("unbacked_price");
       details.push(`El monto ${n} no sale de ninguna herramienta de este turno.`);
     }

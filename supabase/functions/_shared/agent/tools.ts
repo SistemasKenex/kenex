@@ -81,8 +81,8 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "catalog_product",
     description:
-      "Detalle de un producto del catálogo: especificaciones, colores y precios de cada variante, disponibilidad y (en Casio) otros colores del mismo modelo. " +
-      "Úsala cuando el cliente pregunta por características, compatibilidad o colores de un producto concreto.",
+      "Detalle de un producto del catálogo: la descripción completa de la página del producto (material, capacidad, horas frío/caliente, medidas, beneficios), especificaciones, colores y precios de cada variante, disponibilidad y (en Casio) otros colores del mismo modelo. " +
+      "Úsala cuando el cliente pregunta por características, materiales, compatibilidad o colores de un producto concreto, y SIEMPRE antes de negar una característica: si el cliente cita la web, lee la descripción completa antes de contradecirlo.",
     input_schema: obj({ product_id: { type: "string" } }, ["product_id"]),
   },
   {
@@ -381,6 +381,7 @@ export class ToolExecutor {
       ...(item.gender ? { genero: item.gender } : {}),
       ...(water ? { agua: water } : {}),
       specs: item.specs.bullets.slice(0, 3),
+      ...(item.detail ? { descripcion: shortDetail(item.detail) } : {}),
       ...compatView(item),
       variantes: await this.variantView(item),
       ...(item.variants.length > 6 ? { mas_variantes: item.variants.length - 6 } : {}),
@@ -430,6 +431,8 @@ export class ToolExecutor {
     return {
       ...base,
       specs: item.specs.bullets,
+      // Full product page text (6-dic): material, hours hot/cold, capacity… Without it Nova denied facts the page states.
+      ...(item.detail ? { descripcion: item.detail } : {}),
       ...(item.specs.caseMm ? { caja: item.specs.caseMm } : {}),
       ...(accessories.length ? { accesorios_compatibles: accessories } : {}),
       otros_colores: await Promise.all(siblings.slice(0, 6).map(async (s) => ({
@@ -999,4 +1002,12 @@ function compatView(item: CatalogItem): { compatible_con?: string[]; compatible_
     ...(c.codes.length ? { compatible_con: c.codes.slice(0, 80) } : {}),
     ...(c.series.length ? { compatible_con_series: c.series } : {}),
   };
+}
+
+/** First ~280 characters of the product page text, cut at a word, for search results (catalog_product has it all). */
+function shortDetail(detail: string): string {
+  const flat = detail.replace(/\s+/g, " ").trim();
+  if (flat.length <= 280) return flat;
+  const cut = flat.slice(0, 280);
+  return cut.slice(0, Math.max(cut.lastIndexOf(" "), 200)) + "…";
 }

@@ -14,7 +14,7 @@ export function itemToRow(item: CatalogItem) {
     tags: item.tags,
     status: item.status,
     url: item.url,
-    description_text: item.specs.bullets.join("\n").slice(0, 4000),
+    description_text: (item.detail || item.specs.bullets.join("\n")).slice(0, 4000),
     specs: { ...item.specs, line: item.line, gender: item.gender, model_norm: item.modelNorm, brand: item.brand },
     family_code: item.familyCode,
     image_url: item.imageUrl,
@@ -61,6 +61,7 @@ export function rowToItem(r: any, brand: Brand): CatalogItem {
     },
     imageUrl: r.image_url,
     searchText: r.search_text ?? "",
+    detail: r.description_text ?? "",
     variants: ((r.catalog_variants ?? []) as any[])
       .sort((a, b) => Number(a.legacy_id) - Number(b.legacy_id))
       .map((v): CatalogVariant => ({
@@ -91,7 +92,7 @@ export function loadCatalog(country: string, brand: Brand): Promise<CatalogItem[
     const out: CatalogItem[] = [];
     for (let from = 0; ; from += 500) {
       const { data, error } = await db.from("catalog_products")
-        .select("product_gid,handle,title,product_type,vendor,tags,status,url,specs,family_code,image_url,search_text,catalog_variants(variant_gid,legacy_id,sku,title,options,color_es,price_usd,compare_at_usd,available,low_stock,image_url)")
+        .select("product_gid,handle,title,product_type,vendor,tags,status,url,description_text,specs,family_code,image_url,search_text,catalog_variants(variant_gid,legacy_id,sku,title,options,color_es,price_usd,compare_at_usd,available,low_stock,image_url)")
         .eq("connection_id", conn.id).eq("status", "ACTIVE").order("product_gid").range(from, from + 499);
       if (error) throw new Error(`catalog load: ${error.message}`);
       out.push(...(data ?? []).map((r) => rowToItem(r, brand)));

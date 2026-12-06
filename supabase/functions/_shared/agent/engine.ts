@@ -30,6 +30,9 @@ const SEQUENTIAL_TOOLS = new Set(["odoo_identify", "request_identity"]);
 
 export const SAFE_FALLBACK_TEXT =
   "Déjame confirmar ese dato con una persona del equipo; te escribirá por aquí en cuanto esté disponible.";
+/** Same, when a person was already notified and has not written yet (Gabriel, 6-dic: say the advisor is on it). */
+export const SAFE_FALLBACK_WAITING_TEXT =
+  "Ese dato te lo confirma el asesor, que ya fue avisado y te escribirá por aquí en cuanto esté disponible. Mientras tanto, si tienes otra pregunta, aquí estoy.";
 
 export interface HaikuEngineOptions {
   client?: Anthropic;
@@ -172,7 +175,7 @@ export class HaikuAgentEngine implements AgentEngine {
     const holding = (reason: HandoffReason, summary: string, outcome: TurnResult["outcome"], stopReason?: string, error?: string): TurnResult => ({
       ...base(),
       outcome,
-      reply: { text: SAFE_FALLBACK_TEXT, cards: [], assets: [] },
+      reply: { text: input.waitingForHuman ? SAFE_FALLBACK_WAITING_TEXT : SAFE_FALLBACK_TEXT, cards: [], assets: [] },
       vertical: input.stage?.vertical ?? "info",
       intent: "otro",
       stage: null,

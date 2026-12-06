@@ -580,3 +580,10 @@ Deno.test("voice notes: two unintelligible in a row → forced handoff; counter 
   assertEquals(r.handoff?.reason, "nota_de_voz_ininteligible");
   assert(r.guardFlags.includes("forced_handoff_voice"));
 });
+
+Deno.test("verify: the customer's own budget may be echoed, not turned into a price (6-dic)", () => {
+  const ctx = { channel: "webchat" as const, evidence: ['{"precio_usd":89}'], customerText: "cual me recomiendas, tengo 100 dolares", now: new Date(), timezone: "America/Caracas" };
+  assert(verifyReply("Con tus 100 USD te recomiendo el Aura Pro a $89.", ctx).ok);
+  assert(verifyReply("Hasta 100 $ tienes estas opciones; el Aura Pro está en $89.", ctx).ok);
+  assertEquals(verifyReply("El Aura Pro cuesta 100 USD.", ctx).flags, ["unbacked_price"]);
+});

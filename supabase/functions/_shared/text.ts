@@ -71,3 +71,24 @@ export function stableJson(value: unknown): string {
     return v;
   });
 }
+
+/** Shopify rich_text metafield (JSON tree) → plain text: paragraphs and list items on their own lines ("• " for items). */
+export function richTextToText(value: string | null | undefined): string {
+  if (!value) return "";
+  let root: any;
+  try {
+    root = JSON.parse(value);
+  } catch {
+    return htmlToText(value);
+  }
+  const out: string[] = [];
+  const inline = (n: any): string => (n?.type === "text" ? String(n.value ?? "") : (n?.children ?? []).map(inline).join(""));
+  const walk = (n: any) => {
+    if (!n) return;
+    if (n.type === "paragraph" || n.type === "heading") out.push(inline(n));
+    else if (n.type === "list-item") out.push("• " + inline(n));
+    else (n.children ?? []).forEach(walk);
+  };
+  walk(root);
+  return out.map((l) => l.replace(/[ \t]+/g, " ").trim()).filter((l) => l && l !== "•").join("\n");
+}

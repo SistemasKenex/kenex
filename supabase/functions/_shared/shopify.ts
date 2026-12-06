@@ -16,7 +16,7 @@ import {
   modelNorm,
   parseSpecs,
 } from "./catalog.ts";
-import { foldForSearch, htmlToText } from "./text.ts";
+import { foldForSearch, htmlToText, richTextToText } from "./text.ts";
 
 export const SHOPIFY_API_VERSION = "2026-10";
 const UA = "kenex-cs/1.0 (read-only)";
@@ -241,6 +241,10 @@ const CATALOG_QUERY = `query Catalog($first: Int!, $after: String, $q: String, $
       spec1: metafield(namespace: "custom", key: "spec_1") { value }
       spec2: metafield(namespace: "custom", key: "spec_2") { value }
       spec3: metafield(namespace: "custom", key: "spec_3") { value }
+      heroText: metafield(namespace: "custom", key: "hero_text") { value }
+      heroSubtitle: metafield(namespace: "custom", key: "hero_subtitle") { value }
+      keyBenefits: metafield(namespace: "custom", key: "key_benefits") { value }
+      specifications: metafield(namespace: "custom", key: "specifications") { value }
       genero: metafield(namespace: "custom", key: "genero") { value }
       colorReloj: metafield(namespace: "custom", key: "color_reloj") { value }
       material: metafield(namespace: "custom", key: "material_correa") { value }
@@ -324,6 +328,8 @@ export function normalizeProduct(node: any, store: StoreConfig): CatalogItem | n
     specs.bullets.join(" "),
     isCasio ? `${sku ?? ""} ${modelNorm(sku)} ${modelNorm(fam)}` : variants.map((v) => v.sku).join(" "),
     htmlToText(node.descriptionHtml ?? "").slice(0, 600),
+    node.heroText?.value,
+    richTextToText(node.specifications?.value).slice(0, 400),
   ].filter(Boolean).join(" "));
   return {
     productGid: node.id,
@@ -343,7 +349,20 @@ export function normalizeProduct(node: any, store: StoreConfig): CatalogItem | n
     imageUrl: node.featuredMedia?.preview?.image?.url ?? variants[0]?.imageUrl ?? null,
     variants,
     searchText,
+    detail: productDetail(node),
   };
+}
+
+/** Everything the product page says, as plain text for the agent (description, hero, benefits, specs). The 3 spec
+ *  bullets alone made Nova deny facts the page states: "the Coffee Mug is ceramic, not steel" (6-dic). */
+export function productDetail(node: any): string {
+  const parts = [
+    htmlToText(node.descriptionHtml ?? ""),
+    [node.heroText?.value, node.heroSubtitle?.value].filter(Boolean).join(". "),
+    richTextToText(node.keyBenefits?.value),
+    richTextToText(node.specifications?.value),
+  ].map((x) => (x ?? "").trim()).filter(Boolean);
+  return parts.join("\n").slice(0, 3500);
 }
 
 export interface FetchCatalogOptions {
