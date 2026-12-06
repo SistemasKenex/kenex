@@ -19,7 +19,7 @@ import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTe
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
-import { verifyReply } from "./verify.ts";
+import { stripTeamMentions, verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
 
 export const MAX_TOOL_ROUNDS = 4;
@@ -307,6 +307,16 @@ export class HaikuAgentEngine implements AgentEngine {
             } catch (e) {
               if (!(e instanceof OutputParseError)) throw e;
             }
+          }
+        }
+        // Still failing only because it promises a person without a handoff: drop those sentences, keep the answer.
+        if (!check.ok && output.mode === "reply" && check.flags.every((f) => f === "team_mention_without_handoff")) {
+          const kept = stripTeamMentions(output.text);
+          const recheck = kept && !isGreetingOnly(kept) ? verifyReply(kept, verifyCtx) : null;
+          if (recheck?.ok) {
+            guardFlags.push("vigilante_fallback:team_mention_stripped");
+            output = { ...output, text: kept };
+            check = recheck;
           }
         }
         // Still failing only on company data / prompt leak: the safe answer is a fixed decline, not a handoff.

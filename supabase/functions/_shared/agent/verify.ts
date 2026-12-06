@@ -177,6 +177,19 @@ export interface VerifyResult {
   details: string[]; // human-readable (Spanish) for the rewrite instruction
 }
 
+/**
+ * Last resort for a draft that still says "una persona te escribirá" without a handoff after both rewrites (seen 6-dic:
+ * the invoice data was right but the whole answer was blocked): drop only those sentences and keep the rest.
+ */
+export function stripTeamMentions(text: string): string {
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((s) => !TEAM_MENTION.test(s.replace(HANDOFF_OFFER, " ")))
+    .join(" ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   const flags = new Set<string>();
   const details: string[] = [];
@@ -297,7 +310,7 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   // 8. Mentioning a person of the team without a real handoff (Gabriel, 5-dic: never as a closing line)
   if (ctx.handoffActive === false && TEAM_MENTION.test(text.replace(HANDOFF_OFFER, " "))) {
     flags.add("team_mention_without_handoff");
-    details.push("No hay traspaso a una persona en este turno: no digas que una persona del equipo te escribirá ni que quedó registrada la consulta. Si el cliente necesita a una persona, llama handoff_to_human.");
+    details.push("No hay traspaso a una persona en este turno: no digas que una persona del equipo te escribirá ni que quedó registrada la consulta. Si el cliente necesita a una persona ahora, llama handoff_to_human; si solo quieres ofrecerlo, hazlo como oferta (\"Si quieres, te paso con una persona del equipo para …\") o no lo menciones.");
   }
 
   // 8a. Announcing a lookup without doing it ("permítame buscar…" and the turn ends)

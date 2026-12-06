@@ -9,7 +9,7 @@ import { polishReply } from "./prompt.ts";
 import { callCostUsd } from "./pricing.ts";
 import { MemoryCatalogPort, MemoryKbPort } from "./ports_memory.ts";
 import type { AgentPorts, AgentProfile, CommercePort, TurnInput } from "./types.ts";
-import { extractAmounts, parseAmount, verifyReply } from "./verify.ts";
+import { extractAmounts, parseAmount, stripTeamMentions, verifyReply } from "./verify.ts";
 
 // ── fixtures ──
 
@@ -390,6 +390,26 @@ Deno.test("polish: greeting forced on first message, comma capitalization fixed"
   assertEquals(polishReply(greeted, first, "Nova"), greeted);
   assertEquals(polishReply("Entiendo, Gracias por avisarnos. Claro, Prueba, te paso.", later, "Nova"), "Entiendo, gracias por avisarnos. Claro, Prueba, te paso.");
   assertEquals(polishReply("Te esperamos en Caracas, La Guaira o Valencia.", later, "Nova"), "Te esperamos en Caracas, La Guaira o Valencia.");
+});
+
+Deno.test("polish: a nameless customer is never called by the brand (6-dic)", () => {
+  const later = { brand: "cubitt", history: [{ author: "agent", text: "hola", at: "" }] } as unknown as TurnInput;
+  assertEquals(polishReply("Gracias, Cubitt, tu identidad quedó verificada.", later, "Nova"), "Gracias, tu identidad quedó verificada.");
+  assertEquals(polishReply("¡Perfecto, Casio! Ya lo reviso.", later, "Nova"), "¡Perfecto! Ya lo reviso.");
+  for (const ok of ["Claro, Casio tiene garantía de un año.", "Gracias por elegir Cubitt.", "Soy Nova, asistente virtual de Cubitt.", "Gracias, María, ya lo reviso."]) {
+    assertEquals(polishReply(ok, later, "Nova"), ok);
+  }
+});
+
+Deno.test("verify: promised person without handoff, only those sentences are dropped (6-dic)", () => {
+  const ctx = { channel: "webchat" as const, evidence: [], customerText: "", now: new Date(), timezone: "America/Caracas", handoffActive: false };
+  const draft = "Tu pedido S74938 está facturado. Factura FV/2026/06537 del 5 de diciembre, pendiente de pago. Una persona del equipo te escribirá para enviarte el PDF.";
+  assert(verifyReply(draft, ctx).flags.includes("team_mention_without_handoff"));
+  const kept = stripTeamMentions(draft);
+  assertEquals(kept, "Tu pedido S74938 está facturado. Factura FV/2026/06537 del 5 de diciembre, pendiente de pago.");
+  assertFalse(verifyReply(kept, ctx).flags.includes("team_mention_without_handoff"));
+  const offer = "Si quieres el PDF, te paso con una persona del equipo para que te lo envíe.";
+  assertEquals(stripTeamMentions(offer), offer);
 });
 
 Deno.test("hours: schedule text and next opening", async () => {

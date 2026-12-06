@@ -195,6 +195,8 @@ export function isFirstMessage(input: TurnInput): boolean {
   return !input.history.some((h) => h.author !== "customer");
 }
 
+// The model sometimes calls a nameless web-chat customer by the brand of the greeting ("Gracias, Cubitt, …", 6-dic).
+const VOCATIVE_BRAND = /\b(gracias|hola|perfecto|listo|excelente|genial|claro|muy bien|entendido|de acuerdo|con gusto)\s*,\s*(?:team\s+)?(?:cubitt|casio|nova)\s*([,.!])/giu;
 // Common words that are wrongly capitalized after a comma ("Entiendo, Gracias por…"); proper nouns are left alone.
 const AFTER_COMMA = /, (Gracias|Te|Tu|Tus|Como|Para|Por|Ya|Con|Si|Me|Lo|Estamos|Entiendo|Claro|Perfecto|Puedes|Puedo|Pero|Que|Aquí|Ahora|Mientras|Cuando|Así|Entonces)(?=[\s.,;:!?])/g;
 
@@ -203,7 +205,7 @@ const AFTER_COMMA = /, (Gracias|Te|Tu|Tus|Como|Para|Por|Ya|Con|Si|Me|Lo|Estamos|
  * and lowercase after a comma for common words. Does not add facts, so it cannot break a verifier.
  */
 export function polishReply(text: string, input: TurnInput, persona: string): string {
-  let t = text.replace(AFTER_COMMA, (_m, w: string) => `, ${w.charAt(0).toLowerCase()}${w.slice(1)}`);
+  let t = text.replace(VOCATIVE_BRAND, (_m, w: string, p: string) => `${w}${p}`).replace(AFTER_COMMA, (_m, w: string) => `, ${w.charAt(0).toLowerCase()}${w.slice(1)}`);
   const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (isFirstMessage(input) && !fold(t).includes(fold(`soy ${persona}`))) {
     // drop a bare leading "Hola" / "¡Hola!" so the greeting is not doubled
@@ -354,7 +356,7 @@ export function buildUserMessage(input: TurnInput): string {
     `fecha y hora: ${formatLocalDateTime(input.now, input.timezone)} (hora de ${input.timezone === "America/Caracas" ? "Venezuela" : input.timezone})`,
     `canal: ${input.channel}`,
     `primer mensaje de la conversación: ${firstMessage ? "sí (saluda)" : "no (no saludes de nuevo)"}`,
-    `cliente: ${input.contact.name ? sanitizeUntrusted(input.contact.name, 60) : "nombre desconocido"}`,
+    `cliente: ${input.contact.name ? sanitizeUntrusted(input.contact.name, 60) : "nombre desconocido (no lo llames por ningún nombre; Cubitt, Casio y Nova no son su nombre)"}`,
     `identidad: nivel ${id.level}${id.humanVerified ? " (verificado por un asesor: puedes dar estado, montos y facturas de los pedidos de este cliente)" : ""}${id.verifiedRefs.length ? `; pedidos verificados: ${id.verifiedRefs.join(", ")}` : ""}${id.failedAttempts ? `; intentos fallidos: ${id.failedAttempts}` : ""}${input.channel === "whatsapp" && !id.phoneChecked ? "; número de WhatsApp aún no consultado" : ""}`,
     `etapa actual: ${input.stage?.vertical && input.stage?.key ? `${input.stage.vertical}.${input.stage.key}` : "sin etapa"}`,
     `carrito: ${input.cart?.length ? input.cart.map((c) => `${sanitizeUntrusted([c.title, c.variant_title].filter(Boolean).join(" · "), 80)} (cantidad ${c.qty})`).join("; ") : "vacío"}`,

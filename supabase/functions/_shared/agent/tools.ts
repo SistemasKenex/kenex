@@ -845,7 +845,7 @@ export class ToolExecutor {
         pedido: order.ref,
         facturacion: inv.statusEs,
         facturas: inv.invoices.map((i) => ({ numero: i.number, fecha: i.date, pago: i.paymentStateEs })),
-        nota: "El PDF de la factura no se envía por este canal; si lo pide, traspasa a una persona.",
+        nota: "El PDF de la factura no se envía por este canal. Solo si el cliente pide el PDF, llama handoff_to_human (no prometas que alguien escribirá sin llamarlo); si no lo pidió, no lo menciones.",
       },
       orderLookup: this.lookupLog(order.ref, true),
     };
