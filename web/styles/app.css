@@ -877,6 +877,7 @@
 .pub-sheet .tot .note{font-size:11px;color:#71717a;margin-top:6px}
 .pub-sheet .ft{display:flex;flex-direction:column;gap:6px;padding-top:8px}
 .pub-sheet .pay,.pub-order .pay{height:44px;border-radius:99px;border:0;background:var(--brand);color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;cursor:pointer}
+.pub-order.cart .pay{background:transparent;color:var(--brand);border:1.5px solid var(--brand)}
 .pub-sheet .pay:disabled{opacity:.55;cursor:default}
 .pub-sheet .more{height:40px;border-radius:99px;border:0;background:transparent;color:#18181b;font-size:13.5px;font-weight:600;cursor:pointer}
 .pub-order{background:#fff;border:1px solid rgba(0,0,0,.08);border-radius:16px;padding:12px;margin:6px 0;max-width:92%}

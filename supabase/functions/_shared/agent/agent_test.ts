@@ -461,6 +461,36 @@ Deno.test("cart: checkout by payment method (Bs direct, divisas pre-filled, ases
   assertEquals(JSON.stringify(r.toolCalls[0].args).includes("Ana"), false);
 });
 
+Deno.test("cart: every change attaches the cart summary with the cart-page link", async () => {
+  const { MemoryCartPort } = await import("./ports_memory.ts");
+  const { cartLink } = await import("../shopify.ts");
+  const store = STORES["VE:cubitt"];
+  // cart_update by text → summary (stage cart) with the storefront cart link
+  let p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
+  let client = fakeClient([
+    toolUse("cart_update", { items: [{ variant_id: "222", qty: 3 }], mode: "add" }, "tu_1"),
+    final({ text: "¡Listo! Agregué 3 AURA negro; abajo te dejo tu carrito. ¿Quieres algo más o pasamos al pago?", intent: "ventas.disponibilidad" }),
+  ]);
+  let r = await new HaikuAgentEngine({ client }).runTurn(input("agrégame 3 aura negro", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  assertEquals(r.outcome, "answered", r.error + JSON.stringify(r.guardFlags));
+  assertEquals(r.reply?.cartCheckout?.stage, "cart");
+  assertEquals(r.reply?.cartCheckout?.url, cartLink(store, [{ legacyId: 222, qty: 3 }], "conv-test"));
+  assertEquals(r.reply?.cartCheckout?.items[0].qty, 3);
+  // a turn that does not touch the cart → no summary
+  client = fakeClient([final({ text: "Tiene resistencia al agua de 50 m (5 ATM).", intent: "ventas.especificaciones" })]);
+  r = await new HaikuAgentEngine({ client }).runTurn(input("¿es resistente al agua?", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+  assertEquals(r.reply?.cartCheckout ?? null, null);
+  // the customer used the card button (cart event) → summary too
+  p = { ...ports(), cart: new MemoryCartPort(store, [ITEM], "conv-test") };
+  await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
+  client = fakeClient([final({ text: "¡Listo! Agregaste el AURA negro. ¿Quieres algo más?", intent: "ventas.disponibilidad" })]);
+  const ev = input("x", { history: [{ author: "agent", text: "hola", at: "" }] });
+  ev.inbound = [{ kind: "cart", text: "Agregó al carrito: AURA · Negro" }] as any;
+  r = await new HaikuAgentEngine({ client }).runTurn(ev, p, PROFILE);
+  assertEquals(r.reply?.cartCheckout?.stage, "cart");
+  assertEquals(r.reply?.cartCheckout?.subtotal_usd, 59);
+});
+
 Deno.test("water labels give meters and ATM; trust objection is not a warranty claim", async () => {
   const { mentionsWarrantyClaim } = await import("./prompt.ts");
   assertEquals(waterLabel50(), "resistente al agua 50 m (5 ATM): piscina y natación ligera; no para buceo ni deportes acuáticos de alta velocidad");

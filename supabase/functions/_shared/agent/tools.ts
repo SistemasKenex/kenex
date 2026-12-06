@@ -230,6 +230,7 @@ export class TurnState {
   assets: KbAssetRef[] = [];
   cartLinks: string[] = [];
   cartCheckout: CartCheckout | null = null;
+  cartChanged = false; // cart_update changed something this turn: the reply carries the cart summary + link
   addressNudged = false;
   evidence: string[] = []; // JSON of every tool result this turn (verifiers read it)
   handoff: { reason: HandoffReason; summary: string } | null = null;
@@ -508,12 +509,13 @@ export class ToolExecutor {
       else errors.push(r.error === "variant_not_found" ? `La variante ${digits} no existe en esta tienda; búscala con catalog_search.` : `No se pudo actualizar ${digits}.`);
     }
     const v = await this.ports.cart.view(false);
+    if (done.length) this.state.cartChanged = true;
     return {
       ok: done.length > 0,
       ...(errors.length ? { errores: errors } : {}),
       items: this.cartLines(v),
       subtotal_usd: v.subtotal_usd,
-      instruccion: "Confirma en una línea lo que cambió y pregunta si quiere algo más o el link para pagar (cart_checkout).",
+      instruccion: "Confirma en una línea lo que cambió y pregunta si quiere algo más o pasar al pago. Debajo de tu mensaje sale solo el resumen del carrito con el link para verlo: no escribas el link.",
     };
   }
 
@@ -597,6 +599,7 @@ export class ToolExecutor {
       bs_label: v.bs_label,
       unavailable: v.unavailable,
       payment_note: note,
+      stage: "checkout",
     };
     return {
       ...base,

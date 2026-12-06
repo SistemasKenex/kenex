@@ -178,7 +178,7 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: p.kind, [p.kind]: { link: p.payload.url, caption: p.body ?? undefined } };
         } else {
           const co = p.payload?.cart_checkout;
-          const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.url}` : (p.body ?? "");
+          const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : (p.body ?? "");
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: text, preview_url: true } };
         }
         const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -200,7 +200,7 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
         } else {
           const co = p.payload?.cart_checkout;
           const body = p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? "");
-          const text = co?.url && !body.includes(co.url) ? `${body.slice(0, Math.max(0, 990 - co.url.length))}\n${co.url}` : body.slice(0, 1000);
+          const text = co?.url && !body.includes(co.url) ? `${body.slice(0, Math.max(0, 975 - co.url.length))}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : body.slice(0, 1000);
           externalId = await igSend({ text });
         }
         await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: externalId, p_error: null });

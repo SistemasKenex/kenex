@@ -269,6 +269,8 @@ export interface CartCheckout {
   bs_label: string | null;
   unavailable: string[];
   payment_note: string | null;
+  /** cart = summary attached after the cart changed (link to the store's cart page); checkout = payment link. */
+  stage?: "cart" | "checkout";
 }
 
 export interface CartPort {

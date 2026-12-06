@@ -305,11 +305,12 @@ export function CartSheet({ ctl, onClose }: { ctl: CartCtl; onClose: () => void 
 /** Closing message of the agent: order summary + "Ir a pagar". */
 export function CheckoutSummary({ c }: { c: CartCheckoutPayload }) {
   const n = c.items.reduce((s, i) => s + (Number(i.qty) || 0), 0);
+  const cart = c.stage === 'cart';
   return (
-    <section className="pub-order" aria-label="Resumen de tu pedido">
+    <section className={`pub-order${cart ? ' cart' : ''}`} aria-label={cart ? 'Tu carrito' : 'Resumen de tu pedido'}>
       <div className="hd">
-        <Icon name="receipt" size="sm" />
-        <b>Tu pedido</b>
+        <Icon name={cart ? 'bag' : 'receipt'} size="sm" />
+        <b>{cart ? 'Tu carrito' : 'Tu pedido'}</b>
         <span>
           {n} {n === 1 ? 'producto' : 'productos'}
         </span>
@@ -336,7 +337,7 @@ export function CheckoutSummary({ c }: { c: CartCheckoutPayload }) {
       {c.unavailable?.length ? <div className="unav">Agotado, no incluido: {c.unavailable.join(', ')}.</div> : null}
       {c.payment_note ? <div className="note">{c.payment_note}</div> : null}
       <a className="pay" href={c.url} target="_blank" rel="noopener noreferrer">
-        Ir a pagar
+        {cart ? 'Ver carrito' : 'Ir a pagar'}
         <Icon name="ext" size="xs" />
       </a>
     </section>

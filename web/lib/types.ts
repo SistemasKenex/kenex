@@ -299,6 +299,8 @@ export interface CartCheckoutPayload {
   bs_label?: string | null;
   unavailable?: string[];
   payment_note?: string | null;
+  /** cart = summary after the cart changed (link to the store's cart page); checkout = payment link (default). */
+  stage?: 'cart' | 'checkout';
 }
 /** Row of conversation_cart_items (read by the inbox). */
 export interface ConversationCartItem {

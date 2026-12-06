@@ -18,7 +18,7 @@ import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
 import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
-import type { AgentEngine, AgentPorts, AgentProfile, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
+import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
 import { verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
 
@@ -427,6 +427,12 @@ export class HaikuAgentEngine implements AgentEngine {
       guardFlags.push("appended_next_open");
     }
 
+    // The cart changed this turn (cart_update or the card buttons): the reply carries the cart summary with the link
+    // to the store's cart page, so the customer sees it grow (Gabriel, 6-dic-2026). A payment link this turn wins.
+    if (output.mode === "reply" && !state.cartCheckout && ports.cart && (state.cartChanged || input.inbound.some((m) => m.kind === "cart"))) {
+      state.cartCheckout = await cartSummary(ports.cart).catch(() => null);
+    }
+
     const stage = output.stage ?? state.stage;
     return {
       ...base(),
@@ -442,4 +448,20 @@ export class HaikuAgentEngine implements AgentEngine {
       stopReason,
     };
   }
+}
+
+/** Summary of the current cart for the reply (available items; null when there is nothing to link). */
+export async function cartSummary(cart: CartPort): Promise<CartCheckout | null> {
+  const v = await cart.view(false);
+  const ok = v.items.filter((i) => i.available);
+  if (!ok.length || !v.checkout_url) return null;
+  return {
+    url: v.checkout_url,
+    items: ok.map((i) => ({ variant_gid: i.variant_gid, title: i.title, variant_title: i.variant_title, qty: i.qty, price_usd: i.price_usd, image_url: i.image_url })),
+    subtotal_usd: v.subtotal_usd,
+    bs_label: v.bs_label,
+    unavailable: v.unavailable,
+    payment_note: null,
+    stage: "cart",
+  };
 }

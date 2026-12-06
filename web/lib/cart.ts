@@ -56,6 +56,7 @@ export function checkoutOf(payload: Json | unknown): CartCheckoutPayload | null 
     bs_label: (c.bs_label as string | null) ?? null,
     unavailable: Array.isArray(c.unavailable) ? (c.unavailable as unknown[]).map(String) : [],
     payment_note: (c.payment_note as string | null) ?? null,
+    stage: c.stage === 'cart' ? 'cart' : 'checkout',
   };
 }
 

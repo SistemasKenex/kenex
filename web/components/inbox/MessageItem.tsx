@@ -63,8 +63,8 @@ function CheckoutCard({ c }: { c: CartCheckoutPayload }) {
   return (
     <article className="cocard" aria-label="Carrito enviado al cliente">
       <div className="hd">
-        <Icon name="receipt" size="sm" />
-        <b>Carrito · link de pago</b>
+        <Icon name={c.stage === 'cart' ? 'bag' : 'receipt'} size="sm" />
+        <b>{c.stage === 'cart' ? 'Carrito · link para verlo' : 'Carrito · link de pago'}</b>
       </div>
       {c.items.map((i, k) => (
         <div className="li" key={k}>
@@ -86,7 +86,7 @@ function CheckoutCard({ c }: { c: CartCheckoutPayload }) {
       {c.bs_label ? <div className="bs">{c.bs_label}</div> : null}
       <a className="btn pri sm" href={c.url} target="_blank" rel="noreferrer" style={{ marginTop: 8, width: '100%', justifyContent: 'center' }}>
         <Icon name="ext" size="sm" />
-        Abrir checkout
+        {c.stage === 'cart' ? 'Abrir carrito' : 'Abrir checkout'}
       </a>
     </article>
   );

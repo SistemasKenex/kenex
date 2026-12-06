@@ -267,7 +267,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
   if (r.reply) {
     const co = r.reply.cartCheckout;
     replies.push(co
-      ? { kind: "text", body: r.reply.text, payload: { cart_checkout: { url: co.url, items: co.items, subtotal_usd: co.subtotal_usd, bs_label: co.bs_label, unavailable: co.unavailable, payment_note: co.payment_note } } }
+      ? { kind: "text", body: r.reply.text, payload: { cart_checkout: { url: co.url, items: co.items, subtotal_usd: co.subtotal_usd, bs_label: co.bs_label, unavailable: co.unavailable, payment_note: co.payment_note, stage: co.stage ?? "checkout" } } }
       : { kind: "text", body: r.reply.text });
     for (const c of r.reply.cards) {
       replies.push({
