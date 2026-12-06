@@ -256,6 +256,9 @@ export class HaikuAgentEngine implements AgentEngine {
         get toolsUsed() {
           return state.logs.length;
         },
+        get catalogSearched() {
+          return state.logs.some((l) => l.tool === "catalog_search");
+        },
         get handoffActive() {
           return state.handoff !== null || output?.handoff?.needed === true || warrantyClaim || input.waitingForHuman === true;
         },

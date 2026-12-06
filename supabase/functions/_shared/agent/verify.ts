@@ -21,6 +21,7 @@ export interface VerifyContext {
   forbiddenTokens?: string[];
   allowedLinks?: string[]; // extra allowlist (store home pages)
   toolsUsed?: number; // tool calls made this turn
+  catalogSearched?: boolean; // catalog_search ran this turn
   handoffActive?: boolean; // a real handoff happens this turn (false → no "una persona del equipo te escribirá")
   companyDataAsked?: boolean; // the customer asked for company data this turn (guard.ts)
   systemText?: string; // static system prompt: verbatim copies are a leak (guard.ts)
@@ -125,6 +126,10 @@ export const FAULT_ADMISSION = new RegExp(
   ].join("|"),
   "i",
 );
+
+// "No tenemos pesas" with no catalog search: the brand list in the prompt is not the whole catalog (Gabriel, 6-dic).
+const DENIES_PRODUCT =
+  /\bno\s+(tenemos|manejamos|vendemos|trabajamos|contamos con)\b|\bno\s+(es|son)\s+(un producto|productos?)\s+(que|de)\b|\bsolo\s+(manejamos|vendemos|tenemos)\b/i;
 
 const PROMISED_LOOKUP =
   /\b(perm[ií]t[ae]me|d[eé]j[ae]me|voy a|vamos a|un momento|ya mismo|enseguida)\b[^.?!\n]{0,20}\b(buscar|revisar|consultar|verificar|confirmar|chequear|averiguar)/i;
@@ -258,6 +263,12 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   if ((ctx.toolsUsed ?? 1) === 0 && PROMISED_LOOKUP.test(text)) {
     flags.add("promised_without_tool");
     details.push("Dijiste que ibas a buscar o revisar algo, pero no llamaste ninguna herramienta. Llámala ahora y responde con el resultado.");
+  }
+
+  // 8a'. Saying we don't sell something without searching the catalog
+  if (ctx.catalogSearched === false && DENIES_PRODUCT.test(text)) {
+    flags.add("denied_without_catalog");
+    details.push("Dijiste que no tenemos o no manejamos algo sin buscarlo. Llama catalog_search con lo que pidió el cliente (también sinónimos) y responde con lo que encuentres; si sale agotado, di que está agotado, no que no lo vendemos.");
   }
 
   // 8b. Admission of fault in complaints

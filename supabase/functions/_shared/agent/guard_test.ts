@@ -256,3 +256,11 @@ Deno.test("prompt: order numbers given earlier are listed in the context (seen 6
   assert(msg.includes("pedidos que el cliente ya dio en esta conversación: 254174222"));
   assertFalse(buildUserMessage(input("hola", { history: [] })).includes("pedidos que el cliente ya dio"));
 });
+
+Deno.test("verify: 'no tenemos' without catalog_search is rewritten; after a search it passes", () => {
+  const base = { channel: "webchat" as const, evidence: [], customerText: "tienen pesas corporales?", now: new Date(), timezone: "America/Caracas" };
+  const denial = "Por ahora en Cubitt manejamos relojes y bandas; no tenemos pesas corporales.";
+  assert(verifyReply(denial, { ...base, catalogSearched: false }).flags.includes("denied_without_catalog"));
+  assertFalse(verifyReply(denial, { ...base, catalogSearched: true }).flags.includes("denied_without_catalog"));
+  assertFalse(verifyReply("No hay problema, te ayudo con eso.", { ...base, catalogSearched: false }).flags.includes("denied_without_catalog"));
+});
