@@ -76,11 +76,16 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** No access in this country: account deactivated or every membership turned off. */
+function isOff(m: TeamMember): boolean {
+  return !m.profile.active || !m.memberships.some((x) => x.active);
+}
+
 export function UsuariosView() {
   const s = useSession();
   const toast = useToast();
   const now = useNow(60000);
-  const team = useAsync(() => fetchTeam(s.country), [s.country], []);
+  const team = useAsync(() => fetchTeam(s.country, true), [s.country], []);
   const queues = useAsync(() => fetchQueues(s.country), [s.country], []);
   const invitations = useAsync(
     () => adminUsers<{ invitations: Invitation[]; link_ttl: string }>({ action: 'list_invitations', country: s.country }),
@@ -89,6 +94,7 @@ export function UsuariosView() {
     s.canSupervise,
   );
   const [q, setQ] = useState('');
+  const [showOff, setShowOff] = useState(false);
   const [edit, setEdit] = useState<TeamMember | null>(null);
   const [inviting, setInviting] = useState(false);
   const [share, setShare] = useState<{ email: string; url: string; ttl: string; reason: string | null } | null>(null);
@@ -113,10 +119,13 @@ export function UsuariosView() {
     }
   };
   const pendingInv = invitations.data?.invitations ?? [];
+  // Deactivated accounts and people whose access was turned off (e.g. a cancelled invitation) live under «Desactivados»,
+  // so they can be reactivated, have a mistyped email fixed or, if never used, be deleted (Gabriel, 6-dic-2026).
+  const offCount = useMemo(() => (team.data ?? []).filter(isOff).length, [team.data]);
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return (team.data ?? []).filter((m) => !t || `${m.profile.full_name ?? ''} ${m.profile.email ?? ''}`.toLowerCase().includes(t));
-  }, [team.data, q]);
+    return (team.data ?? []).filter((m) => isOff(m) === showOff && (!t || `${m.profile.full_name ?? ''} ${m.profile.email ?? ''}`.toLowerCase().includes(t)));
+  }, [team.data, q, showOff]);
 
   return (
     <div className="page">
@@ -209,13 +218,19 @@ export function UsuariosView() {
       <section className="card">
         <div className="card-h">
           <input className="inp" style={{ maxWidth: 320 }} placeholder="Buscar por nombre o correo…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar usuarios" />
+          {offCount || showOff ? (
+            <button className={showOff ? 'btn sm pri' : 'btn sm'} onClick={() => setShowOff((v) => !v)} aria-pressed={showOff} title="Cuentas desactivadas o sin acceso en este país">
+              <Icon name={showOff ? 'users' : 'slash'} size="xs" />
+              {showOff ? 'Ver activos' : `Desactivados (${fmt(offCount)})`}
+            </button>
+          ) : null}
           <span className="faint" style={{ marginLeft: 'auto', fontSize: 12 }}>
-            {fmt(list.length)} personas
+            {fmt(list.length)} {showOff ? 'desactivadas' : 'personas'}
           </span>
         </div>
         {team.error ? <ErrorState error={`No se pudieron cargar los usuarios: ${team.error}`} onRetry={team.reload} /> : null}
         {team.loading && !team.data ? <SkeletonRows n={4} h={52} /> : null}
-        {!team.loading && !team.error && !list.length ? <Empty icon="users" title={q ? 'Nadie coincide con la búsqueda' : 'Sin usuarios en este país'} /> : null}
+        {!team.loading && !team.error && !list.length ? <Empty icon="users" title={q ? 'Nadie coincide con la búsqueda' : showOff ? 'No hay cuentas desactivadas' : 'Sin usuarios en este país'} /> : null}
         {list.length ? (
           <div className="tbl-wrap">
             <table className="t mcards">
@@ -264,7 +279,7 @@ export function UsuariosView() {
                       <td data-label="Tope" style={{ textAlign: 'right' }}>{fmt(Math.max(0, ...ms.map((x) => x.max_concurrent ?? 0)))}</td>
                       <td data-label="Colas" style={{ fontSize: 12.5 }}>{fmt(m.queues.filter((x) => x.active).length)}</td>
                       <td data-label="Estado">
-                        {m.profile.active ? <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span> : <span className="pill bad">Desactivada</span>}
+                        {!m.profile.active ? <span className="pill bad">Desactivada</span> : isOff(m) ? <span className="pill bad" title="La cuenta existe pero no tiene acceso activo en este país">Sin acceso</span> : <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span>}
                       </td>
                       <td data-m="acts" style={{ textAlign: 'right' }}>
                         <button className="btn xs" onClick={() => setEdit(m)} disabled={!s.canSupervise}>
@@ -544,7 +559,8 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<Membership[]>(member.memberships);
   const [qm, setQm] = useState(member.queues);
-  const [active, setActive] = useState(member.profile.active);
+  const [active, setActive] = useState(member.profile.active && member.memberships.some((x) => x.active));
+  const [email, setEmail] = useState(member.profile.email ?? '');
 
   const resetAccess = async () => {
     setBusy(true);
@@ -564,10 +580,41 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
     if (!next && !window.confirm(`¿Desactivar a ${member.profile.full_name ?? member.profile.email}? No podrá entrar ni recibir conversaciones hasta que la reactives.`)) return;
     setBusy(true);
     try {
-      await adminUsers({ action: next ? 'reactivate' : 'deactivate', user_id: member.profile.id });
+      // reactivating from here also gives back the access in this country (a cancelled invitation turns it off)
+      await adminUsers({ action: next ? 'reactivate' : 'deactivate', user_id: member.profile.id, ...(next ? { country: s.country } : {}) });
+      if (next) setRows((xs) => xs.map((x) => (x.country === s.country ? { ...x, active: true } : x)));
       setActive(next);
       toast(next ? 'Cuenta reactivada' : 'Cuenta desactivada');
       onSaved();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveEmail = async () => {
+    const em = email.trim().toLowerCase();
+    if (!em || em === (member.profile.email ?? '').toLowerCase()) return;
+    setBusy(true);
+    try {
+      await adminUsers({ action: 'change_email', user_id: member.profile.id, email: em });
+      toast(`Correo corregido: ${em}. Entra con ese correo y su misma contraseña.`);
+      onSaved();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const deleteAccount = async () => {
+    if (!window.confirm(`¿Eliminar por completo la cuenta de ${member.profile.full_name ?? member.profile.email}? Solo se puede si nunca entró a Kenex. Después podrás crearla de nuevo con el correo correcto.`)) return;
+    setBusy(true);
+    try {
+      await adminUsers({ action: 'delete_unused', user_id: member.profile.id });
+      toast('Cuenta eliminada');
+      onSaved();
+      onClose();
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {
@@ -678,7 +725,25 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
               <Icon name={active ? 'slash' : 'restore'} size="xs" />
               {active ? 'Desactivar cuenta' : 'Reactivar cuenta'}
             </button>
+            {!active ? (
+              <button className="btn sm danger" onClick={deleteAccount} disabled={busy} title="Solo cuentas que nunca entraron a Kenex (un error o un duplicado)">
+                <Icon name="trash" size="xs" />
+                Eliminar cuenta
+              </button>
+            ) : null}
           </div>
+          <label htmlFor="edit-email" style={{ fontSize: 12.5, fontWeight: 600 }}>
+            Correo
+          </label>
+          <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+            <input id="edit-email" className="inp" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} disabled={busy} style={{ flex: 1 }} />
+            <button className="btn sm" onClick={saveEmail} disabled={busy || !email.trim() || email.trim().toLowerCase() === (member.profile.email ?? '').toLowerCase()}>
+              Corregir correo
+            </button>
+          </div>
+          <p className="faint" style={{ fontSize: 12, margin: '0 0 14px' }}>
+            Para un correo mal escrito: la cuenta conserva su contraseña, rol y colas. Si la persona ya entró a Kenex, solo un administrador de plataforma puede cambiarlo.
+          </p>
         </>
       ) : null}
       <div className="row" style={{ justifyContent: 'flex-end' }}>

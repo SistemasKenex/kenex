@@ -425,11 +425,24 @@ async function setActive(c: Caller, b: any, active: boolean) {
   const t = await loadTarget(String(b.user_id ?? ""));
   if (t.id === c.id) throw new HttpError(400, "No puedes desactivar ni reactivar tu propia cuenta.");
   assertFullControl(c, t);
+  // Reactivating from a country also gives back the access in that country (a cancelled invitation turns it off).
+  const country = active && b.country !== undefined ? parseCountry(b.country) : undefined;
+  if (country !== undefined && !canManageCountry(c, country)) throw new HttpError(403, "No administras usuarios de ese país.");
+  if (country !== undefined && t.memberships.some((m) => m.country === country && m.role === "admin") && !c.platformAdmin) {
+    throw new HttpError(403, "Esta persona era administradora: solo un administrador de plataforma puede devolverle el acceso.");
+  }
   const { error } = await svc().auth.admin.updateUserById(t.id, { ban_duration: active ? "none" : "876000h" } as any);
   if (error) throw new HttpError(502, `Supabase Auth no aplicó el cambio: ${error.message}`);
   await svc().from("profiles").update({ active }).eq("id", t.id);
-  await audit(c.id, active ? "user.reactivate" : "user.deactivate", t.id, { email: t.email });
-  return { user_id: t.id, active };
+  let restored = 0;
+  if (country !== undefined) {
+    let q = svc().from("memberships").update({ active: true }).eq("user_id", t.id).eq("active", false);
+    q = country === null ? q.is("country", null) : q.eq("country", country);
+    const { data } = await q.select("id");
+    restored = (data ?? []).length;
+  }
+  await audit(c.id, active ? "user.reactivate" : "user.deactivate", t.id, { email: t.email, ...(restored ? { memberships_restored: restored, country } : {}) });
+  return { user_id: t.id, active, memberships_restored: restored };
 }
 
 async function update(c: Caller, b: any) {
@@ -452,6 +465,55 @@ async function update(c: Caller, b: any) {
   }
   await audit(c.id, "user.update", t.id, { country, role, max_concurrent: max, ...(queues ? { queues } : {}) });
   return { user_id: t.id, country, role, max_concurrent: max, ...(queues ? { queue_ids: queues } : {}) };
+}
+
+/** Accounts that never signed in can be fixed or removed by whoever manages every country they belong to
+ *  (also the inactive memberships: a cancelled invitation leaves them off). Platform admins always can. */
+async function assertUnusedAndOwned(c: Caller, t: Target): Promise<void> {
+  if (t.id === c.id) throw new HttpError(400, "No puedes hacer esto con tu propia cuenta.");
+  if (!c.platformAdmin) {
+    if (isAdminLike(t) || t.memberships.some((m) => m.role === "admin")) throw new HttpError(403, "Esta persona es administradora: solo un administrador de plataforma puede cambiar su cuenta.");
+    if (!t.memberships.length || t.memberships.some((m) => m.country === null || !canManageCountry(c, m.country))) {
+      throw new HttpError(403, "Esta persona tiene acceso en otros países: pídele el cambio a un administrador de plataforma.");
+    }
+  }
+  const { data: au, error } = await svc().auth.admin.getUserById(t.id);
+  if (error || !au?.user) throw new HttpError(404, "No existe esa cuenta en Supabase Auth.");
+  if (au.user.last_sign_in_at && !c.platformAdmin) {
+    throw new HttpError(409, "Esta persona ya entró a Kenex: solo un administrador de plataforma puede cambiar su correo o eliminar la cuenta.");
+  }
+}
+
+/** Fix a mistyped email (Gabriel, 6-dic-2026): the account keeps its password, role and queues. */
+async function changeEmail(c: Caller, b: any) {
+  const t = await loadTarget(String(b.user_id ?? ""));
+  const email = String(b.email ?? "").trim().toLowerCase();
+  if (!EMAIL.test(email) || email.length > 200) throw new HttpError(400, "Escribe un correo válido.");
+  if (email === (t.email ?? "").toLowerCase()) return { user_id: t.id, email };
+  await assertUnusedAndOwned(c, t);
+  const { data: other } = await svc().from("profiles").select("id").ilike("email", email).neq("id", t.id).limit(1);
+  if ((other ?? []).length) throw new HttpError(409, "Ese correo ya tiene otra cuenta en Kenex. Si esa cuenta sobra y nunca se usó, elimínala primero desde la lista (Desactivados).");
+  const { error } = await svc().auth.admin.updateUserById(t.id, { email, email_confirm: true } as any);
+  if (error) throw new HttpError(/already|exists|registered/i.test(error.message) ? 409 : 502, /already|exists|registered/i.test(error.message) ? "Ese correo ya tiene otra cuenta en Kenex." : `Supabase Auth no aplicó el cambio: ${error.message}`);
+  await svc().from("profiles").update({ email }).eq("id", t.id);
+  await svc().from("user_invitations").update({ email }).eq("user_id", t.id).in("status", ["sent", "email_pending", "failed"]);
+  await audit(c.id, "user.email_changed", t.id, { from: t.email, to: email });
+  return { user_id: t.id, email };
+}
+
+/** Delete an account that never signed in (a mistake or a duplicate), so it can be created again. An account with
+ *  history (conversations, events) cannot be deleted: it stays deactivated. */
+async function deleteUnused(c: Caller, b: any) {
+  const t = await loadTarget(String(b.user_id ?? ""));
+  await assertUnusedAndOwned(c, t);
+  if (t.active && t.memberships.some((m) => m.active)) throw new HttpError(409, "Desactiva la cuenta antes de eliminarla.");
+  const { error } = await svc().auth.admin.deleteUser(t.id);
+  if (error) {
+    const fk = /foreign key|violates|referenced/i.test(error.message);
+    throw new HttpError(fk ? 409 : 502, fk ? "Esta cuenta ya tiene historial en Kenex (conversaciones o registros): no se puede eliminar; queda desactivada." : `Supabase Auth no la eliminó: ${error.message}`);
+  }
+  await audit(c.id, "user.deleted", t.id, { email: t.email, full_name: t.full_name });
+  return { user_id: t.id, deleted: true };
 }
 
 /** "Reenviar acceso": password reset email. The link is returned (to copy) only to platform admins when the email
@@ -541,6 +603,10 @@ Deno.serve(async (req) => {
         return json(req, await setActive(caller, body, true));
       case "update":
         return json(req, await update(caller, body));
+      case "change_email":
+        return json(req, await changeEmail(caller, body));
+      case "delete_unused":
+        return json(req, await deleteUnused(caller, body));
       case "send_reset":
         return json(req, await sendReset(caller, body));
       case "list_invitations":

@@ -206,10 +206,13 @@ export interface TeamMember {
   queues: QueueMember[];
   load: number;
 }
-/** Team of a country: memberships (country or global) + profiles + presence + queue membership + current load. */
-export async function fetchTeam(country: string): Promise<TeamMember[]> {
+/** Team of a country: memberships (country or global) + profiles + presence + queue membership + current load.
+ *  includeInactive also brings people whose access was turned off (deactivated or cancelled invitation), for Usuarios. */
+export async function fetchTeam(country: string, includeInactive = false): Promise<TeamMember[]> {
   const sb = supabase();
-  const ms = await sb.from('memberships').select('*').or(`country.eq.${country},country.is.null`).eq('active', true);
+  let mq = sb.from('memberships').select('*').or(`country.eq.${country},country.is.null`);
+  if (!includeInactive) mq = mq.eq('active', true);
+  const ms = await mq;
   if (ms.error) throw ms.error;
   const memberships = (ms.data ?? []) as Membership[];
   const ids = [...new Set(memberships.map((m) => m.user_id))];
