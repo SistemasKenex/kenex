@@ -8,9 +8,17 @@ import { errMsg } from '@/lib/format';
 
 type Step = 'pw' | 'magic' | '2fa';
 
+/** Where to go after signing in: only a path of this same site. Resolving it against our origin catches tricks like
+ *  "/\\evil.com" or "//evil.com" that a plain startsWith('/') check lets through (0447 audit). */
 function nextPath(): string {
   const n = new URLSearchParams(window.location.search).get('next');
-  return n && n.startsWith('/') && !n.startsWith('//') ? n : '/inbox';
+  if (!n || !n.startsWith('/') || n.includes('\\')) return '/inbox';
+  try {
+    const u = new URL(n, window.location.origin);
+    return u.origin === window.location.origin ? u.pathname + u.search + u.hash : '/inbox';
+  } catch {
+    return '/inbox';
+  }
 }
 function friendly(e: unknown): string {
   const m = errMsg(e);

@@ -91,6 +91,19 @@ async function cartSession(req: Request, token: string) {
   return { s, conv: conv as { id: string; country: string; brand: string } };
 }
 
+/** Message rate limits of the public chat (0447 audit: lower so a script cannot drive the AI bill up): per session
+ *  12/min and 150/h, per IP 120/min (several customers can share a carrier IP, so the IP cap stays loose). The IP comes
+ *  from the platform (X-Forwarded-For is overwritten upstream; checked 6-dic-2026). */
+async function sendAllowed(hash: string, ip: string): Promise<boolean> {
+  const k = hash.slice(0, 16);
+  const [m, h, i] = await Promise.all([
+    rpc<boolean>("motor_rate_hit", { p_key: `wc-send:${k}`, p_window_s: 60, p_max: 12 }),
+    rpc<boolean>("motor_rate_hit", { p_key: `wc-send-h:${k}`, p_window_s: 3600, p_max: 150 }),
+    rpc<boolean>("motor_rate_hit", { p_key: `wc-send-ip:${ip}`, p_window_s: 60, p_max: 120 }),
+  ]);
+  return m && h && i;
+}
+
 Deno.serve(async (req) => {
   const pre = preflight(req);
   if (pre) return pre;
@@ -105,7 +118,7 @@ Deno.serve(async (req) => {
   try {
     switch (body?.action) {
       case "start": {
-        if (!(await rpc<boolean>("motor_rate_hit", { p_key: `wc-start:${ip}`, p_window_s: 3600, p_max: 300 }))) {
+        if (!(await rpc<boolean>("motor_rate_hit", { p_key: `wc-start:${ip}`, p_window_s: 3600, p_max: 60 }))) {
           return json(req, { error: "Demasiados chats nuevos desde esta conexión. Intenta más tarde." }, 429);
         }
         const slug = String(body.slug ?? "").toLowerCase().slice(0, 64);
@@ -146,8 +159,7 @@ Deno.serve(async (req) => {
         if (body.kind === "audio" || body.kind === "image") {
           if (text.length > MAX_TEXT) return json(req, { error: `El mensaje es muy largo (máximo ${MAX_TEXT} caracteres).` }, 413);
           const hash = await sha256Hex(token);
-          const okSess = await rpc<boolean>("motor_rate_hit", { p_key: `wc-send:${hash.slice(0, 16)}`, p_window_s: 60, p_max: 20 });
-          if (!okSess) return json(req, { error: "Vas muy rápido. Espera unos segundos." }, 429);
+          if (!(await sendAllowed(hash, ip))) return json(req, { error: "Vas muy rápido. Espera unos segundos." }, 429);
           const dur = body.duration_s === undefined || body.duration_s === null ? null : Number(body.duration_s);
           const r = await rpc<any>("motor_webchat_send_media", {
             p_token_hash: hash, p_client_msg_id: clientMsgId, p_kind: body.kind, p_storage_path: String(body.storage_path ?? ""),
@@ -173,9 +185,7 @@ Deno.serve(async (req) => {
         if (!text) return json(req, { error: "Mensaje vacío" }, 400);
         if (text.length > MAX_TEXT) return json(req, { error: `El mensaje es muy largo (máximo ${MAX_TEXT} caracteres).` }, 413);
         const hash = await sha256Hex(token);
-        const okSess = await rpc<boolean>("motor_rate_hit", { p_key: `wc-send:${hash.slice(0, 16)}`, p_window_s: 60, p_max: 20 });
-        const okIp = await rpc<boolean>("motor_rate_hit", { p_key: `wc-send-ip:${ip}`, p_window_s: 60, p_max: 600 });
-        if (!okSess || !okIp) return json(req, { error: "Vas muy rápido. Espera unos segundos." }, 429);
+        if (!(await sendAllowed(hash, ip))) return json(req, { error: "Vas muy rápido. Espera unos segundos." }, 429);
         const r = await rpc<any>("motor_webchat_send", { p_token_hash: hash, p_client_msg_id: clientMsgId, p_text: text });
         const se = sessionError(req, r);
         if (se) return se;

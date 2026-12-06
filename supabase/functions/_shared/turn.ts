@@ -177,6 +177,23 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     return { conversationId, outcome: "silent", skipped: `kill_switch:${why}`, handoff: saved?.handoff, assignedTo: saved?.assigned_to };
   }
 
+  // Spend caps (0447): daily AI budget of the country and AI turns per conversation in 24 h. Past either, no model call:
+  // the conversation goes to people. A failed check never blocks the turn (the caps guard against abuse, not routine).
+  let cap: { flag: string; summary: string } | null = null;
+  try {
+    const b = await rpc<any>("motor_ai_budget", { p_conversation_id: conversationId });
+    if (b?.over_budget) cap = { flag: "presupuesto_diario", summary: `Se alcanzó el presupuesto diario de la IA (US$ ${b.budget_usd}); la conversación pasa a una persona.` };
+    else if (b?.over_conv_cap) cap = { flag: "limite_turnos", summary: `La IA ya respondió ${b.conv_turns_24h} veces en esta conversación en 24 h (límite ${b.conv_cap}); pasa a una persona.` };
+  } catch (e) {
+    console.warn("motor_ai_budget no disponible:", (e as Error).message);
+  }
+  if (cap) {
+    const saved = await rpc<any>("motor_save_turn", {
+      p: { ...base, run: { model: null, outcome: "silent", guard_flags: [cap.flag], cost_usd: 0 }, handoff: { reason: "otro", summary: cap.summary } },
+    });
+    return { conversationId, outcome: "silent", skipped: cap.flag, handoff: saved?.handoff, assignedTo: saved?.assigned_to };
+  }
+
   const profileRow = ctx.profile ?? {};
   const settings = profileRow.settings ?? {};
   const profile: AgentProfile = {
