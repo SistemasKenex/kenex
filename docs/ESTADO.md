@@ -36,6 +36,8 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 
 ## 2. Pendiente de construir (en orden sugerido)
 
+**Orden decidido por Gabriel (6-dic): primero conectar WhatsApp e Instagram (punto 4); Marketing (punto 7) queda en pendiente para después.**
+
 1. **Verificación completa con Playwright:** corrida el 6-dic; resultado en la sección 6.
 2. **Adjuntos por país:** la política de lectura del bucket `media` deja a cualquier miembro ver adjuntos de cualquier país. Firmar URLs respetando el país (antes de abrir Panamá/Colombia).
 3. ~~Responder con imagen desde el inbox~~ hecho el 6-dic. Falta probar el envío de imágenes por WhatsApp/Instagram con Meta real.
