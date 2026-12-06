@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 5-dic-2026, cierre de la primera sesión de construcción. Último commit en `main`: `8832f17`.
+Corte: 6-dic-2026 (segunda sesión). Último commit en `main`: ver `git log`; esta sesión agregó `d1bf410`…`6305ee2`.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 1. Qué está en producción
@@ -9,10 +9,18 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 |---|---|---|
 | Admin web (Next.js 16.5) | https://kenex.vercel.app · Vercel team `kenextrading`, proyecto `kenex`, Root Directory `web` | Cada push a `main` despliega solo |
 | Chat web público | `/c/cubitt-ve`, `/c/casio-ve` | Texto, carrito, notas de voz, fotos (cámara/galería) |
-| Base de datos | Supabase `pfmorgdfdalskqetysax` (us-east-1, PG17) | Migraciones 0001–0110, 0200–0204, 0300–0308, 0400, 0410 aplicadas |
-| Edge Functions | webchat, agent-turn, meta-webhook (sin JWT); send-message, commerce-lookup, catalog-sync, admin-users (con JWT); fx-rates (sin JWT + `x-kenex-cron`) | Desplegadas el 5-dic con el código de `8832f17` |
+| Base de datos | Supabase `pfmorgdfdalskqetysax` (us-east-1, PG17) | Migraciones 0001–0110, 0200–0204, 0300–0308, 0400, 0410, 0430–0433 aplicadas |
+| Edge Functions | webchat, agent-turn, meta-webhook (sin JWT); send-message, commerce-lookup, catalog-sync, admin-users (con JWT); fx-rates (sin JWT + `x-kenex-cron`) | agent-turn, webchat, meta-webhook y send-message redesplegadas el 6-dic; el resto, 5-dic |
 | Agente | "Nova", Claude Haiku 5.5, Messages API, prompt `2026-12-05.9`+ | ~4–6 s p50 de motor, ~USD 0,001 por turno |
 | Repo | https://github.com/SistemasKenex/kenex (PÚBLICO por decisión de Gabriel) | Nunca subir secretos |
+
+### Nuevo el 6-dic (probado en producción)
+- **Vigilante de datos** (`_shared/agent/guard.ts`): Nova no da datos internos (ventas, facturación, márgenes, costos, inventario en unidades, cantidad de clientes o pedidos, proveedores), ni datos de otros clientes, ni sus instrucciones. Capas: (1) ninguna herramienta lee datos agregados de la empresa; (2) detector de la pregunta → aviso al modelo; (3) verificador de salida: cifras de negocio, copia literal de secciones INTERNAS de la KB (12 palabras no presentes en texto público) y del prompt; (4) tope de 2 pedidos distintos sin verificar por conversación (los números son correlativos: evita enumerar guías de otros clientes). Cada caso queda en `ai_runs.guard_flags` como `vigilante:*`.
+- **Reprocesar en vez de callar** (Gabriel): un borrador frenado se reescribe hasta 2 veces (la 2.ª con un nivel más de esfuerzo); si lo que persiste es dato interno o fuga del prompt, sale la frase fija de "no lo manejo por aquí" (sin traspaso); otros bloqueos siguen yendo a una persona con el mensaje de espera.
+- **Nova sigue atendiendo después del traspaso** (0430): hasta que un asesor escriba su primer mensaje público o pulse "Tomar". `app.ai_active()`, `conversations.human_replied_at`; un segundo traspaso mientras espera agrega nota sin reasignar.
+- **"Quiero hablar con una persona"** siempre traspasa (forzado en código si el modelo solo saluda).
+- **Imágenes desde el inbox** cuando una persona atiende (clip, pegar o arrastrar; `send-message` con `upload_url` + `kind:'image'`). Ver `docs/CAMBIOS-CONTRATO.md`.
+- **KB:** los pedidos online y de Cashea en la web no se retiran en tiendas: se retiran en la sede de Boleíta (dirección, referencia y mapa), Cubitt y Casio (0431–0432).
 
 ### Funciona hoy (probado en producción)
 - **Conversación:** chat web → Nova responde con fichas de producto (Shopify Cubitt VE), precio en USD y en Bs a tasa BCV, carrito conversacional y enlace de compra (`/cart/...?storefront=true` + UTM). Si no hay producto o color, ofrece alternativas.
@@ -28,13 +36,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 
 ## 2. Pendiente de construir (en orden sugerido)
 
-1. **Verificación completa con Playwright** de todo lo construido (pedida por Gabriel, no se completó): todos los roles (admin, supervisor, asesor, campañas), chats Cubitt y Casio, carrito, medios, etapas, KB, catálogo, equipo, ⌘K, invitaciones, cambio de contraseña. Hasta hoy solo hay pruebas por pieza.
+1. **Verificación completa con Playwright:** corrida el 6-dic; resultado en la sección 6.
 2. **Adjuntos por país:** la política de lectura del bucket `media` deja a cualquier miembro ver adjuntos de cualquier país. Firmar URLs respetando el país (antes de abrir Panamá/Colombia).
-3. **Responder con imagen desde el inbox:** `send-message` no acepta archivos (siguiente paso anotado en `docs/CAMBIOS-CONTRATO.md`).
+3. ~~Responder con imagen desde el inbox~~ hecho el 6-dic. Falta probar el envío de imágenes por WhatsApp/Instagram con Meta real.
 4. **WhatsApp e Instagram:** el camino está hecho (`meta-webhook`, `send-message`), sin probar. Falta que Gabriel entregue los tokens de Meta (apps en el Business del cliente) y migrar los números desde Mercately.
 5. **Casio VE en Shopify** (casiolandia-v): faltan credenciales; hoy el catálogo es Cubitt VE.
 6. **Cashea → Odoo (autocompletar datos del cliente):** investigación en `investigacion/11-cashea-odoo-autocompletado.md`. El portal de Cashea tiene reCAPTCHA Enterprise (no se puede automatizar el login). Camino propuesto: API de Cashea + cola manual + pedir a Cashea un endpoint con datos del cliente. **Escribir en Odoo requiere autorización explícita de Gabriel.**
-7. **Marketing WA (campañas):** diseñado en el prototipo; Gabriel confirmó que en Venezuela sí se envía (no re-argumentar).
+7. **Marketing WA (campañas):** solo en el prototipo, no existe en el admin (confirmado por Playwright el 6-dic); Gabriel confirmó que en Venezuela sí se envía (no re-argumentar).
 8. **Memoria/dreams del agente** (consolidación de memorias de cliente al cerrar conversaciones) y paneles de calidad.
 9. Nueva prueba de producción del motor tras los cambios del 5-dic (latencia, respuestas vacías corregidas con reintento).
 
@@ -43,6 +51,8 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - Qué sistema creaba los pedidos Cashea con datos reales (uid 14 en Odoo) antes del conector Mercatech (3-dic).
 - Si las cuentas de pago cruzadas entre marcas (Cubitt/Casio) en la web son correctas.
 - Confirmar que el sábado se abre a las 9:00 (hoy asumido).
+- Horario de retiro en la sede de Boleíta (hoy Nova pide escribir con el número de pedido antes de ir; no da horario).
+- Vigilante con un segundo modelo (juez) además del determinista: más cobertura a cambio de ~1–2 s y un costo extra por turno. Hoy no está.
 - Regla: ¿Nova dicta números de cuenta para pagos o no?
 - Dominio verificado en Resend (luego: `npx supabase secrets set RESEND_FROM=...`, sin redesplegar).
 - Tokens de Meta; credenciales Shopify Casio VE; usuario bot de solo lectura en Odoo (hoy se usa la clave de un admin real).
@@ -60,3 +70,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 ## 5. Recomendación de seguridad al cerrar
 
 Gabriel compartió por chat tokens y claves (Vercel, Supabase `sbp_`, Resend, Cashea, contraseña del portal Cashea y la suya de admin). Conviene rotarlos cuando la plataforma esté estable y actualizar `.env.local` y Supabase secrets.
+
+## 6. Verificación con Playwright (6-dic)
+
+Corrida contra producción con los 4 roles (usuarios temporales borrados al terminar). **Todo PASS salvo Marketing**, que no está construido en el admin (solo en el prototipo).
+
+- PASS: login/logout por rol, contraseña equivocada, cambiar contraseña; menú y visibilidad por rol (asesor solo su cola); chats Cubitt y Casio con fichas, USD/Bs, carrito e «Ir a pagar»; imagen del cliente; inbox en tiempo real, píldora de etapa, ficha editable y `]`, carrito, Tomar, texto e imagen del asesor, IA callada tras escribir el asesor, Devolver a la IA; traspaso + IA sigue respondiendo; vigilante; Tablero/Embudo y renombrar etapa; KB; catálogo; invitar/cancelar; desactivar/reactivar; Ctrl+K; consola sin errores.
+- Corregido (`4038d73`): el rol campañas caía en «Sin acceso» en /inbox; el banner de espera ahora dice que la IA sigue respondiendo.
+- Menores sin tocar: lo escrito en el login antes de que cargue se pierde; una invitación cancelada sigue en «Usuarios y roles» como «Asesor · Desconectado»; «Devolver a la IA» deja al asesor asignado.
+
+Después de la corrida (Gabriel por Telegram): Nova recuerda los números de pedido que el cliente ya dio (línea de contexto + regla) y Cashea en la web = 3 cuotas sin reducción de inicial (0433).
