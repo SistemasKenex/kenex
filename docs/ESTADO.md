@@ -55,7 +55,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - Si las cuentas de pago cruzadas entre marcas (Cubitt/Casio) en la web son correctas.
 - Confirmar que el sábado se abre a las 9:00 (hoy asumido).
 - Horario de retiro en la sede de Boleíta (hoy Nova pide escribir con el número de pedido antes de ir; no da horario).
-- **2FA:** el login dice que admin y supervisión confirman con código de 6 dígitos, pero no hay pantalla para activarlo ni se exige (solo se pide si la cuenta ya tiene TOTP). Decidir: quitar la frase o construir activación obligatoria.
+- **2FA:** no existe (no hay activación ni se exige). La frase del login que lo prometía se quitó el 6-dic por decisión de Gabriel. Si se quiere, construir activación TOTP obligatoria para admin y supervisión.
 - Vigilante con un segundo modelo (juez) además del determinista: más cobertura a cambio de ~1–2 s y un costo extra por turno. Hoy no está.
 - Regla: ¿Nova dicta números de cuenta para pagos o no?
 - Dominio verificado en Resend (luego: `npx supabase secrets set RESEND_FROM=...`, sin redesplegar).

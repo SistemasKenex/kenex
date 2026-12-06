@@ -181,10 +181,6 @@ export function LoginForm() {
                   <Icon name="mail" size="sm" />
                   Enviarme un enlace mágico
                 </button>
-                <p className="auth-note">
-                  <Icon name="shield" size="xs" />
-                  <span>Admin y supervisión confirman con un código de 6 dígitos (2FA). Cada acceso queda registrado.</span>
-                </p>
               </>
             ) : step === 'magic' ? (
               <>
