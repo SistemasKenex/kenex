@@ -9,7 +9,7 @@
 // unverified person.
 
 import type Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
-import { type CatalogItem, cardName, compatibilityOf, detailMatches, fitsModel, waterLabelEs } from "../catalog.ts";
+import { type CatalogItem, cardName, compatibilityOf, detailMatches, fitsModel, specBullets, waterLabelEs } from "../catalog.ts";
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaChannelEs, type CasheaOrderStatus, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
@@ -398,7 +398,7 @@ export class ToolExecutor {
       linea: item.line,
       ...(item.gender ? { genero: item.gender } : {}),
       ...(water ? { agua: water } : {}),
-      specs: item.specs.bullets.slice(0, 3),
+      specs: specBullets(item).slice(0, 3),
       ...(item.detail ? { descripcion: shortDetail(item.detail) } : {}),
       ...compatView(item),
       variantes: await this.variantView(item),
@@ -452,7 +452,7 @@ export class ToolExecutor {
     siblings.forEach((s) => this.remember(s));
     return {
       ...base,
-      specs: item.specs.bullets,
+      specs: specBullets(item),
       // Full product page text (6-dic): material, hours hot/cold, capacity… Without it Nova denied facts the page states.
       ...(item.detail ? { descripcion: item.detail } : {}),
       ...(item.specs.caseMm ? { caja: item.specs.caseMm } : {}),
@@ -661,7 +661,7 @@ export class ToolExecutor {
         priceUsd: price,
         compareAtUsd: live ? live.compareAtUsd : v.compareAtUsd,
         bsRef: fx ? { amount: round2(price * fx.rate), rate: fx.rate, validOn: fx.validOn, source: fx.source } : null,
-        specs: [...(water && item.brand === "casio" ? [water] : []), ...item.specs.bullets].slice(0, 3),
+        specs: [...(water && item.brand === "casio" ? [water] : []), ...specBullets(item)].slice(0, 3),
         availability: (live ? live.lowStock : v.lowStock) ? "pocas_unidades" : "disponible",
         imageUrl: img?.url ?? null,
         imageNeedsFlatten: img?.needsFlatten ?? false,

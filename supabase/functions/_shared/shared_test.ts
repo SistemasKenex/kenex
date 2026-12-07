@@ -151,3 +151,10 @@ Deno.test("catalog: instrument codes and accessory compatibility (Gabriel, 6-dic
   const cs68 = compatibilityOf({ searchText: "base para teclado cs-68pbk stand compatible con px-s1000 y px-s3000" });
   assertEquals(cs68.codes, ["PX-S1000", "PX-S3000"]);
 });
+
+Deno.test("catalog: the color count comes from the variants, not the hand-typed spec (Belt Bag, 7-dic)", async () => {
+  const { specBullets } = await import("./catalog.ts");
+  const v = (c: string) => ({ variantGid: c, legacyId: 1, sku: null, title: c, colorOriginal: c, colorEs: c, priceUsd: 25, compareAtUsd: null, available: true, lowStock: false, imageUrl: null });
+  const item = { specs: { bullets: ["Manos libres", "5 colores", "Impresion en 2 colores"] }, variants: ["negro", "azul", "verde", "lila", "beige", "espresso"].map(v) } as any;
+  assertEquals(specBullets(item), ["Manos libres", "6 colores", "Impresion en 2 colores"]);
+});

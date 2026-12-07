@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
         headers: [
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
-          { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), microphone=(self)' },
+          { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), microphone=(self), display-capture=(self)' },
         ],
       },
     ];

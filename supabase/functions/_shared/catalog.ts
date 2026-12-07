@@ -561,6 +561,15 @@ export function familySiblings(items: CatalogItem[], item: CatalogItem, onlyAvai
   );
 }
 
+/**
+ * Spec lines with the color count taken from the real variants: Shopify's spec_3 «5 colores» is typed by hand and goes
+ * stale when a color is added (Belt Bag and Backpack have 6, conv 1230/1232). "Impresión en 2 colores" is left alone.
+ */
+export function specBullets(item: CatalogItem): string[] {
+  const colors = new Set(item.variants.map((v) => (v.colorEs ?? v.colorOriginal ?? v.title).toLowerCase())).size;
+  return item.specs.bullets.map((b) => (/^\d+\s+colou?res$/i.test(b.trim()) && colors > 1 ? `${colors} colores` : b));
+}
+
 /** Short Spanish name for a product card: "G-SHOCK GA-2100-1A1 · negro · resina". */
 export function cardName(item: CatalogItem, v?: CatalogVariant): string {
   if (item.brand === "casio" && item.modelNorm) {

@@ -9,6 +9,7 @@ import { CommandK } from './CommandK';
 import { FxRateBadge } from './FxRate';
 import { RoundRobinWidget } from './RoundRobin';
 import { AlertsWidget } from './Alerts';
+import { BoostySupport } from './BoostySupport';
 import { NewVersionBanner } from './NewVersion';
 import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
@@ -304,6 +305,8 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
           )}
         </Menu>
       ) : null}
+      {/* Soporte Boosty: «Ticket» button, right before the user menu */}
+      <BoostySupport name={s.profile?.full_name ?? null} email={s.email ?? null} ready={s.status === 'ready'} />
       <Menu
         label="Menú de usuario"
         align="right"
