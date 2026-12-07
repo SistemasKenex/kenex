@@ -10,6 +10,16 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 7-dic, noche: topes a 50 y reasignación por inactividad (0463, 5fafa56, en producción)
+Gabriel eligió la opción A: tope de 50 para todos los asesores activos, y los sin asignar se reparten solos con el cron `kenex-assign-queued` (Jesmir quedó con 50 y 62 en cola).
+- **0463:** `advisor_idle_marks` + `kenex_meta.release_idle_sweep()`, con el cron `kenex-release-idle` cada minuto, y solo cuenta dentro del horario.
+  - Quien tiene conversaciones esperando y no escribe en ningún chat en `settings.advisor_inactive_release_minutes` (60; 0 = apagado) sale del reparto (`eligible_members` lo excluye; en Equipo dice «Fuera por inactividad»).
+  - Sus conversaciones abiertas vuelven al round robin con `assign_conversation(id,'reassign_idle')`.
+  - Vuelve al reparto cuando escribe en cualquier chat, o con «Volver al reparto» (`idle_mark_clear`; un admin o supervisor puede limpiarle la marca a otro).
+- **Equipo:** tarjeta «Inactividad», editable por admin con `admin_team_settings_set` (lista blanca: release de 0 o 10–480; aviso de 5–480). Probado en producción: guardar 61 y volver a 60 dio 204 y el toast.
+- **Usuario:** aviso fijo abajo, «Saliste del reparto por inactividad», con el botón (`TeamPopups.tsx`, `my_idle_mark`).
+- **Ensayo** en una transacción deshecha, con horario simulado: habría soltado 52 (Jesmir 50, Kevin 2). Arranca de verdad con el horario del 8-dic.
+
 ### 7-dic, 6 p. m.: repaso del día y arreglos (0462, 604b8f0 y 9396a4d, en producción)
 Un repaso del día con IA, en solo lectura, revisó 367 conversaciones reales. Nova estuvo estable (0 errores, US$ 1,20). El cuello de botella fue humano: en la cola Pedidos y postventa solo están Elillis y Jesmir, y Jesmir tuvo 8 conversaciones asignadas sin escribir; quedaron 91 clientes esperando. Gabriel pidió el mensaje para Kenex (enviado por él) y **no reasignar**.
 - **Encabezado móvil** (604b8f0): cabe en todos los anchos. En el teléfono, el «Ticket» de Boosty va en el menú del avatar. Medir con `web/tests/tutoriales/out/header-movil.mjs` y `hdr-desk.mjs`.
@@ -25,7 +35,6 @@ Un repaso del día con IA, en solo lectura, revisó 367 conversaciones reales. N
   - el verificador acepta códigos ya dichos por el equipo (`priorTeamText`, guías ZOOM).
 - **Auditor:** `result_summary` a 2.000 caracteres, `max_tokens` 4.000 y reintento con esfuerzo bajo.
 - **Pendiente:**
-  - Gabriel decide los topes a 50 y cómo se reparten los 104 sin asignar (Jesmir es la única conectada; opciones A, B y C en Telegram).
   - Nova mezcló «3 a 5 días hábiles según la distancia» con el delivery de Caracas.
   - 5 órdenes de Cashea que no están en Odoo ni en Shopify (#1480, #1603, #1291, #1293, #1342).
 
