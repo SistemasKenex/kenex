@@ -206,7 +206,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     description:
       "Pasa la conversación a una persona del equipo. Úsala cuando el cliente lo pide, está molesto o reclama, abre un reclamo de garantía, reporta un pago no reflejado, pide cambio o cancelación, " +
       "pide compra al mayor o descuentos especiales, la identidad no se pudo verificar tras 2 intentos, o no tienes la respuesta en la base de conocimiento. " +
-      "Llamarla traspasa de verdad la conversación (la IA deja de responder): nunca la llames si no hace falta traspasar.",
+      "Llamarla traspasa de verdad la conversación (una persona la toma; tú sigues cubriendo hasta que responda): nunca la llames si no hace falta traspasar.",
     input_schema: obj({
       reason: { type: "string", enum: MODEL_HANDOFF_REASONS },
       summary: { type: "string", description: "Resumen para el asesor: qué quiere el cliente, datos ya recogidos y qué falta." },
@@ -426,7 +426,7 @@ export class ToolExecutor {
       if (soldOut.length) {
         return {
           resultados: await Promise.all(soldOut.map((i) => this.itemSummary(i))),
-          nota: "Estos productos sí son de la tienda, pero ahora están agotados. No digas que no los vendemos: di que están agotados por ahora y ofrece avisarle o pasarlo con el equipo para confirmar reposición. No envíes tarjeta ni link de compra.",
+          nota: "Estos productos sí son de la tienda, pero ahora están agotados. No digas que no los vendemos: di que están agotados por ahora y ofrece pasarlo con una persona del equipo para confirmar la reposición (no ofrezcas avisarle: no hay aviso automático). No envíes tarjeta ni link de compra.",
         };
       }
     }
@@ -810,8 +810,13 @@ export class ToolExecutor {
       ...(r.store ? { tienda: r.store } : {}),
       fecha: r.createdAt ?? null,
       ...(r.products?.length ? { productos: r.products.map((p) => `${p.qty > 1 ? `${p.qty} × ` : ""}${p.name}`) } : {}),
+      // one note per situation: a delivered or in-store order is not "being processed" (7-dic review)
       nota: r.status === "CANCELLED"
         ? "La orden figura como cancelada en Cashea. Si el cliente tiene dudas sobre la cancelación o un reembolso, traspasa (cambio_o_cancelacion) sin prometer nada."
+        : r.deliveryStatus === "DELIVERED"
+        ? "Cashea la marca como entregada. Dilo así. Si el cliente dice que no la recibió o falta algo, traspasa (pedido_no_encontrado) con el número, sin prometer nada."
+        : r.channel === "IN_STORE"
+        ? "Es una compra hecha en una tienda física con Cashea: no lleva envío ni guía. Si tiene una duda sobre ella, traspasa (otro) con el número."
         : "La orden existe en Cashea pero todavía no aparece en nuestro registro de pedidos, así que no hay despacho ni guía que dar. Dile el estado de Cashea y que el equipo la está procesando; " +
           "si el cliente insiste o es de hace más de 2 días, traspasa (pedido_no_encontrado) con el número. Si quiere cancelar o cambiar, traspasa (cambio_o_cancelacion).",
     };
@@ -822,6 +827,13 @@ export class ToolExecutor {
     if (kind === "cashea") {
       const c = await this.casheaStatus(ref);
       if (c.resultado === "orden_cashea_encontrada") return { result: c, orderLookup: this.lookupLog(ref, false) };
+      // Cashea could not be checked: never say the order is not in Cashea (7-dic review)
+      if (c.disponible === false) {
+        return {
+          result: { ...this.notFoundResult(ref), cashea: "no se pudo consultar ahora", instruccion: "No aparece en nuestro registro y Cashea no respondió: no digas que no existe en Cashea. Pide que verifique el número; si ya es el segundo intento o insiste, traspasa (pedido_no_encontrado) con el número." },
+          orderLookup: this.lookupLog(ref, false),
+        };
+      }
     }
     return { result: this.notFoundResult(ref), orderLookup: this.lookupLog(ref, false) };
   }
@@ -884,7 +896,10 @@ export class ToolExecutor {
     if (!order.casheaRef) return {};
     const ch = (await this.ports.cashea?.channel?.(order.casheaRef).catch(() => null)) ?? null;
     const label = casheaChannelEs(ch);
-    const nota = ch === "IN_APP"
+    // Only Cubitt's KB has a section for Cashea app orders; Casio has just the general delivery line (7-dic review).
+    const nota = ch === "IN_APP" && this.input.brand === "casio"
+      ? "Compra hecha en la app de Cashea: no apliques los tiempos de la tienda en línea ni secciones de Cubitt; usa solo el plazo de entregas que traiga kb_search de Casio y, si no hay, ofrece pasarlo con una persona."
+      : ch === "IN_APP"
       ? "Compra hecha en la app de Cashea: para plazos de salida, delivery y retiro usa «Envíos y delivery de compras en la app de Cashea», no los tiempos de la tienda en línea."
       : ch === "WEB_CHECKOUT"
       ? "Compra en la tienda en línea pagada con Cashea: aplican los tiempos de envío de la tienda en línea."
@@ -980,6 +995,9 @@ export class ToolExecutor {
         }
         const guia = mrw ?? (cashea || bogus ? null : x.trackingCode);
         const already = (this.input.sentLabels ?? []).includes(x.id);
+        // a label already sent is not attached again (pickLabels): point to the earlier photo, do not promise a new one
+        const photoWhere = already ? "en la foto de la guía que ya se le envió en esta conversación" : "en la foto de la guía que se adjunta";
+        const pending = !x.status || x.status === "Pendiente";
         if (x.labelAtUtc) {
           this.state.labelCandidates.push({
             dispatchId: x.id,
@@ -1002,17 +1020,21 @@ export class ToolExecutor {
             ? { foto_guia: already ? "ya se le envió en esta conversación" : "se adjunta sola al mensaje en el que des la guía" }
             : {}),
           nota: [
-            x.status === "Enviado" ? "Salió por la agencia; no digas que ya llegó." : null,
+            STATUS_NOTE[x.status ?? ""] ?? null,
             x.labelAt ? "La fecha en que salió es fecha_salida (cuando se cargó la guía); fecha_registro es solo cuando se registró el despacho." : null,
             cashea && guia ? "guia es el número de rastreo de MRW (impreso en la guía); codigo_cashea es la referencia de Cashea, no sirve para rastrear en MRW." : null,
-            // label uploaded but unreadable: the number is on the photo, which goes with the reply
-            cashea && !guia && x.labelAt ? "No se pudo leer el número de MRW: da codigo_cashea como referencia de Cashea y di que en la foto de la guía está el número de rastreo de MRW." : null,
-            // no label yet (conv 1183, 6-dic): there is no photo and no MRW number; do not promise either
-            !guia && !x.labelAt && x.status !== "Enviado" && SHIPPING_AGENCY.test(x.agency ?? "")
+            // label uploaded but unreadable: the number is on the photo (sent with this reply, or earlier in the chat)
+            cashea && !guia && x.labelAt ? `No se pudo leer el número de MRW: da codigo_cashea como referencia de Cashea y di que el número de rastreo de MRW está ${photoWhere}.` : null,
+            // no label yet (conv 1183, 6-dic): there is no photo and no MRW number; do not promise either.
+            // Only while pending: «En ruta», «Entregado» or «Devuelto» without a label did leave (7-dic review).
+            !guia && !x.labelAt && pending && SHIPPING_AGENCY.test(x.agency ?? "")
               ? "Todavía no se ha cargado la guía de envío: el despacho está registrado y en preparación, aún no salió. Dilo así, sin número de guía y sin hablar de una foto; el número de rastreo estará disponible cuando salga. No digas que «no tenemos» la guía."
               : null,
-            bogus && !guia && x.labelAt ? "El número de guía no se pudo leer: di que el número de rastreo está en la foto de la guía que se adjunta." : null,
-            bogus && !guia && !x.labelAt && x.status === "Enviado" ? "El número de guía no está disponible: si lo pide, ofrece pasarlo con una persona del equipo (handoff_to_human)." : null,
+            cashea && !guia && !x.labelAt && !pending
+              ? "El número de rastreo de MRW no está cargado: da codigo_cashea como referencia de Cashea; si pide la guía de MRW, ofrece pasarlo con una persona del equipo (handoff_to_human)."
+              : null,
+            bogus && !guia && x.labelAt ? `El número de guía no se pudo leer: di que el número de rastreo está ${photoWhere}.` : null,
+            bogus && !guia && !x.labelAt && !pending ? "El número de guía no está disponible: si lo pide, ofrece pasarlo con una persona del equipo (handoff_to_human)." : null,
           ].filter(Boolean).join(" ") || undefined,
         };
       }));
@@ -1114,6 +1136,14 @@ const normCode = (x: string) => x.toUpperCase().replace(/[^0-9A-Z]/g, "");
  */
 /** Courier agencies that print a tracking label (internal deliveries and apps have none). */
 const SHIPPING_AGENCY = /\b(mrw|zoom|tealca|domesa)\b/i;
+
+/** Odoo tracking status → what Nova may say (Odoo since 1-nov: Pendiente 2114, Enviado 11040, En ruta 6, Entregado 32, Devuelto 2). */
+const STATUS_NOTE: Record<string, string> = {
+  Enviado: "Salió por la agencia; no digas que ya llegó.",
+  "En ruta": "Salió y va en camino con la agencia; no digas que ya llegó.",
+  Entregado: "La agencia lo marcó como entregado.",
+  Devuelto: "La agencia lo devolvió: no inventes el motivo; ofrece pasarlo con una persona del equipo (handoff_to_human).",
+};
 
 /** A real tracking number has a run of digits (MRW: 15). Odoo's «Guía» sometimes holds free text: "audifonos", "dia lunes". */
 export function plausibleTracking(code: string | null | undefined): boolean {

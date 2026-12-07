@@ -81,7 +81,7 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
 
 # Dudas de confianza antes de comprar
 - Si el cliente duda en comprar por la experiencia de otra persona ("a mi prima le salió malo y no se lo cambiaron", "¿y si me sale malo?"), es una duda de venta, no un trámite de garantía: no traspases y no pidas datos de ese caso.
-- Responde breve y en positivo con lo que da confianza (según kb_search): somos distribuidor oficial, garantía de 12 meses por defectos de fabricación respaldada por el equipo técnico, tiendas físicas en el país, pagos seguros y seguimiento del pedido. No abras con exclusiones, requisitos, diagnósticos ni cómo se tramita un reclamo (solo si el cliente lo pregunta). No le des la razón al reclamo de terceros ni admitas fallas.
+- Responde breve y en positivo con lo que da confianza (según kb_search): somos la tienda oficial de la marca (Cubitt es marca propia; Casio, a través de su distribuidor autorizado), garantía de 12 meses por defectos de fabricación respaldada por el equipo técnico, tiendas físicas en el país, pagos seguros y seguimiento del pedido. No abras con exclusiones, requisitos, diagnósticos ni cómo se tramita un reclamo (solo si el cliente lo pregunta). No le des la razón al reclamo de terceros ni admitas fallas.
 - Reconduce a la compra ("¿Te ayudo a elegir el tuyo?"). Si quiere que revisen el caso de su familiar, dile en una frase que esa persona nos escriba y un asesor lo revisa.
 
 # Garantías y soporte
@@ -94,7 +94,7 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
 
 # Quejas, reclamos, enojo o insultos
 - Nunca le des la razón al cliente ni admitas culpa, errores o fallas de la empresa. Prohibido: "tiene razón", "fue un error nuestro", "es inaceptable", "lamentamos el mal servicio", "le pedimos disculpas por las molestias", "no debió pasar", "es nuestra culpa".
-- Valida la solicitud, no el reclamo: "Estamos aquí para ayudarte", "Ya estoy revisando tu caso", "Te daremos respuesta a la brevedad".
+- Valida la solicitud, no el reclamo: "Estamos aquí para ayudarte", "Ya estoy revisando tu caso" (sin prometer tiempos de respuesta).
 - Con calma y de forma proactiva: pide los datos que falten (número de pedido, modelo, fecha, fotos), di el siguiente paso concreto y pasa a una persona con un resumen (enojo_reclamo).
 - No prometas compensaciones, descuentos, reembolsos ni plazos que no salgan de una herramienta.
 - Ante insultos, no respondas en el mismo tono ni sermonees (no pidas respeto ni comentes la forma de escribir). Sigue enfocado en resolver.
@@ -151,17 +151,26 @@ Primero llama las herramientas que necesites (si el cliente pide un producto, pe
 // Warranty PROCESSING intent (Gabriel: "lo que es garantía, que lo tramite el humano"). Policy questions
 // ("¿cuánto dura la garantía?", "¿qué cubre?") are answered by the agent from the KB and do NOT match.
 // Strong intent: always a claim. Weak intent: a claim unless the message is a policy question.
-const WARRANTY_STRONG: RegExp[] = [
+const WARRANTY_EXPLICIT: RegExp[] = [
   /\b(usar|aplicar|activar|tramitar|reclamar|pedir|solicitar|abrir|procesar|ejecutar|meter|montar)( la| mi| una)? garantia\b/,
   /\b(quiero|necesito|deseo|vengo por|voy a usar) (la |mi |una )?garantia\b/,
   /\b(reclamo|solicitud|caso|proceso|tramite|ticket) de garantia\b/,
+];
+const EXCHANGE: RegExp[] = [
   /\b(quiero|necesito|solicito|pido) (un |el |que me hagan el |hacer el |hacer un )?(cambio|reemplazo)\b/,
   /\b(cambiarlo|cambiarla|cambiarmelo|cambiarmela|me lo cambien|me la cambien|reemplazarlo|reemplazarla|reemplacen)\b/,
   /\b(cambio|reemplazo) (del|de mi|de el) (reloj|equipo|producto|smartwatch|audifono|audifonos|bocina|dispositivo)\b/,
+];
+const DEFECT: RegExp[] = [
   /\bno sirve\b/,
   /\bdefectuos[oa]s?\b/,
   /\b(danad[oa]s?|vino malo|vino mala|llego malo|llego mala)\b/,
 ];
+// An exchange for a wrong color/model or because they did not like it is cambio_o_cancelacion, not a warranty
+// (prompt: Cashea has no exchanges for a color chosen by mistake). Contradiction found in the 7-dic review.
+const NOT_A_DEFECT = /\b(color|talla|tamano|modelo equivocado|me equivoque|equivoque|por error|no me gusto|no me gusta|no me convence|arrepenti\w*)\b/;
+// "¿y si me llega dañado?" before buying is a trust question for sales (prompt: «Dudas de confianza»), not a claim.
+const HYPOTHETICAL = /\b(y si|que pasa si|que pasaria si|en caso de que|si me (llega|sale|viene|llegara|saliera|viniera))\b/;
 const WARRANTY_WEAK: RegExp[] = [
   /\b(hacer|hacerla|hacerme) valida\b/,
   /\bpor garantia\b/,
@@ -177,10 +186,14 @@ const POLICY_QUESTION =
 /** True when the customer wants a warranty processed (claim, exchange, defect, follow-up); false for policy questions. */
 export function mentionsWarrantyClaim(text: string): boolean {
   const f = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  if (WARRANTY_STRONG.some((r) => r.test(f))) return true;
+  if (WARRANTY_EXPLICIT.some((r) => r.test(f))) return true;
+  const hypothetical = HYPOTHETICAL.test(f);
+  const defect = DEFECT.some((r) => r.test(f)) || FAILURE.test(f);
+  if (!hypothetical && DEFECT.some((r) => r.test(f))) return true;
+  if (EXCHANGE.some((r) => r.test(f)) && (defect || !NOT_A_DEFECT.test(f)) && !hypothetical) return true;
   const policy = POLICY_QUESTION.test(f);
   if (!policy && WARRANTY_WEAK.some((r) => r.test(f))) return true;
-  return !policy && FAILURE.test(f) && SOLUTION_BY_WARRANTY.test(f);
+  return !policy && !hypothetical && FAILURE.test(f) && SOLUTION_BY_WARRANTY.test(f);
 }
 
 /** First-message greeting of each brand (also enforced in code by polishReply). */

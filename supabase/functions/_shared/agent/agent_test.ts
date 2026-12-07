@@ -331,6 +331,31 @@ Deno.test("orders: a Cashea order says where it was bought (app vs web: differen
   assertEquals(casheaChannelEs(null), null);
 });
 
+Deno.test("orders: a delivered or in-transit dispatch without a label is not «aún no salió» (7-dic review)", async () => {
+  const order = {
+    id: 3, ref: "S70001", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-11-20", brand: [], invoiceStatus: "no",
+    invoiceStatusEs: "sin facturar", amountTotal: 40, currency: "USD", dispatchIds: [1], invoiceIds: [], kind: "odoo_sale", casheaRef: "254000111",
+  };
+  for (const status of ["Entregado", "En ruta"]) {
+    const commerce: CommercePort = {
+      ...commerceStub,
+      findOrderByRef: () => Promise.resolve(order as any),
+      dispatchForOrder: () => Promise.resolve({
+        dispatches: [{ id: 1, dispatch: "DSP/1", agency: "MRW CASHEA", category: "Nacional", trackingCode: "CS-0015", status, date: "2026-11-21", labelAt: null, labelAtUtc: null, shipped: true }],
+        pickings: [],
+      } as any),
+    };
+    const c = fakeClient([
+      toolUse("odoo_dispatch", { order_ref: "S70001" }),
+      final({ text: "Tu pedido ya salió.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+    ]);
+    const r = await new HaikuAgentEngine({ client: c }).runTurn(input("y mi pedido S70001?"), { ...ports(), commerce }, PROFILE);
+    const s = r.toolCalls[0].summary;
+    assert(!s.includes("aún no salió"), s);
+    assert(s.includes("nota"), "la nota debe quedar dentro del resumen: " + s);
+  }
+});
+
 Deno.test("orders: shipping-label photo + MRW number read from the label (Cashea), sent once", async () => {
   const order = {
     id: 1, ref: "S74376", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-02", brand: [], invoiceStatus: "no",
@@ -572,6 +597,11 @@ Deno.test("warranty: processing intent hands off, policy questions do not", asyn
   ];
   for (const t of claims) assert(mentionsWarrantyClaim(t), `debería traspasar: ${t}`);
   for (const t of info) assertFalse(mentionsWarrantyClaim(t), `no debería traspasar: ${t}`);
+  // 7-dic review: a wrong color is cambio_o_cancelacion and "¿y si…?" is a sales doubt, not a warranty claim
+  for (const t of ["quiero cambiarlo, me equivoqué de color", "me lo pueden cambiar por otro color?", "quiero un cambio, no me gustó", "¿y si me llega dañado?", "qué pasa si viene defectuoso?", "y si no enciende me lo cambian?"]) {
+    assertFalse(mentionsWarrantyClaim(t), `no es garantía: ${t}`);
+  }
+  for (const t of ["me llegó dañado y quiero cambiarlo por otro color", "quiero cambiarlo, no enciende"]) assert(mentionsWarrantyClaim(t), `sí es garantía: ${t}`);
 });
 
 Deno.test("engine: probe handoff ('no se necesita traspaso') is ignored", async () => {
