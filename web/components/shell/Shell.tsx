@@ -11,6 +11,7 @@ import { RoundRobinWidget } from './RoundRobin';
 import { AlertsWidget } from './Alerts';
 import { BoostySupport } from './BoostySupport';
 import { NewVersionBanner } from './NewVersion';
+import { TeamPopups } from './TeamPopups';
 import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
 import { ACCESS, ROUTES, canAccess, routeFor, type RouteKey } from '@/lib/nav';
@@ -129,6 +130,7 @@ function ShellInner({ children }: { children: ReactNode }) {
       </div>
       {cmdk ? <CommandK onClose={() => setCmdk(false)} /> : null}
       <NewVersionBanner />
+      <TeamPopups />
     </div>
   );
 }

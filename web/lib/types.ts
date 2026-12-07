@@ -923,7 +923,7 @@ export interface AlertItem {
   awaiting?: boolean;
   // vigilante (0459): the latest open event of the conversation
   event_id?: UUID;
-  event_kind?: 'sin_respuesta' | 'bloqueo' | 'cerrada_sin_responder' | 'auditoria';
+  event_kind?: 'sin_respuesta' | 'bloqueo' | 'cerrada_sin_responder' | 'auditoria' | 'cerrada_sin_atender' | 'asesor_sin_responder';
   event_action?: 'reintento' | 'traspaso' | 'alerta';
   detail?: { texto?: string; resumen?: string; problemas?: Array<{ tipo: string; detalle: string }> } | null;
 }

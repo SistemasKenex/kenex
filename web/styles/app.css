@@ -1244,3 +1244,9 @@ table.t.an-t tbody tr{cursor:default}
 .an-dl-box.bad h4{color:var(--bad)}
 .an-dl-box ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.5}
 @media (max-width:1100px){.an-sem,.an-digest{grid-template-columns:minmax(0,1fr)}}
+/* Aviso emergente para el equipo (0462): asesor sin responder */
+.tpop-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:60vh;overflow:auto}
+.tpop-list li{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2)}
+.tpop-t{flex:1;min-width:0;font-size:13.5px;line-height:1.4}
+.tpop-t .faint{font-size:12px}
+.tpop-list .btn{flex:none}

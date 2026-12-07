@@ -55,6 +55,26 @@ export async function fetchAlerts(country: string): Promise<AlertsSnapshot> {
   return data as unknown as AlertsSnapshot;
 }
 
+export type TeamPopup = {
+  event_id: string;
+  conversation_id: string;
+  number: number;
+  brand: string;
+  contact: string;
+  asesor: string | null;
+  asesor_id: string | null;
+  texto: string;
+  created_at: string;
+  assigned_at: string;
+};
+
+/** Advisors who have not answered an assigned conversation (0462): shown to the whole team as a pop-up. */
+export async function fetchTeamPopups(country: string): Promise<TeamPopup[]> {
+  const { data, error } = await supabase().rpc('team_popups' as never, { p_country: country } as never);
+  if (error) throw error;
+  return (data ?? []) as unknown as TeamPopup[];
+}
+
 /** «Marcar revisada» on a vigilante alert (0459). */
 export async function resolveWatchdogEvent(eventId: string): Promise<void> {
   const { error } = await supabase().rpc('watchdog_resolve', { p_event_id: eventId });

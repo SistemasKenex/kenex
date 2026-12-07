@@ -26,6 +26,9 @@ export interface VerifyContext {
   handoffActive?: boolean; // a real handoff happens this turn (false → no "una persona del equipo te escribirá")
   companyDataAsked?: boolean; // the customer asked for company data this turn (guard.ts)
   systemText?: string; // static system prompt: verbatim copies are a leak (guard.ts)
+  /** What Nova and the team already wrote in this conversation: a tracking number given in an earlier turn (already
+   *  verified then, or written by an advisor) is backed when Nova repeats it (ZOOM's 10-digit guides read as phones, #1526). */
+  priorTeamText?: string;
 }
 
 const MONTHS: Record<string, number> = {
@@ -213,6 +216,7 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   const evidenceFold = foldForSearch(evidence);
   const evNums = evidenceNumbers(evidence);
   const customerFold = foldForSearch(ctx.customerText);
+  const priorFold = foldForSearch(ctx.priorTeamText ?? "");
 
   if (!text.trim()) {
     flags.add("empty");
@@ -254,7 +258,7 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
     const tok = m[0];
     const fold = foldForSearch(tok);
     if (/^\d{1,3}(?:[.,]\d{3})+$/.test(tok)) continue; // thousands-separated amount
-    if (evidenceFold.includes(fold) || customerFold.includes(fold)) continue;
+    if (evidenceFold.includes(fold) || customerFold.includes(fold) || priorFold.includes(fold)) continue;
     const digits = tok.replace(/\D/g, "");
     if (/^\d+$/.test(tok) && (digits.length === 7 || digits.length === 8)) {
       flags.add("pii_document");

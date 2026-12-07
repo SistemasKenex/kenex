@@ -29,6 +29,8 @@ const EVENT_LABEL: Record<NonNullable<AlertItem['event_kind']>, string> = {
   bloqueo: 'Nova se bloqueó',
   cerrada_sin_responder: 'Cerrada sin contestar',
   auditoria: 'Revisión IA',
+  cerrada_sin_atender: 'Cerrada sin atender',
+  asesor_sin_responder: 'Asesor sin responder',
 };
 const label = (x: AlertItem) => (x.kind === 'vigilante' && x.event_kind ? EVENT_LABEL[x.event_kind] : KIND_LABEL[x.kind]);
 const detailText = (x: AlertItem) =>
@@ -147,7 +149,7 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
                 {items.filter((x) => !x.event_id || !done.has(x.event_id)).map((x) => (
                   <tr key={`${x.kind}:${x.id}`} style={{ cursor: 'default' }}>
                     <td style={{ maxWidth: 260 }}>
-                      <span className={`pill ${x.kind === 'sla' || x.event_kind === 'cerrada_sin_responder' ? 'bad' : 'warn'}`}>{label(x)}</span>
+                      <span className={`pill ${x.kind === 'sla' || x.event_kind === 'cerrada_sin_responder' || x.event_kind === 'cerrada_sin_atender' || x.event_kind === 'asesor_sin_responder' ? 'bad' : 'warn'}`}>{label(x)}</span>
                       {x.kind === 'sla' ? <div className="faint" style={{ fontSize: 11 }}>SLA {fmt(x.sla_min ?? 15)} min</div> : null}
                       {x.kind === 'vigilante' ? (
                         <div style={{ fontSize: 11.5, marginTop: 3 }}>

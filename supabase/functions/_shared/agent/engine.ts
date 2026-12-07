@@ -15,7 +15,7 @@ import { allowedPromoCodes, announcementEvidence } from "./announcements.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } from "./output.ts";
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
-import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
+import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, priorTeamTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
@@ -254,6 +254,7 @@ export class HaikuAgentEngine implements AgentEngine {
         channel: input.channel,
         evidence: state.evidence,
         customerText: customerTextForVerify(input),
+        priorTeamText: priorTeamTextForVerify(input),
         now: input.now,
         timezone: input.timezone,
         forbiddenTokens: input.forbiddenTokens,
@@ -387,7 +388,7 @@ export class HaikuAgentEngine implements AgentEngine {
     let replyText = output.mode === "reply" ? output.text : "";
     let vertical = output.vertical;
     // Order handoffs land in the "Pedidos y postventa" queue (motor_save_turn picks the queue by vertical).
-    if (handoff && ["cambio_o_cancelacion", "pago_no_reflejado", "pedido_no_encontrado"].includes(handoff.reason)) vertical = "pedidos";
+    if (handoff && ["cambio_o_cancelacion", "pago_no_reflejado", "pedido_no_encontrado", "pedido_atrasado"].includes(handoff.reason)) vertical = "pedidos";
     if (!handoff && output.mode === "reply" && warrantyClaim) {
       handoff = { reason: "garantia_reclamo", summary: `El cliente pide garantía, cambio o reporta un defecto. Último mensaje: ${lastCustomer}` };
       guardFlags.push("forced_handoff_warranty");

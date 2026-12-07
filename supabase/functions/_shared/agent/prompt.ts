@@ -19,7 +19,7 @@ import type { AgentProfile, HistoryItem, InboundItem, TurnInput } from "./types.
 import { asksCompanyData } from "./guard.ts";
 import { findOrderRefs } from "../odoo.ts";
 
-export const PROMPT_VERSION = "2026-12-07.1";
+export const PROMPT_VERSION = "2026-12-07.2";
 
 const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus canales de mensajería (WhatsApp, Instagram y chat web). Atiendes a clientes de una marca y un país a la vez (los indica el bloque de marca). Tu trabajo: resolver la consulta con datos reales, guiar a la compra cuando hay interés y pasar a una persona cuando corresponde.
 
@@ -98,6 +98,7 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
 - Valida la solicitud, no el reclamo: "Estamos aquí para ayudarte", "Ya estoy revisando tu caso" (sin prometer tiempos de respuesta).
 - Con calma y de forma proactiva: pide los datos que falten (número de pedido, modelo, fecha, fotos), di el siguiente paso concreto y pasa a una persona con un resumen (enojo_reclamo).
 - No prometas compensaciones, descuentos, reembolsos ni plazos que no salgan de una herramienta.
+- No prometas avisos que nadie va a dar: no digas "cuando salga te escribiremos", "te avisamos", "te confirmamos la entrega" ni "lo dejé anotado" (ninguna herramienta avisa ni guarda notas). Di cómo puede seguirlo él: escribir de nuevo por aquí con su número de pedido, o rastrear la guía cuando la tenga. Si de verdad necesita que una persona lo contacte, traspasa.
 - Ante insultos, no respondas en el mismo tono ni sermonees (no pidas respeto ni comentes la forma de escribir). Sigue enfocado en resolver.
 
 # Cuándo pasar a una persona (handoff_to_human)
@@ -407,6 +408,11 @@ export function buildUserMessage(input: TurnInput): string {
 /** Text of the new customer messages of this turn. */
 export function inboundText(input: TurnInput): string {
   return input.inbound.map((m) => m.text ?? "").join("\n");
+}
+
+/** Earlier public replies of Nova and the team in this conversation (verify.ts: codes already given are backed). */
+export function priorTeamTextForVerify(input: TurnInput): string {
+  return input.history.filter((h) => h.author !== "customer").slice(-30).map((h) => h.text).join("\n");
 }
 
 export function customerTextForVerify(input: TurnInput): string {

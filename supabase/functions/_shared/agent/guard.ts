@@ -135,7 +135,7 @@ export function quotesVerbatim(reply: string, sources: string[], size = 9, allow
 
 // Words that only exist inside the instructions (handoff reasons, output fields, prompt section names).
 const PROMPT_MARKERS =
-  /\b(bloque de marca|no_reply|mode reply|garantia_reclamo|cambio_o_cancelacion|pedido_no_encontrado|identidad_no_verificada|fuera_de_alcance_repetido|venta_especial|pago_asistido|kb_sin_respuesta|enojo_reclamo|pago_no_reflejado|pide_persona|nota_de_voz_ininteligible|secciones de la base de conocimiento marcadas como internas|datos: solo de las herramientas|privacidad e identidad \(la herramienta)/;
+  /\b(bloque de marca|no_reply|mode reply|garantia_reclamo|cambio_o_cancelacion|pedido_no_encontrado|pedido_atrasado|identidad_no_verificada|fuera_de_alcance_repetido|venta_especial|pago_asistido|kb_sin_respuesta|enojo_reclamo|pago_no_reflejado|pide_persona|nota_de_voz_ininteligible|secciones de la base de conocimiento marcadas como internas|datos: solo de las herramientas|privacidad e identidad \(la herramienta)/;
 
 /** Drops quoted example phrases ("...") so legitimate replies that reuse an example are not taken as a leak. */
 function stripQuoted(s: string): string {

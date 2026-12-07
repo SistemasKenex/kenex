@@ -86,7 +86,7 @@ export async function buildAuditTranscript(db: SupabaseClient, conversationId: s
     ev.push({ at: m.created_at, line: `${who}: ${scrub(String(body)).slice(0, 900)}${extra}` });
   }
   for (const t of tools ?? []) {
-    ev.push({ at: t.created_at, line: `  · Nova consultó ${t.tool}(${scrub(JSON.stringify(t.args ?? {})).slice(0, 160)}) → ${scrub(String(t.result_summary ?? "")).slice(0, 1200)}` });
+    ev.push({ at: t.created_at, line: `  · Nova consultó ${t.tool}(${scrub(JSON.stringify(t.args ?? {})).slice(0, 160)}) → ${scrub(String(t.result_summary ?? "")).slice(0, 2000)}` });
   }
   for (const r of runs ?? []) {
     if (r.outcome === "answered") continue;
@@ -111,21 +111,28 @@ export async function auditConversation(
   let result: AuditResult | null = null;
   let cost = 0;
   let error: string | undefined;
-  try {
-    const resp: any = await client.messages.create({
-      model: AUDIT_MODEL,
-      max_tokens: 1500,
-      system: SYSTEM,
-      messages: [{ role: "user", content: `Señales: ${signals.join(", ") || "ninguna"}\n\n${text}` }],
-      thinking: { type: "adaptive" },
-      output_config: { effort: opts.effort ?? "medium", format: { type: "json_schema", schema: AUDIT_SCHEMA } },
-    } as any);
-    cost = callCostUsd(AUDIT_MODEL, resp.usage);
-    const out = (resp.content ?? []).find((b: any) => b.type === "text")?.text ?? "";
-    result = JSON.parse(out) as AuditResult;
-    if (result.estado === "revisar" && !result.problemas?.length) result.estado = "ok";
-  } catch (e) {
-    error = String((e as Error).message).slice(0, 300);
+  // 4.000 tokens and one retry at low effort: with 1.500 the thinking ate the budget and the JSON came out cut
+  // (4 failed audits on 7-dic; a failed audit is not retried until a new message arrives).
+  for (const effort of [opts.effort ?? "medium", "low"] as const) {
+    try {
+      const resp: any = await client.messages.create({
+        model: AUDIT_MODEL,
+        max_tokens: 4000,
+        system: SYSTEM,
+        messages: [{ role: "user", content: `Señales: ${signals.join(", ") || "ninguna"}\n\n${text}` }],
+        thinking: { type: "adaptive" },
+        output_config: { effort, format: { type: "json_schema", schema: AUDIT_SCHEMA } },
+      } as any);
+      cost += callCostUsd(AUDIT_MODEL, resp.usage);
+      const out = (resp.content ?? []).find((b: any) => b.type === "text")?.text ?? "";
+      result = JSON.parse(out) as AuditResult;
+      if (result.estado === "revisar" && !result.problemas?.length) result.estado = "ok";
+      error = undefined;
+      break;
+    } catch (e) {
+      error = String((e as Error).message).slice(0, 300);
+      result = null;
+    }
   }
   if (opts.save !== false) {
     const { data: conv } = await db.from("conversations").select("country").eq("id", conversationId).maybeSingle();

@@ -55,6 +55,7 @@ export const HANDOFF_REASONS = [
   "pago_no_reflejado",
   "cambio_o_cancelacion",
   "pedido_no_encontrado",
+  "pedido_atrasado", // found, but unconfirmed or without exit past its time (7-dic: 27 handoffs were mislabeled «no encontrado»)
   "identidad_no_verificada",
   "venta_especial", // corporate / wholesale / special discount / unpublished payment method
   "pago_asistido", // Pago Móvil, transferencia, Cashea or cash in USD: an advisor closes the payment (Gabriel, 6-dic)

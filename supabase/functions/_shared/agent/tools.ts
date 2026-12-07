@@ -318,7 +318,9 @@ export class ToolExecutor {
       args: maskArgs(args),
       ok,
       latencyMs: Math.round(performance.now() - t0),
-      summary: content.slice(0, 300),
+      // 2.000, not 300: the auditor (watchdog_audit.ts) reads this, and with 300 it never saw the dispatch data and flagged
+      // ~20 correct «Enviado» answers a day as contradictions (7-dic).
+      summary: content.slice(0, 2000),
       ...(orderLookup ? { orderLookup } : {}),
     });
     return { content, isError: !ok };
@@ -876,7 +878,7 @@ export class ToolExecutor {
         ...this.orderView(order, access),
         ...(await this.orderProducts(order)),
         ...(await this.casheaOrigin(order)),
-        despacho: await this.dispatchView(d),
+        despacho: await this.dispatchView(d, order),
         ...this.statusNote(access),
       },
       orderLookup: this.lookupLog(order.ref, true),
@@ -889,7 +891,7 @@ export class ToolExecutor {
     if ("notFound" in r) return await this.notFound(r.ref!, r.kind);
     const { order } = r as { order: OrderRecord };
     const d = await this.needCommerce().dispatchForOrder(order);
-    return { result: { pedido: order.ref, ...(await this.casheaOrigin(order)), despacho: await this.dispatchView(d) }, orderLookup: this.lookupLog(order.ref, true) };
+    return { result: { pedido: order.ref, ...(await this.casheaOrigin(order)), despacho: await this.dispatchView(d, order) }, orderLookup: this.lookupLog(order.ref, true) };
   }
 
   /**
@@ -927,8 +929,14 @@ export class ToolExecutor {
     const ch = (await this.ports.cashea?.channel?.(order.casheaRef).catch(() => null)) ?? null;
     const label = casheaChannelEs(ch);
     // Both brands have the section «Envíos y delivery de compras en la app de Cashea» (Casio's added 7-dic: same times as Cubitt, Gabriel).
+    // The times go in the note itself: with only the section name Nova told 20 customers to «revisar la sección» instead
+    // of giving the time (7-dic, #1376), and in #1408 used the web store's 24–72 h. Same times for Cubitt and Casio (KB envio-cashea).
     const nota = ch === "IN_APP"
-      ? "Compra hecha en la app de Cashea: para plazos de salida, delivery y retiro usa «Envíos y delivery de compras en la app de Cashea», no los tiempos de la tienda en línea."
+      ? "Compra hecha en la app de Cashea. Plazos de la app (no los de la tienda en línea): sale del almacén en 3 a 5 días hábiles (puede variar según el volumen); " +
+        "la guía se activa de 24 a 72 horas después de que el paquete llega a la agencia y la entrega tarda de 3 a 5 días hábiles según la distancia; " +
+        "delivery solo en Caracas de 9:30 a. m. a 3:00 p. m., con motorizado que asigna Cashea; retiro solo en la sede de Boleíta. " +
+        "Da el plazo que aplique directamente: no le pidas al cliente que revise una sección ni nombres secciones de la base de conocimiento. " +
+        "Di en tu respuesta que es una compra hecha en la app de Cashea: los turnos siguientes no ven esta nota y tienen que saber que aplican los plazos de la app."
       : ch === "WEB_CHECKOUT"
       ? "Compra en la tienda en línea pagada con Cashea: aplican los tiempos de envío de la tienda en línea."
       : null;
@@ -1007,11 +1015,11 @@ export class ToolExecutor {
     if (!id.verifiedRefs.includes(order.ref)) id.verifiedRefs.push(order.ref);
     if (order.partnerId && !id.partnerIds.includes(order.partnerId)) id.partnerIds.push(order.partnerId);
     const d = await commerce.dispatchForOrder(order);
-    return { result: { resultado: "verificado", ...this.orderView(order, "full"), despacho: await this.dispatchView(d) }, orderLookup };
+    return { result: { resultado: "verificado", ...this.orderView(order, "full"), despacho: await this.dispatchView(d, order) }, orderLookup };
   }
 
   /** Dispatch rows for the model. Cashea: the MRW number is read from the label photo (Odoo keeps the Cashea code). */
-  private async dispatchView(d: Awaited<ReturnType<NonNullable<AgentPorts["commerce"]>["dispatchForOrder"]>>) {
+  private async dispatchView(d: Awaited<ReturnType<NonNullable<AgentPorts["commerce"]>["dispatchForOrder"]>>, order?: OrderRecord) {
     if (d.dispatches.length) {
       return await Promise.all(d.dispatches.slice(0, 3).map(async (x) => {
         const cashea = !!x.trackingCode && /^CS-/i.test(x.trackingCode);
@@ -1071,6 +1079,17 @@ export class ToolExecutor {
       const p = d.pickings[0];
       const estado = p.state === "done" ? "despachado desde el almacén" : p.state === "cancel" ? "salida anulada" : "en preparación";
       return [{ estado_envio: estado, fecha: p.doneDate ?? p.scheduledDate }];
+    }
+    // An unconfirmed order (Odoo draft/sent) is not «en preparación»: Nova said «está por confirmar… así que está en
+    // preparación» in 10 conversations on 7-dic (#1333, 1343, 1351…). Past 5 business days it goes to a person.
+    if (order && (order.state === "draft" || order.state === "sent")) {
+      const late = order.date ? businessDaysSince(order.date, this.input.now) > 5 : false;
+      return [{
+        estado_envio: "pendiente de confirmación: el pedido todavía no está confirmado, así que no ha pasado a preparación ni tiene despacho",
+        nota: late
+          ? "Lleva más de 5 días hábiles sin confirmar. Dilo así, sin decir que está en preparación ni dar plazos de salida, y traspasa con handoff_to_human (pedido_atrasado) con el número del pedido."
+          : "Dilo así: pendiente de confirmación. No digas que está en preparación ni prometas fecha de salida.",
+      }];
     }
     return [{ estado_envio: "aún sin despacho registrado (en preparación)" }];
   }
@@ -1218,4 +1237,17 @@ function shortDetail(detail: string): string {
   if (flat.length <= 280) return flat;
   const cut = flat.slice(0, 280);
   return cut.slice(0, Math.max(cut.lastIndexOf(" "), 200)) + "…";
+}
+
+/** Business days (Mon–Fri) from an order date (YYYY-MM-DD or ISO) to now, Caracas calendar. */
+export function businessDaysSince(date: string, now: Date): number {
+  const day = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const start = day(new Date(Date.parse(date.length === 10 ? `${date}T12:00:00Z` : date) - 4 * 3_600_000));
+  const end = day(new Date(now.getTime() - 4 * 3_600_000));
+  let n = 0;
+  for (let t = start.getTime() + 86_400_000; t <= end.getTime(); t += 86_400_000) {
+    const wd = new Date(t).getUTCDay();
+    if (wd !== 0 && wd !== 6) n++;
+  }
+  return n;
 }
