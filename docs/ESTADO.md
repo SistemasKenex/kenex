@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 7-dic-2026, 10:30 a. m. Caracas. Migraciones aplicadas hasta **0460** (0440–0460 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
+Corte: 7-dic-2026, 2:30 p. m. Caracas. Migraciones aplicadas hasta **0461** (0440–0461 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -30,6 +30,10 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
   - `tiendas.md` («envío gratis en compras mayores a USD 100», «3 a 5 días hábiles») choca con `envios.md` («USD 100 o más», «el mismo día en Caracas»).
   - Casio no tiene sección de envíos para compras en la app de Cashea.
   - `casio/tiendas.md` dice que no se den horarios de tiendas, pero `reparaciones.md` los publica.
+
+### 7-dic, 2:30 p. m.: productos del pedido (#1266) y encuesta con pregunta abierta (#1204)
+- **#1266, «¿de qué color son los audífonos de mi pedido?»:** Nova solo recibía estado y despacho; buscó en el catálogo y le ofreció comprarlos. Ahora `odoo_order_by_ref` trae `productos` (líneas de `sale.order.line`, agregado a la lista de modelos de solo lectura, o `pos.order.line`; sin líneas de envío) nombrados desde el SKU del catálogo (`bySku`) con su color, sin precios. Regla de postventa en el prompt (PROMPT_VERSION 2026-12-07.1). Colores de Cubitt sin español: Rosewood = rosado claro (visto en la foto), Burgundy/Maroon = vinotinto, Champagne, Terracotta, Espresso, Mauve, Gun Metal; el conteo de colores usa el nombre original. Probado en vivo. Por pedido de Gabriel se le escribió a Cesar como Nova con el color y la guía 303101610000488 (salió el 7-dic 12:38 p. m.), con la foto.
+- **#1204, encuesta tras una pregunta sin respuesta (0461):** la asesora preguntó «¿cambiar el color o cancelar?», la conversación se cerró 1 h después (sin cambio de etapa: parece el botón viejo «Resolver» de una pestaña sin recargar) y la encuesta salió 10 min después. `csat_dispatch` ahora espera (hasta 24 h) si el último texto público es una pregunta del equipo que no es de cortesía (`kenex_meta.asks_customer`). Probado con un bloque revertido. Pendiente de fondo: el cliente del chat web no se entera de una respuesta si ya cerró el chat (aviso por WhatsApp cuando estén los tokens de Meta).
 
 ### 7-dic, 10:30 a. m.: vigilante, Cashea por API y repaso de todas las conversaciones, en producción
 Migraciones **0459** (vigilante + espejo de Cashea) y **0460** (encuesta en espera) aplicadas con `supa_sql.py`, fuera del registro de `migrate.py`. Funciones desplegadas: agent-turn y webchat (`--no-verify-jwt`), commerce-lookup, analytics-jobs, csat-insights y **guardian**, que es nueva y lleva JWT con secreto interno. Para desplegar se usa `npx -y supabase@latest functions deploy <f> --project-ref pfmorgdfdalskqetysax --use-api --yes`, porque la CLI no está enlazada.
