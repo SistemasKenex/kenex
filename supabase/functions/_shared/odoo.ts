@@ -209,7 +209,8 @@ export interface ParsedOrderRef {
 /** Normalizes what a customer types: "scu 30123", "#SCA-9200", "s75151", "Orden 12806-018-0089". */
 export function parseOrderRef(input: string | null | undefined): ParsedOrderRef | null {
   if (!input) return null;
-  const raw = input.trim().toUpperCase();
+  // "1️⃣SCU 29995" (conv 1244, 6-dic): keycap emojis carry a digit, so they go first; then any other symbol or emoji.
+  const raw = input.replace(/[0-9#*]️?⃣/gu, " ").replace(/[^\p{L}\p{N}\s#\-_.,$]/gu, " ").trim().toUpperCase();
   const pos = raw.match(/(\d{5})\s*-\s*(\d{3})\s*-\s*(\d{4})/);
   if (pos) return { kind: "pos", ref: `Orden ${pos[1]}-${pos[2]}-${pos[3]}` };
   const compact = raw.replace(/[\s#\-_.]/g, "");

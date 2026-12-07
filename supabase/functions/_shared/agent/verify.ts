@@ -164,6 +164,22 @@ export const FAULT_ADMISSION = new RegExp(
 // "No tenemos pesas" with no catalog search: the brand list in the prompt is not the whole catalog (Gabriel, 6-dic).
 const DENIES_PRODUCT =
   /\bno\s+(tenemos|manejamos|vendemos|trabajamos|contamos con)\b|\bno\s+(es|son)\s+(un producto|productos?)\s+(que|de)\b|\bsolo\s+(manejamos|vendemos|tenemos)\b/i;
+// "Aún no tenemos el número de guía" is about an order, not the catalog (conv 1183, 6-dic): such sentences do not count.
+const NOT_ABOUT_PRODUCTS =
+  /\b(gu[ií]a|rastreo|tracking|pedido|orden|env[ií]o|despacho|factura|registro|informaci[oó]n|datos?|fecha|horario|confirmaci[oó]n|tienda f[ií]sica|sede|sucursal|n[uú]mero)\b/i;
+
+/** Sentences that deny a product (not order data) and so need a catalog search first. */
+function deniesProduct(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+|\n+/).some((s) => DENIES_PRODUCT.test(s) && !NOT_ABOUT_PRODUCTS.test(s));
+}
+
+// "Tu pedido aún no ha sido enviado": a negation between the noun and the status is fine when the evidence does not say
+// it happened (conv 1183, 6-dic); it is flagged only when the evidence says it did.
+const NEGATION_BETWEEN = /(^|[^\p{L}])no([^\p{L}]|$)/iu;
+
+// A reply that asks the customer something (the order number, which model…) legitimately waits for the answer:
+// "Vamos a revisar tu pedido. ¿Me compartes el número?" is not a broken promise (conv 1245, 6-dic).
+const ASKS_CUSTOMER = /¿[^?]{3,}\?/;
 
 const PROMISED_LOOKUP =
   /\b(perm[ií]t[ae]me|d[eé]j[ae]me|voy a|vamos a|un momento|ya mismo|enseguida)\b[^.?!\n]{0,20}\b(buscar|revisar|consultar|verificar|confirmar|chequear|averiguar)/i;
@@ -274,9 +290,12 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   for (const m of text.matchAll(STATUS_CLAIM)) {
     const status = foldForSearch(m[2]).replace(/a$/, "o");
     const stem = status.slice(0, -1);
-    if (!evidenceFold.includes(stem)) {
+    const negated = NEGATION_BETWEEN.test(m[0].slice(m[1].length, m[0].length - m[2].length));
+    if (negated ? evidenceFold.includes(stem) : !evidenceFold.includes(stem)) {
       flags.add("unbacked_status");
-      details.push(`Dices que está "${m[2]}", pero ninguna herramienta lo indica.`);
+      details.push(negated
+        ? `Dices que no está "${m[2]}", pero la herramienta indica otra cosa: usa el estado que devolvió.`
+        : `Dices que está "${m[2]}", pero ninguna herramienta lo indica.`);
     }
   }
   for (const m of text.matchAll(DELIVERY_PROMISE)) {
@@ -314,13 +333,13 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   }
 
   // 8a. Announcing a lookup without doing it ("permítame buscar…" and the turn ends)
-  if ((ctx.toolsUsed ?? 1) === 0 && (PROMISED_LOOKUP.test(text) || PROMISED_LOOKUP_2.test(text))) {
+  if ((ctx.toolsUsed ?? 1) === 0 && !ASKS_CUSTOMER.test(text) && (PROMISED_LOOKUP.test(text) || PROMISED_LOOKUP_2.test(text))) {
     flags.add("promised_without_tool");
     details.push("Dijiste que ibas a buscar o revisar algo, pero no llamaste ninguna herramienta. Llámala ahora y responde con el resultado.");
   }
 
   // 8a'. Saying we don't sell something without searching the catalog
-  if (ctx.catalogSearched === false && DENIES_PRODUCT.test(text)) {
+  if (ctx.catalogSearched === false && deniesProduct(text)) {
     flags.add("denied_without_catalog");
     details.push("Dijiste que no tenemos o no manejamos algo sin buscarlo. Llama catalog_search con lo que pidió el cliente (también sinónimos) y responde con lo que encuentres; si sale agotado, di que está agotado, no que no lo vendemos.");
   }

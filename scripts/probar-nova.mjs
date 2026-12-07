@@ -9,9 +9,17 @@ const s = await call({ action: 'start', slug: 'cubitt-ve' });
 if (!s.session_token) { console.log('start', s); process.exit(1); }
 await sql(`update public.conversations set labels = array_append(coalesce(labels,'{}'),'test') where id = '${s.conversation_id}';`);
 let after = null;
-for (const [i, p] of preguntas.entries()) {
-  await call({ action: 'send', session_token: s.session_token, client_msg_id: crypto.randomUUID(), text: p });
-  console.log('\n> CLIENTE:', p);
+// A question that starts with ">>" is sent 3 s after the previous one without waiting for Nova (lands while the model
+// is answering; conv 1244, 6-dic).
+for (const [i, raw] of preguntas.entries()) {
+  if (raw.startsWith('>>')) continue; // already sent with its group
+  const group = [raw];
+  for (let j = i + 1; preguntas[j]?.startsWith('>>'); j++) group.push(preguntas[j].slice(2).trim());
+  for (const [k, p] of group.entries()) {
+    if (k) await new Promise((r) => setTimeout(r, 3000));
+    await call({ action: 'send', session_token: s.session_token, client_msg_id: crypto.randomUUID(), text: p });
+    console.log('\n> CLIENTE:', p);
+  }
   const t0 = Date.now(); let got = false;
   while (Date.now() - t0 < 90000 && !(got && Date.now() - t0 > 25000)) {
     await new Promise((r) => setTimeout(r, 3000));

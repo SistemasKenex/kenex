@@ -2,9 +2,9 @@
 import type { Brand, CatalogFilters, CatalogItem } from "../catalog.ts";
 import { familySiblings, searchCatalog } from "../catalog.ts";
 import { loadCatalog } from "../catalog_db.ts";
-import { type LiveVariant, liveCheckVariant, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES, type StoreConfig } from "../shopify.ts";
+import { type LiveVariant, liveCheckVariant, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES, type StoreConfig, webOrderNameByCasheaId } from "../shopify.ts";
 import { serviceClient } from "../supa.ts";
-import type { CartPort, CartView, CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
+import type { CartPort, CartView, CatalogPort, FxPort, KbHit, KbPort, Vertical, WebOrdersPort } from "./types.ts";
 import { cartChange, cartView } from "../cart.ts";
 
 /**
@@ -30,6 +30,27 @@ export function shopifyFor(store: StoreConfig): ShopifyReadOnlyClient | null {
     }
   }
   return shopifyClients.get(store.envPrefix)!;
+}
+
+/** Web orders of the country's stores (the conversation's brand first: a customer may ask about the other brand). */
+export class ShopifyWebOrdersPort implements WebOrdersPort {
+  constructor(private country: string, private brand: Brand) {}
+  async nameByCasheaId(casheaId: string): Promise<string | null> {
+    const stores = Object.values(STORES)
+      .filter((s) => s.country === this.country)
+      .sort((a, b) => Number(b.brand === this.brand) - Number(a.brand === this.brand));
+    for (const store of stores) {
+      const c = shopifyFor(store);
+      if (!c) continue;
+      try {
+        const name = await webOrderNameByCasheaId(c, casheaId);
+        if (name) return name;
+      } catch (e) {
+        console.warn(`pedido web por Cashea no disponible (${store.envPrefix}):`, (e as Error).message);
+      }
+    }
+    return null;
+  }
 }
 
 export class DbCatalogPort implements CatalogPort {

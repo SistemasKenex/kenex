@@ -2,7 +2,7 @@ import { assert, assertEquals, assertFalse, assertThrows } from "@std/assert";
 import { normalizePhoneVE } from "./phone.ts";
 import { docLast4Matches, maskName } from "./mask.ts";
 import { guardOdooCall, OdooForbidden, parseOrderRef, findOrderRefs, odooDateToLocal } from "./odoo.ts";
-import { cartLink, guardShopifyDoc, jpegImageUrl, ShopifyForbidden, STORES, shopifyCredentialsFromEnv } from "./shopify.ts";
+import { cartLink, guardShopifyDoc, jpegImageUrl, noteHasCasheaId, ShopifyForbidden, STORES, shopifyCredentialsFromEnv } from "./shopify.ts";
 import { colorToEs, compatibilityOf, expandQuery, extractModelCodes, familyCode, fitsModel, modelNorm, parseWater, waterLabelEs } from "./catalog.ts";
 import { sanitizeUntrusted } from "./text.ts";
 
@@ -40,8 +40,21 @@ Deno.test("order refs: what customers type", () => {
   assertEquals(parseOrderRef("s75151")?.ref, "S75151");
   assertEquals(parseOrderRef("Orden 12806-018-0089")?.ref, "Orden 12806-018-0089");
   assertEquals(parseOrderRef("hola"), null);
+  // keycap emoji before the number (conv 1244, 6-dic)
+  assertEquals(parseOrderRef("1️⃣SCU 29995")?.ref, "SCU29995");
+  assertEquals(parseOrderRef("👉 S75151")?.ref, "S75151");
+  assertEquals(parseOrderRef("2️⃣ 255963589")?.ref, "255963589");
   assertEquals(findOrderRefs("mi pedido es el SCU-29382 y el sca 9170"), ["SCU29382", "SCA9170"]);
   assertEquals(odooDateToLocal("2026-12-01 02:30:00"), "2026-11-30");
+});
+
+Deno.test("shopify: Cashea id of a web order is read from the note (conv 1251)", () => {
+  const note = "envio: MRW retiro en agencia, referencia: 556303, cashea_order_id: 255963589, cashea_store_order_id: 255963589, guia MRW: 303100709001307";
+  assert(noteHasCasheaId(note, "255963589"));
+  assertFalse(noteHasCasheaId(note, "25596358"));
+  assertFalse(noteHasCasheaId("referencia: 255963589", "255963589"));
+  assertFalse(noteHasCasheaId(null, "255963589"));
+  guardShopifyDoc("query WebOrderByText($q: String!) { orders(first: 5, query: $q) { nodes { name note } } }", { q: "255963589" });
 });
 
 Deno.test("shopify guard: rejects mutations and big pages", () => {

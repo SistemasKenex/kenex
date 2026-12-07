@@ -136,6 +136,30 @@ Deno.test("verify: announcing a search without a tool is flagged (conv 1152)", (
   assertFalse(verifyReply("Tenemos el Tumbler de 40 oz. ¿Te lo muestro?", ctx).flags.includes("promised_without_tool"));
 });
 
+Deno.test("verify: asking for the order number is not a broken promise (conv 1245)", () => {
+  const ctx = { channel: "webchat" as const, evidence: [], customerText: "Revisar un pedido", now: new Date(), timezone: "America/Caracas", toolsUsed: 0 };
+  for (const t of [
+    "¡Claro! Vamos a revisar tu pedido. ¿Me compartes el número de pedido? Puede empezar con SCU, SCA o S.",
+    "Déjame revisarlo. ¿Me indicas el número de orden de Cashea?",
+  ]) {
+    assertFalse(verifyReply(t, ctx).flags.includes("promised_without_tool"), t);
+  }
+  assert(verifyReply("Vamos a revisar tu pedido. Un momento.", ctx).flags.includes("promised_without_tool"));
+});
+
+Deno.test("verify: order data sentences are not product denials; negated status is fine (conv 1183)", () => {
+  const ev = ['{"pedido":"S73840","estado":"confirmado","despacho":[{"agencia":"MRW CASHEA","guia":null,"estado_envio":"Pendiente"}]}'];
+  const ctx = { channel: "webchat" as const, evidence: ev, customerText: "256855612", now: new Date(), timezone: "America/Caracas", toolsUsed: 1, catalogSearched: false };
+  const ok = "Tu pedido S73840 está confirmado y en preparación para envío por MRW. Aún no tenemos el número de guía; tu pedido todavía no ha sido enviado.";
+  assertEquals(verifyReply(ok, ctx).flags, []);
+  // a real product denial still needs the catalog
+  assert(verifyReply("No tenemos relojes de pared.", ctx).flags.includes("denied_without_catalog"));
+  // a negation is wrong when the evidence says it happened
+  const sent = { ...ctx, evidence: ['{"despacho":[{"estado_envio":"Enviado"}]}'] };
+  assert(verifyReply("Tu pedido aún no ha sido enviado.", sent).flags.includes("unbacked_status"));
+  assertFalse(verifyReply("Tu pedido fue enviado por MRW.", sent).flags.includes("unbacked_status"));
+});
+
 Deno.test("verify: unbacked price, link, code, status are flagged", () => {
   const ctx = { channel: "webchat" as const, evidence: ['{"precio_usd":59,"link":"https://cubitt.com.ve/cart/222:1?utm_source=kenex"}'], customerText: "", now: new Date(), timezone: "America/Caracas" };
   assert(verifyReply("Cuesta $59. Aquí su link: https://cubitt.com.ve/cart/222:1?utm_source=kenex", ctx).ok);
@@ -319,6 +343,60 @@ Deno.test("orders: shipping-label photo + MRW number read from the label (Cashea
   ]);
   const r2 = await new HaikuAgentEngine({ client: c2 }).runTurn(input("¿me repites la guía?", { sentLabels: [10924] }), p, PROFILE);
   assertEquals(r2.reply?.labels, []);
+});
+
+Deno.test("orders: free text in Odoo's «Guía» is not given as the tracking; the label is read (conv 1246)", async () => {
+  const { plausibleTracking } = await import("./tools.ts");
+  assert(plausibleTracking("303100511000463"));
+  assert(plausibleTracking("3031-0051-1000"));
+  assertFalse(plausibleTracking("audifonos"));
+  assertFalse(plausibleTracking("dia lunes"));
+  const order = {
+    id: 2, ref: "S70435", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-11-28", brand: [], invoiceStatus: "no",
+    invoiceStatusEs: "sin facturar", amountTotal: 40, currency: "USD", dispatchIds: [6968], invoiceIds: [], kind: "odoo_sale", casheaRef: "254919424",
+  };
+  const commerce: CommercePort = {
+    ...commerceStub,
+    findOrderByRef: () => Promise.resolve(order as any),
+    dispatchForOrder: () => Promise.resolve({
+      dispatches: [{ id: 6968, agency: "MRW", category: "Nacional", trackingCode: "audifonos", status: "Enviado", date: "2026-11-28",
+        labelAt: "2026-11-29 08:51", labelAtUtc: "2026-11-29T12:51:00.000Z", shipped: true }],
+      pickings: [],
+    } as any),
+  };
+  const asked: number[] = [];
+  const labels = { trackingNumber: (d: { id: number }) => (asked.push(d.id), Promise.resolve("303100511000463")) };
+  const c = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "254919424" }),
+    final({ text: "Tu pedido salió por MRW. Tu guía es 303100511000463.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("254919424"), { ...ports(), commerce, labels }, PROFILE);
+  assertEquals(asked, [6968]);
+  assert(r.toolCalls[0].summary.includes("303100511000463"));
+  assertFalse(r.toolCalls[0].summary.includes("audifonos"));
+  assertEquals(r.reply?.labels?.[0]?.tracking, "303100511000463");
+});
+
+Deno.test("orders: Cashea number of a web purchase is found through the Shopify note (conv 1251)", async () => {
+  const web = {
+    id: 78315, ref: "SCU29441", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-11-29", brand: [], invoiceStatus: "no",
+    invoiceStatusEs: "sin facturar", amountTotal: 29, currency: "USD", dispatchIds: [], invoiceIds: [], kind: "shopify_cubitt",
+  };
+  const asked: string[] = [];
+  const commerce: CommercePort = {
+    ...commerceStub,
+    findOrderByRef: (ref: string) => (asked.push(ref), Promise.resolve(ref === "SCU29441" ? web as any : null)),
+  };
+  const webOrders = { nameByCasheaId: (id: string) => Promise.resolve(id === "255963589" ? "SCU29441" : null) };
+  const c = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "255963589" }),
+    final({ text: "Encontré tu pedido SCU29441: está confirmado.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("255963589"), { ...ports(), commerce, webOrders }, PROFILE);
+  assertEquals(asked, ["255963589", "SCU29441"]);
+  assert(r.toolCalls[0].summary.includes("SCU29441"));
+  assert(r.toolCalls[0].summary.includes("255963589")); // orden_cashea
+  assertEquals(r.outcome, "answered");
 });
 
 Deno.test("orders: label picking and the double reading of the tracking number", async () => {

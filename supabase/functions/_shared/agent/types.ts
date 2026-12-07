@@ -239,6 +239,12 @@ export interface LabelPort {
   trackingNumber(d: { id: number; labelAtUtc: string }): Promise<string | null>;
 }
 
+/** Web orders (Shopify, read only): the Cashea number of a web purchase only lives in the order note (conv 1251, 6-dic). */
+export interface WebOrdersPort {
+  /** Order name (SCU…/SCA…) whose note carries this Cashea order id, or null. */
+  nameByCasheaId(casheaId: string): Promise<string | null>;
+}
+
 export interface KbPort {
   search(query: string, opts: { country: string; brand: Brand; vertical?: Vertical | null; limit?: number }): Promise<KbHit[]>;
 }
@@ -255,6 +261,7 @@ export interface AgentPorts {
   fx?: FxPort;
   cart?: CartPort;
   labels?: LabelPort;
+  webOrders?: WebOrdersPort;
 }
 
 export interface CartLine {

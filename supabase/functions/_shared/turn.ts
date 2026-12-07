@@ -1,6 +1,6 @@
 // One agent turn against the database: context → engine → one transactional save (motor_save_turn).
 import { HaikuAgentEngine } from "./agent/engine.ts";
-import { CtxFxPort, DbCartPort, DbCatalogPort, DbKbPort, kbAssetUrl, usableRate } from "./agent/ports_db.ts";
+import { CtxFxPort, DbCartPort, DbCatalogPort, DbKbPort, kbAssetUrl, ShopifyWebOrdersPort, usableRate } from "./agent/ports_db.ts";
 import type { AgentPorts, AgentProfile, HistoryItem, IdentityState, InboundItem, TurnInput, TurnResult } from "./agent/types.ts";
 import type { Brand } from "./catalog.ts";
 import { type OdooCommerce, odooFromEnv } from "./odoo.ts";
@@ -177,7 +177,9 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     return { conversationId, outcome: "skipped", skipped: "no_new_messages" };
   }
 
-  const base = { conversation_id: conversationId, due_at: dueAt, odoo_connection_id: ctx.odoo_connection_id ?? null };
+  // seen_until (0458): the last inbound this run reads; anything sent while the model thinks stays new for the next turn.
+  const seenUntil = fresh.map((m) => String(m.created_at)).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
+  const base = { conversation_id: conversationId, due_at: dueAt, odoo_connection_id: ctx.odoo_connection_id ?? null, seen_until: seenUntil };
 
   // Kill switches: global, country, inbox. The conversation goes to people instead.
   const sw = ctx.switches ?? {};
@@ -304,6 +306,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     kb: new DbKbPort(),
     fx: new CtxFxPort(usableRate(ctx.fx)),
     cart: new DbCartPort(conversationId, conv.country, conv.brand),
+    webOrders: new ShopifyWebOrdersPort(conv.country, conv.brand),
   };
 
   engine ??= new HaikuAgentEngine({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });

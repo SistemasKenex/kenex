@@ -486,6 +486,29 @@ export async function liveCheckVariant(client: ShopifyReadOnlyClient, store: Sto
   };
 }
 
+const WEB_ORDER_BY_TEXT_QUERY = `query WebOrderByText($q: String!) {
+  orders(first: 5, query: $q, sortKey: CREATED_AT, reverse: true) { nodes { name note } }
+}`;
+
+/** The Cashea order id written by the checkout app in the order note ("cashea_order_id: 255963589, …"). */
+export function noteHasCasheaId(note: string | null | undefined, casheaId: string): boolean {
+  if (!note) return false;
+  return new RegExp(`cashea_(?:store_)?order_id:\\s*${casheaId}(?!\\d)`, "i").test(note);
+}
+
+/**
+ * Web order paid with Cashea, found by the Cashea number (conv 1251, 6-dic): Odoo's web orders never carry
+ * csh_order_id (0 of 2.266 SCU since 1-nov); the number only lives in the Shopify order note. Read only.
+ * Returns the order name (SCU…/SCA…), which is Odoo's client_order_ref.
+ */
+export async function webOrderNameByCasheaId(client: ShopifyReadOnlyClient, casheaId: string): Promise<string | null> {
+  const id = casheaId.replace(/\D/g, "");
+  if (id.length < 8 || id.length > 10) return null;
+  const data: any = await client.query(WEB_ORDER_BY_TEXT_QUERY, { q: id });
+  const hit = (data?.orders?.nodes ?? []).find((n: any) => noteHasCasheaId(n?.note, id));
+  return hit?.name ? String(hit.name).replace(/^#/, "") : null;
+}
+
 // ── links and images ───────────────────────────────────────────────────────
 
 export interface CartItem {

@@ -727,13 +727,28 @@ export class ToolExecutor {
     return { result: { pedidos: list.map((o) => this.orderView(o, this.access(o) === "full" ? "full" : "status")) }, orderLookup };
   }
 
+  /**
+   * Odoo order by customer-facing number. A Cashea number of a web purchase is not in Odoo (web orders have no
+   * csh_order_id): the Shopify order note has it, and its SCU/SCA name is the Odoo order (conv 1251, 6-dic).
+   */
+  private async findOrder(parsed: { kind: string; ref: string }): Promise<OrderRecord | null> {
+    const commerce = this.needCommerce();
+    const order = await commerce.findOrderByRef(parsed.ref);
+    if (order || parsed.kind !== "cashea" || !this.ports.webOrders) return order;
+    const name = await this.ports.webOrders.nameByCasheaId(parsed.ref).catch(() => null);
+    const web = name ? await commerce.findOrderByRef(name) : null;
+    if (!web) return null;
+    this.state.guardNotes.push("pedido_web_por_cashea");
+    return { ...web, casheaRef: parsed.ref };
+  }
+
   /** The order number is enough to look an order up (Gabriel 5-dic-2026): search first, verify only for sensitive data. */
   private async loadOrder(ref: string) {
     const parsed = parseOrderRef(ref);
     if (!parsed) {
       return { error: { error: "Número de pedido con formato no reconocido (ejemplos: SCU30123, SCA9200, S75151 o el número de orden de Cashea de 9 dígitos). Pide que lo revise." } as ToolResult };
     }
-    const order = await this.needCommerce().findOrderByRef(parsed.ref);
+    const order = await this.findOrder(parsed);
     const access = order ? this.access(order) : null;
     // Vigilante (guard.ts): order numbers are sequential; past the cap a new unverified number needs verification,
     // and the answer is the same whether the order exists or not (no enumeration of other customers' orders).
@@ -840,7 +855,7 @@ export class ToolExecutor {
     if (!id.verifiedRefs.length && !(id.humanVerified && id.partnerIds.length)) {
       return { result: this.verifyInstruction(), orderLookup: this.lookupLog(parsed.ref, false) };
     }
-    const order = await this.needCommerce().findOrderByRef(parsed.ref);
+    const order = await this.findOrder(parsed);
     if (!order) return { result: this.notFoundResult(parsed.ref), orderLookup: this.lookupLog(parsed.ref, false) };
     if (this.access(order) !== "full") return { result: this.verifyInstruction(), orderLookup: this.lookupLog(parsed.ref, false) };
     const inv = await this.needCommerce().invoiceStatus(order);
@@ -884,7 +899,7 @@ export class ToolExecutor {
       return { result: { resultado: "faltan_datos", pide: falta, intentos_fallidos: id.failedAttempts } };
     }
     const commerce = this.needCommerce();
-    const order = await commerce.findOrderByRef(parsed.ref);
+    const order = await this.findOrder(parsed);
     const ok = order ? await commerce.verifyDocLast4(order, digits) : false;
     const orderLookup = { query: { ref: parsed.ref, factor: "doc_last4" }, identityLevel: id.level, found: !!order };
     if (!order || !ok) {
@@ -913,19 +928,21 @@ export class ToolExecutor {
     if (d.dispatches.length) {
       return await Promise.all(d.dispatches.slice(0, 3).map(async (x) => {
         const cashea = !!x.trackingCode && /^CS-/i.test(x.trackingCode);
+        // Free text typed in Odoo's «Guía» ("audifonos", "dia lunes", an agency office): not a tracking number (conv 1246).
+        const bogus = !!x.trackingCode && !cashea && !plausibleTracking(x.trackingCode);
         let mrw: string | null = null;
-        if (x.labelAtUtc && this.ports.labels && (cashea || !x.trackingCode)) {
+        if (x.labelAtUtc && this.ports.labels && (cashea || bogus || !x.trackingCode)) {
           mrw = await this.ports.labels.trackingNumber({ id: x.id, labelAtUtc: x.labelAtUtc }).catch(() => null);
         }
-        const guia = mrw ?? (cashea ? null : x.trackingCode);
+        const guia = mrw ?? (cashea || bogus ? null : x.trackingCode);
         const already = (this.input.sentLabels ?? []).includes(x.id);
         if (x.labelAtUtc) {
           this.state.labelCandidates.push({
             dispatchId: x.id,
             labelAtUtc: x.labelAtUtc,
             agency: x.agency,
-            tracking: guia ?? x.trackingCode,
-            numbers: [guia, x.trackingCode].filter((n): n is string => !!n),
+            tracking: guia ?? (bogus ? null : x.trackingCode),
+            numbers: [guia, bogus ? null : x.trackingCode].filter((n): n is string => !!n),
           });
         }
         return {
@@ -940,10 +957,17 @@ export class ToolExecutor {
             ? { foto_guia: already ? "ya se le envió en esta conversación" : "se adjunta sola al mensaje en el que des la guía" }
             : {}),
           nota: [
-            x.status === "Enviado" ? "Salió por la agencia; no afirmes que ya fue entregado." : null,
+            x.status === "Enviado" ? "Salió por la agencia; no digas que ya llegó." : null,
             x.labelAt ? "La fecha en que salió es fecha_salida (cuando se cargó la guía); fecha_registro es solo cuando se registró el despacho." : null,
             cashea && guia ? "guia es el número de rastreo de MRW (impreso en la guía); codigo_cashea es la referencia de Cashea, no sirve para rastrear en MRW." : null,
-            cashea && !guia ? "No se pudo leer el número de MRW: da codigo_cashea como referencia de Cashea y di que en la foto de la guía está el número de rastreo de MRW." : null,
+            // label uploaded but unreadable: the number is on the photo, which goes with the reply
+            cashea && !guia && x.labelAt ? "No se pudo leer el número de MRW: da codigo_cashea como referencia de Cashea y di que en la foto de la guía está el número de rastreo de MRW." : null,
+            // no label yet (conv 1183, 6-dic): there is no photo and no MRW number; do not promise either
+            !guia && !x.labelAt && x.status !== "Enviado" && SHIPPING_AGENCY.test(x.agency ?? "")
+              ? "Todavía no se ha cargado la guía de envío: el despacho está registrado y en preparación, aún no salió. Dilo así, sin número de guía y sin hablar de una foto; el número de rastreo estará disponible cuando salga. No digas que «no tenemos» la guía."
+              : null,
+            bogus && !guia && x.labelAt ? "El número de guía no se pudo leer: di que el número de rastreo está en la foto de la guía que se adjunta." : null,
+            bogus && !guia && !x.labelAt && x.status === "Enviado" ? "El número de guía no está disponible: si lo pide, ofrece pasarlo con una persona del equipo (handoff_to_human)." : null,
           ].filter(Boolean).join(" ") || undefined,
         };
       }));
@@ -1033,6 +1057,14 @@ const normCode = (x: string) => x.toUpperCase().replace(/[^0-9A-Z]/g, "");
  * Label photos to attach: a dispatch looked up this turn whose guide number (MRW or Cashea code) is in the reply,
  * or the only one when the reply talks about the guide without the number. Never one already sent recently.
  */
+/** Courier agencies that print a tracking label (internal deliveries and apps have none). */
+const SHIPPING_AGENCY = /\b(mrw|zoom|tealca|domesa)\b/i;
+
+/** A real tracking number has a run of digits (MRW: 15). Odoo's «Guía» sometimes holds free text: "audifonos", "dia lunes". */
+export function plausibleTracking(code: string | null | undefined): boolean {
+  return /\d{6,}/.test(String(code ?? "").replace(/[\s.-]/g, ""));
+}
+
 export function pickLabels(text: string, candidates: Array<LabelRef & { numbers: string[] }>, sent: number[] = []): LabelRef[] {
   const fresh = candidates.filter((c, i) => !sent.includes(c.dispatchId) && candidates.findIndex((x) => x.dispatchId === c.dispatchId) === i);
   if (!fresh.length) return [];
