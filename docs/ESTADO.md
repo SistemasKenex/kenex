@@ -10,6 +10,25 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 7-dic, 6 p. m.: repaso del día y arreglos (0462, 604b8f0 y 9396a4d, en producción)
+Un repaso del día con IA, en solo lectura, revisó 367 conversaciones reales. Nova estuvo estable (0 errores, US$ 1,20). El cuello de botella fue humano: en la cola Pedidos y postventa solo están Elillis y Jesmir, y Jesmir tuvo 8 conversaciones asignadas sin escribir; quedaron 91 clientes esperando. Gabriel pidió el mensaje para Kenex (enviado por él) y **no reasignar**.
+- **Encabezado móvil** (604b8f0): cabe en todos los anchos. En el teléfono, el «Ticket» de Boosty va en el menú del avatar. Medir con `web/tests/tutoriales/out/header-movil.mjs` y `hdr-desk.mjs`.
+- **0462**, aplicada con `supa_sql.py`:
+  - eventos `cerrada_sin_atender` (con skip de encuesta `sin_atencion_humana`) y `asesor_sin_responder` (`settings.advisor_idle_minutes` = 30, solo en horario);
+  - `team_popups()` para todo el equipo (`TeamPopups.tsx`);
+  - `kenex_meta.is_complaint` (en la auditoría, y un reclamo no cuenta como silencio a propósito);
+  - `asks_customer` v2, medido: 4 más de 58 encuestas, todas correctas.
+- **Nova** (PROMPT_VERSION 2026-12-07.2):
+  - «pendiente de confirmación» para órdenes en draft o sent, con traspaso `pedido_atrasado` pasados 5 días hábiles;
+  - los plazos de la app de Cashea van en la nota y Nova dice «compra hecha en la app»;
+  - sin promesas de aviso;
+  - el verificador acepta códigos ya dichos por el equipo (`priorTeamText`, guías ZOOM).
+- **Auditor:** `result_summary` a 2.000 caracteres, `max_tokens` 4.000 y reintento con esfuerzo bajo.
+- **Pendiente:**
+  - Gabriel decide los topes a 50 y cómo se reparten los 104 sin asignar (Jesmir es la única conectada; opciones A, B y C en Telegram).
+  - Nova mezcló «3 a 5 días hábiles según la distancia» con el delivery de Caracas.
+  - 5 órdenes de Cashea que no están en Odoo ni en Shopify (#1480, #1603, #1291, #1293, #1342).
+
 ### Para retomar (cierre del 7-dic, 3:30 p. m.)
 Todo lo pedido por Gabriel el 7-dic está en producción y en `main` (último commit de código 3c353ca). No quedó nada a medio hacer.
 - **Verificado al cierre:** el catálogo ya dice «rosado claro» para Rosewood (CT-PWANC4, sync de las 3:01 p. m.).
