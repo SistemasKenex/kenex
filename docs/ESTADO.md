@@ -10,6 +10,27 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 7-dic, 11 a. m.: revisión de contradicciones, widget Boosty y Belt Bag (b162987, be789fd)
+- **Widget de soporte Boosty:** el botón «Ticket» va en el header, justo antes del menú de perfil (`web/components/shell/BoostySupport.tsx`).
+  - El script se inyecta una sola vez, con el nombre y el correo del usuario en sesión.
+  - Se monta en `#boosty-ticket-slot` y no en `#header`, porque ese id no existe en el panel y el widget habría caído en botón flotante.
+  - El Permissions-Policy incluye `display-capture=(self)`, en `next.config.ts` y `vercel.json`.
+  - Ticket de prueba PEN-15575 enviado con «¡Ticket enviado!». El formulario trae la prioridad P1 por defecto.
+- **Colores del catálogo:** el metacampo `custom.spec_3` de Shopify dice «5 colores» en el Belt Bag y el Backpack, que tienen 6. Ahora `specBullets` cuenta los colores desde las variantes. Falta corregir el metacampo en Shopify; Kenex no puede, porque tiene acceso solo de lectura.
+- **Contradicciones entre reglas (revisadas por un agente aparte y verificadas en el código):**
+  - Despachos «En ruta», «Entregado» o «Devuelto» sin guía recibían «aún no salió».
+  - Un cambio por color o error, o la pregunta «¿y si me llega dañado?», forzaba el traspaso a garantías.
+  - La nota prometía una foto de la guía ya enviada.
+  - Una orden de Cashea entregada o de tienda física recibía la nota de «en proceso».
+  - Si Cashea no respondía, Nova podía decir que la orden no existía allí.
+  - Las compras de Casio por la app de Cashea remitían a una sección de la KB de Cubitt.
+  - También: «avisarle» de reposiciones sin ningún mecanismo de aviso, «a la brevedad» y «distribuidor oficial» para Cubitt.
+  - Todo corregido y probado en vivo.
+- **Pendiente de Gabriel (KB):**
+  - `tiendas.md` («envío gratis en compras mayores a USD 100», «3 a 5 días hábiles») choca con `envios.md` («USD 100 o más», «el mismo día en Caracas»).
+  - Casio no tiene sección de envíos para compras en la app de Cashea.
+  - `casio/tiendas.md` dice que no se den horarios de tiendas, pero `reparaciones.md` los publica.
+
 ### 7-dic, 10:30 a. m.: vigilante, Cashea por API y repaso de todas las conversaciones, en producción
 Migraciones **0459** (vigilante + espejo de Cashea) y **0460** (encuesta en espera) aplicadas con `supa_sql.py`, fuera del registro de `migrate.py`. Funciones desplegadas: agent-turn y webchat (`--no-verify-jwt`), commerce-lookup, analytics-jobs, csat-insights y **guardian**, que es nueva y lleva JWT con secreto interno. Para desplegar se usa `npx -y supabase@latest functions deploy <f> --project-ref pfmorgdfdalskqetysax --use-api --yes`, porque la CLI no está enlazada.
 
