@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 7-dic-2026, 2:30 p. m. Caracas. Migraciones aplicadas hasta **0461** (0440–0461 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
+Corte: 7-dic-2026, 3:30 p. m. Caracas. Migraciones aplicadas hasta **0461** (0440–0461 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,15 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### Para retomar (cierre del 7-dic, 3:30 p. m.)
+Todo lo pedido por Gabriel el 7-dic está en producción y en `main` (último commit de código 3c353ca). No quedó nada a medio hacer.
+- **Verificado al cierre:** el catálogo ya dice «rosado claro» para Rosewood (CT-PWANC4, sync de las 3:01 p. m.).
+- **Por verificar en la próxima sesión:**
+  1. Que Nova ya no diga «rosado tipo madera»: `node scripts/probar-nova.mjs .env.local "hola, ¿de qué color son los audífonos de mi pedido S74370?"`.
+  2. El primer caso real de 0461: en `csat_surveys` (`due_at`), revisar conversaciones cuyo último mensaje del equipo sea pregunta; que la encuesta se aplace y no se pierda.
+  3. Si Cesar (#1266) volvió a abrir el chat y leyó el mensaje de Nova con la guía.
+- **Esperando a Gabriel (de hoy):** si las compras de Casio en la app de Cashea tienen envío gratis; si Nova pasa a asesor los pedidos de la app sin despacho tras 5 días hábiles; que el equipo de Cubitt corrija `custom.spec_3` en Shopify; tokens de Meta (WhatsApp/Instagram, y con eso el aviso al cliente del chat web cuando un asesor le responde); seguridad (repo privado, rotar tokens, límite de gasto en la Claude Console).
 
 ### 7-dic, 11 a. m.: revisión de contradicciones, widget Boosty y Belt Bag (b162987, be789fd)
 - **Widget de soporte Boosty:** el botón «Ticket» va en el header, justo antes del menú de perfil (`web/components/shell/BoostySupport.tsx`).
@@ -203,7 +212,7 @@ Migración **0458** aplicada con `supa_sql.py` (fuera del registro de `migrate.p
 - Vigilante con un segundo modelo (juez) además del determinista: más cobertura a cambio de ~1–2 s y un costo extra por turno. Hoy no está.
 - Regla: ¿Nova dicta números de cuenta para pagos o no?
 - Dominio verificado en Resend (luego: `npx supabase secrets set RESEND_FROM=...`, sin redesplegar).
-- Tokens de Meta; credenciales Shopify Casio VE; usuario bot de solo lectura en Odoo (hoy se usa la clave de un admin real).
+- Tokens de Meta; usuario bot de solo lectura en Odoo (hoy se usa la clave de un admin real).
 - Contacto en Cashea; SLAs y turnos; logística de garantías VE.
 
 ### Cobro por método de pago (decidido por Gabriel 6-dic, en producción)
