@@ -331,6 +331,37 @@ Deno.test("orders: a Cashea order says where it was bought (app vs web: differen
   assertEquals(casheaChannelEs(null), null);
 });
 
+Deno.test("orders: the order lists what was bought, named and colored from the catalog SKU, without prices (conv 1266)", async () => {
+  const order = {
+    id: 4, ref: "S74370", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-06", brand: [], invoiceStatus: "no",
+    invoiceStatusEs: "sin facturar", amountTotal: 75, currency: "USD", dispatchIds: [], invoiceIds: [], kind: "odoo_sale", casheaRef: "257881078",
+  };
+  const commerce: CommercePort = {
+    ...commerceStub,
+    findOrderByRef: () => Promise.resolve(order as any),
+    orderLines: () => Promise.resolve([{ code: "ct-aura-pro-bk", name: "CT-AURA-PRO-BK", qty: 1 }, { code: "CT-OTRO-9", name: "CT-OTRO-9", qty: 2 }]),
+  };
+  const bodies: any[] = [];
+  const c = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "257881078" }),
+    final({ text: "Tu pedido trae el Cubitt AURA Pro en color Black (negro).", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ], bodies);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("de qué color es el reloj de mi pedido 257881078"), { ...ports(), commerce }, PROFILE);
+  const s = r.toolCalls[0].summary;
+  assert(s.includes('"producto":"Cubitt AURA Pro","color":"Black (negro)","cantidad":1'), s);
+  assert(s.includes('"producto":"CT-OTRO-9","cantidad":2'), s);
+  assert(JSON.stringify(bodies[1].messages).includes("Es postventa, no una venta"));
+  assertFalse(s.includes("59"), s); // no price at status access
+  const { lineCode } = await import("../odoo.ts");
+  assertEquals(lineCode("[CT-PWANC4] Power Headphones"), "CT-PWANC4");
+  assertEquals(lineCode("CT-PWANC4"), "CT-PWANC4");
+  assertEquals(lineCode("Tumbler Spill-Free - Sand - Sand"), null);
+  const { colorToEs } = await import("../catalog.ts");
+  assertEquals(colorToEs("Rosewood"), "rosado claro");
+  assertEquals(colorToEs("Deep Burgundy"), "vinotinto");
+  assertEquals(colorToEs("Gun Metal"), "gris");
+});
+
 Deno.test("orders: a delivered or in-transit dispatch without a label is not «aún no salió» (7-dic review)", async () => {
   const order = {
     id: 3, ref: "S70001", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-11-20", brand: [], invoiceStatus: "no",

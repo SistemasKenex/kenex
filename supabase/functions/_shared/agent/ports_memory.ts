@@ -2,7 +2,7 @@
 // and KB sections held in memory (loaded from kb/*.md by a dev script). Phase B swaps them for Postgres RPCs
 // (catalog_search / kb_search) behind the same interfaces.
 
-import { type CatalogFilters, type CatalogItem, familySiblings, searchCatalog } from "../catalog.ts";
+import { type CatalogFilters, type CatalogItem, familySiblings, findBySku, searchCatalog } from "../catalog.ts";
 import { bsCheckoutLink, cartLink, type LiveVariant, usdCheckoutLink, liveCheckVariant, type ShopifyReadOnlyClient, type StoreConfig } from "../shopify.ts";
 import { foldForSearch } from "../text.ts";
 import type { CartPort, CartView, CatalogPort, FxPort, KbHit, KbPort, Vertical } from "./types.ts";
@@ -26,6 +26,10 @@ export class MemoryCatalogPort implements CatalogPort {
   siblings(productId: string): Promise<CatalogItem[]> {
     const item = this.items.find((i) => i.productGid === productId);
     return Promise.resolve(item ? familySiblings(this.items, item) : []);
+  }
+
+  bySku(sku: string) {
+    return Promise.resolve(findBySku(this.items, sku));
   }
 
   async liveCheck(variantGid: string): Promise<LiveVariant | null> {

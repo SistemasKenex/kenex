@@ -148,7 +148,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     name: "odoo_order_by_ref",
     description:
       "Busca un pedido por su número: SCU…, SCA…, S…, número de orden de Cashea (9 dígitos, a veces con -628/-638) u 'Orden 12345-001-0001' de tienda. " +
-      "Con el número basta para buscar: llámala apenas el cliente dé el número, antes de pedir cualquier otro dato. Si lo encuentra trae estado y despacho (agencia y guía); " +
+      "Con el número basta para buscar: llámala apenas el cliente dé el número, antes de pedir cualquier otro dato. Si lo encuentra trae estado, productos comprados (producto, color, cantidad) y despacho (agencia y guía); " +
       "montos, factura y datos personales requieren verificar con request_identity. Si no lo encuentra, te lo dice.",
     input_schema: obj({ order_ref: { type: "string" } }, ["order_ref"]),
   },
@@ -874,6 +874,7 @@ export class ToolExecutor {
     return {
       result: {
         ...this.orderView(order, access),
+        ...(await this.orderProducts(order)),
         ...(await this.casheaOrigin(order)),
         despacho: await this.dispatchView(d),
         ...this.statusNote(access),
@@ -889,6 +890,35 @@ export class ToolExecutor {
     const { order } = r as { order: OrderRecord };
     const d = await this.needCommerce().dispatchForOrder(order);
     return { result: { pedido: order.ref, ...(await this.casheaOrigin(order)), despacho: await this.dispatchView(d) }, orderLookup: this.lookupLog(order.ref, true) };
+  }
+
+  /**
+   * What the customer bought, named like the store (product + color) from the SKU on the Odoo line (conv 1266, 7-dic:
+   * «¿de qué color son los audífonos de mi pedido?»; Nova had no products, searched the catalog and offered them for sale).
+   * No prices: amounts still need request_identity. A line not in the catalog keeps Odoo's text.
+   */
+  private async orderProducts(order: OrderRecord): Promise<Record<string, unknown>> {
+    const lines = await (this.ports.commerce?.orderLines?.(order) ?? Promise.resolve([])).catch(() => null);
+    if (!lines?.length) return {};
+    const productos = await Promise.all(lines.slice(0, 15).map(async (l) => {
+      const hit = l.code ? await this.ports.catalog.bySku?.(l.code).catch(() => null) : null;
+      const v = hit?.variant;
+      const original = v?.colorOriginal && v.colorOriginal !== "Default Title" ? v.colorOriginal : null;
+      const color = original ? (v?.colorEs && v.colorEs.toLowerCase() !== original.toLowerCase() ? `${original} (${v.colorEs})` : original) : null;
+      return {
+        producto: hit ? hit.item.title : l.name,
+        ...(color ? { color } : {}),
+        cantidad: l.qty,
+        ...(l.code ? { codigo: l.code } : {}),
+      };
+    }));
+    return {
+      productos,
+      nota_productos:
+        "Esto es lo que el cliente YA compró en este pedido. Si pregunta qué compró, el modelo o el color, respóndele con esto (el color en español entre paréntesis describe el tono). " +
+        "Es postventa, no una venta: no le ofrezcas comprarlo, no busques en el catálogo ni mandes ficha, precio o carrito, salvo que pida comprar algo nuevo.",
+      ...(lines.length > 15 ? { mas_productos: lines.length - 15 } : {}),
+    };
   }
 
   /** Where a Cashea order was bought: the app and the web store have different exit times and pickup rules (conv 1248, 1274). */

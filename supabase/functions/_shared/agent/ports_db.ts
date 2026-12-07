@@ -1,6 +1,6 @@
 // Phase-B ports backed by Postgres (Supabase): catalog mirror, kb_search RPC + kb_assets, fx from context.
 import type { Brand, CatalogFilters, CatalogItem } from "../catalog.ts";
-import { familySiblings, searchCatalog } from "../catalog.ts";
+import { familySiblings, findBySku, searchCatalog } from "../catalog.ts";
 import { loadCatalog } from "../catalog_db.ts";
 import { type LiveVariant, liveCheckVariant, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES, type StoreConfig, webOrderNameByCasheaId } from "../shopify.ts";
 import { serviceClient } from "../supa.ts";
@@ -109,6 +109,9 @@ export class DbCatalogPort implements CatalogPort {
     const items = await this.items();
     const item = items.find((i) => i.productGid === productId);
     return item ? familySiblings(items, item) : [];
+  }
+  async bySku(sku: string) {
+    return findBySku(await this.items(), sku);
   }
   async liveCheck(variantGid: string): Promise<LiveVariant | null> {
     const c = shopifyFor(this.store);

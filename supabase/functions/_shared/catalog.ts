@@ -18,6 +18,7 @@ const COLOR_EN_MULTI: Array<[RegExp, string]> = [
   [/\bolive green\b/, "verde oliva"],
   [/\bspace gr[ae]y\b/, "gris"],
   [/\boff ?white\b/, "blanco"],
+  [/\bgun ?metal\b/, "gris"],
 ];
 const COLOR_EN: Record<string, string> = {
   black: "negro",
@@ -58,6 +59,14 @@ const COLOR_EN: Record<string, string> = {
   clear: "transparente",
   camo: "camuflaje",
   camouflage: "camuflaje",
+  // Cubitt names checked against the product photos (conv 1266, 7-dic): Rosewood is a pale pink, not wood brown.
+  rosewood: "rosado claro",
+  burgundy: "vinotinto",
+  maroon: "vinotinto",
+  champagne: "beige",
+  terracotta: "terracota",
+  espresso: "marrón",
+  mauve: "malva",
 };
 /** Spanish color words (folded) → canonical masculine base. Handles grammatical gender ("negra" → "negro"). */
 const COLOR_ES: Record<string, string> = {
@@ -97,6 +106,13 @@ const COLOR_ES: Record<string, string> = {
   tornasol: "tornasol",
   tronasol: "tornasol", // typo present in Casio tags
   multicolor: "multicolor",
+  vinotinto: "vinotinto",
+  vino: "vinotinto",
+  terracota: "terracota",
+  violeta: "morado",
+  fucsia: "fucsia",
+  turquesa: "turquesa",
+  malva: "malva",
 };
 
 /** Spanish base color for an option/tag value in English or Spanish. "Obsidian Black" → "negro", "Negra Clásica" → "negro". */
@@ -553,6 +569,17 @@ function categoryMatches(item: CatalogItem, category: string): boolean {
 }
 
 /** Siblings of a Casio product in the same model family ("¿lo tienes en otro color?"). */
+/** The catalog variant with this SKU (Odoo order lines carry the SKU as the product code). Case-insensitive. */
+export function findBySku(items: CatalogItem[], sku: string): { item: CatalogItem; variant: CatalogVariant } | null {
+  const k = sku.trim().toUpperCase();
+  if (!k) return null;
+  for (const item of items) {
+    const variant = item.variants.find((v) => (v.sku ?? "").trim().toUpperCase() === k);
+    if (variant) return { item, variant };
+  }
+  return null;
+}
+
 export function familySiblings(items: CatalogItem[], item: CatalogItem, onlyAvailable = true): CatalogItem[] {
   if (!item.familyCode) return [];
   return items.filter((i) =>
@@ -566,7 +593,8 @@ export function familySiblings(items: CatalogItem[], item: CatalogItem, onlyAvai
  * stale when a color is added (Belt Bag and Backpack have 6, conv 1230/1232). "Impresión en 2 colores" is left alone.
  */
 export function specBullets(item: CatalogItem): string[] {
-  const colors = new Set(item.variants.map((v) => (v.colorEs ?? v.colorOriginal ?? v.title).toLowerCase())).size;
+  // The original name first: two shades can share a Spanish base (Burgundy and Maroon are both «vinotinto»).
+  const colors = new Set(item.variants.map((v) => (v.colorOriginal ?? v.colorEs ?? v.title).toLowerCase())).size;
   return item.specs.bullets.map((b) => (/^\d+\s+colou?res$/i.test(b.trim()) && colors > 1 ? `${colors} colores` : b));
 }
 

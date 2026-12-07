@@ -16,6 +16,7 @@ export const ODOO_READ_METHODS = new Set(["search_read", "read", "search_count",
 export const ODOO_ALLOWED_MODELS = new Set([
   "res.partner",
   "sale.order",
+  "sale.order.line",
   "logistics.dispatch",
   "logistics.tracking.status",
   "logistics.agency",
@@ -304,6 +305,26 @@ export interface DispatchInfo {
   shipped: boolean;
 }
 
+/** A product line of an order. `code` is the product's internal reference (= Shopify SKU), when Odoo shows one. */
+export interface OrderLine {
+  code: string | null;
+  name: string;
+  qty: number;
+}
+
+/** "[CT-PWANC4] Power Headphones" → code CT-PWANC4; "CT-PWANC4" (no name in Odoo) → the same text as code. */
+export function lineCode(display: string): string | null {
+  const t = display.trim();
+  const m = /^\[([^\]]+)\]/.exec(t);
+  if (m) return m[1].trim();
+  return /^[A-Z0-9][A-Z0-9._/-]{2,40}$/i.test(t) && !/\s/.test(t) ? t : null;
+}
+
+/** Shipping lines are products too («[Delivery] DELIVERY», name «delivery_caracas»): not something the customer bought. */
+function isShippingLine(display: string, name: string): boolean {
+  return /\bdelivery\b|\benv[ií]o\b|\bflete\b/i.test(`${display} ${name}`.replace(/_/g, " "));
+}
+
 export interface PickingInfo {
   picking: string;
   state: string;
@@ -539,6 +560,23 @@ export class OdooCommerce {
       if (rows.some((r) => docLast4Matches(r.customer_vat || "", last4))) return true;
     }
     return false;
+  }
+
+  /**
+   * What the customer bought: product lines of the order, without shipping lines (conv 1266: «¿de qué color son los
+   * audífonos de mi pedido?» and Nova only had the status). Read only.
+   */
+  orderLines(order: OrderRecord): Promise<OrderLine[]> {
+    return this.cached(`lines:${order.kind}:${order.id}`, 120_000, async () => {
+      const rows = order.kind === "pos"
+        ? (await this.odoo.searchRead<Record<string, unknown>>("pos.order.line", [["order_id", "=", order.id]], ["full_product_name", "product_id", "qty"], 30))
+          .map((r) => ({ display: m2oName(r.product_id as M2O) ?? "", name: String(r.full_product_name ?? ""), qty: Number(r.qty ?? 0) }))
+        : (await this.odoo.searchRead<Record<string, unknown>>("sale.order.line", [["order_id", "=", order.id], ["display_type", "=", false]], ["name", "product_id", "product_uom_qty"], 30))
+          .map((r) => ({ display: m2oName(r.product_id as M2O) ?? "", name: String(r.name ?? ""), qty: Number(r.product_uom_qty ?? 0) }));
+      return rows
+        .filter((r) => r.qty > 0 && (r.display || r.name) && !isShippingLine(r.display, r.name))
+        .map((r) => ({ code: lineCode(r.display) ?? lineCode(r.name), name: (r.name || r.display).split("\n")[0].trim(), qty: r.qty }));
+    });
   }
 
   /** Shipping status from logistics.dispatch (exists since Nov-2026); falls back to outgoing pickings. */

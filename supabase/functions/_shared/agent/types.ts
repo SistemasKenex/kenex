@@ -227,12 +227,14 @@ export interface CatalogPort {
   siblings(productId: string): Promise<CatalogItem[]>;
   /** Live Shopify check before sending a card; null = could not check (then the mirror value is used). */
   liveCheck?(variantGid: string): Promise<LiveVariant | null>;
+  /** Product and variant of a SKU (the code on Odoo order lines), to name what the customer bought. */
+  bySku?(sku: string): Promise<{ item: CatalogItem; variant: import("../catalog.ts").CatalogVariant } | null>;
 }
 
 export type CommercePort = Pick<
   OdooCommerce,
   "identifyByPhone" | "ordersForPartners" | "findOrderByRef" | "verifyDocLast4" | "dispatchForOrder" | "invoiceStatus" | "warrantyMoves"
->;
+> & Partial<Pick<OdooCommerce, "orderLines">>;
 
 /** Reads the tracking number printed on a dispatch's label photo (cached per dispatch). null = no label or unreadable. */
 export interface LabelPort {
