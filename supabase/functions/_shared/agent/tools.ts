@@ -896,10 +896,8 @@ export class ToolExecutor {
     if (!order.casheaRef) return {};
     const ch = (await this.ports.cashea?.channel?.(order.casheaRef).catch(() => null)) ?? null;
     const label = casheaChannelEs(ch);
-    // Only Cubitt's KB has a section for Cashea app orders; Casio has just the general delivery line (7-dic review).
-    const nota = ch === "IN_APP" && this.input.brand === "casio"
-      ? "Compra hecha en la app de Cashea: no apliques los tiempos de la tienda en línea ni secciones de Cubitt; usa solo el plazo de entregas que traiga kb_search de Casio y, si no hay, ofrece pasarlo con una persona."
-      : ch === "IN_APP"
+    // Both brands have the section «Envíos y delivery de compras en la app de Cashea» (Casio's added 7-dic: same times as Cubitt, Gabriel).
+    const nota = ch === "IN_APP"
       ? "Compra hecha en la app de Cashea: para plazos de salida, delivery y retiro usa «Envíos y delivery de compras en la app de Cashea», no los tiempos de la tienda en línea."
       : ch === "WEB_CHECKOUT"
       ? "Compra en la tienda en línea pagada con Cashea: aplican los tiempos de envío de la tienda en línea."

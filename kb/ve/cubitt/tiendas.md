@@ -127,7 +127,7 @@ Horario abreviado: L-S = lunes a sábado; D = domingos y feriados.
 <!-- key: datos-generales -->
 - WhatsApp general de la tienda online: +58 424-6123969.
 - Entregas: "Por el alto volumen de pedidos, tu entrega puede tardar de 3 a 5 días hábiles."
-- Envío gratis en compras mayores a USD 100.
+- Envío gratis en compras de USD 100 o más (los USD 100 incluidos).
 - Cashea: en las tiendas físicas o en el portal de Cashea; compra mínima USD 10; la inicial y las cuotas las define Cashea según el nivel del cliente.
 
 ## ¿En qué tiendas puedo pagar con Cashea?

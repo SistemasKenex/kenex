@@ -45,9 +45,10 @@ Formas de pago que Nova puede ofrecer en Casio Store Venezuela (lista cerrada, v
 
 ## ¿Puedo pagar con Cashea? Pago en cuotas con Cashea
 <!-- key: cashea | tags: cashea, cuotas, pagar en cuotas, sin intereses, inicial -->
-Sí. Puedes comprar productos Casio con Cashea de dos formas:
+Sí. Puedes comprar productos Casio con Cashea de tres formas:
 
 - **En la web:** en el carrito eliges "Pago en bolívares", seleccionas Cashea y continúas en el portal oficial de Cashea. En la web Cashea funciona como método de pago: **solo 3 cuotas y sin reducción de la inicial** (no aplican inicial más baja ni 0 % de inicial).
+- **En la app de Cashea:** en «Tiendas Oficiales» → Casio (plazos de envío en «Envíos y delivery de compras en la app de Cashea»).
 - **En nuestras tiendas físicas.**
 
 Según casiostore.rower.com.ve, Cashea permite llevarte el producto hoy y pagarlo luego: haces un pago inicial al momento de la compra y **tres cuotas iguales cada dos semanas, sin intereses**.
@@ -56,6 +57,14 @@ Según casiostore.rower.com.ve, Cashea permite llevarte el producto hoy y pagarl
 - El monto de la inicial y de las cuotas lo define Cashea según tu nivel en Cashea.
 
 Beneficios como una inicial más baja o más cuotas pueden estar disponibles solo en la app de Cashea o en las tiendas físicas, no en la web: si te interesan, consúltalos ahí.
+
+## Envíos y delivery de compras en la app de Cashea
+<!-- key: envio-cashea | tags: cashea, envio cashea, delivery cashea, cuanto tarda cashea, guia cashea, mrw, rastreo cashea, cashea online, tiendas oficiales, envio, entrega, delivery, despacho, cuanto tarda, rastreo -->
+Para compras hechas en la app de Cashea (sección «Tiendas Oficiales» → Casio):
+
+- **Envío nacional:** el pedido sale del almacén en un estimado de **3 a 5 días hábiles** (puede variar según el volumen de pedidos). La guía se activa de 24 a 72 horas después de que el paquete llega a la agencia; la entrega tarda de 3 a 5 días hábiles según la distancia. Puedes rastrear en https://mrwve.com/ y ver el número de seguimiento en los detalles de tu compra en la app.
+- **Delivery en Caracas:** opera de **9:30 a. m. a 3:00 p. m.** El motorizado lo asigna la plataforma de Cashea, no nuestro almacén, así que la hora de llegada puede variar dentro de ese rango.
+- **Retiro:** ver «¿Puedo retirar en una tienda mi pedido online o de Cashea?».
 
 ## Cupones, impuestos, facturas y precios
 <!-- key: cupones-impuestos-facturas | tags: cupon, descuento, divisas, impuestos, iva, factura, cambio de precio -->

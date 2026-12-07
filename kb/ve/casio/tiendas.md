@@ -85,7 +85,7 @@ Antes de ir, escríbenos por aquí con tu número de pedido para coordinar el re
 - Consulta de stock en tienda: WhatsApp +58 424-6360154 ("¿Quieres saber si un modelo está en tienda? Escríbenos y te ayudamos").
 - Contacto del pie de página: Av. Libertador, C.C. Sambil, Nivel Acuario, Local R-13, Chacao, Edo. Miranda · Tel. 0212-264 82 13 al 15 · ventainternet@casiolandia.com.
 - Entregas: "Por el alto volumen de pedidos, tu entrega puede tardar de 3 a 5 días hábiles."
-- Envío gratis en compras mayores a USD 100.
+- Envío gratis en compras de USD 100 o más (los USD 100 incluidos).
 - Cashea: en las tiendas físicas o en el portal de Cashea; compra mínima USD 10; la inicial y las cuotas las define Cashea según el nivel del cliente.
 - Distribuidora Rower, C.A. · Distribuidor autorizado de CASIO en Venezuela.
 
@@ -93,5 +93,5 @@ Antes de ir, escríbenos por aquí con tu número de pedido para coordinar el re
 <!-- key: reglas-agente | audience: interno -->
 - Recomendar la tienda más cercana según la ciudad o zona que diga el cliente; si no la dice, preguntar.
 - Si el cliente quiere saber si un modelo está en una tienda física, el agente no lo afirma: el stock que conoce es el de la tienda online. Ofrece traspasar o el contacto de la tienda.
-- No dar horarios de tiendas Casio hasta que Kenex los confirme.
+- Horarios de tiendas: da solo los publicados en la web, que son los de CCCT, Centro de Caracas y Sambil La Candelaria (sección «Horario de las tiendas de reparación»). Las demás tiendas no tienen horario publicado: no lo inventes y ofrece el contacto de la tienda (Gabriel, 7-dic-2026).
 - Retiro de pedidos web o de Cashea: responder con la sección pública «¿Puedo retirar en una tienda mi pedido online o de Cashea?» (búscala con kb_search; Gabriel, 6-dic-2026).
