@@ -1,14 +1,14 @@
 'use client';
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
-import { Avatar, BrandTag, Empty, ErrorState, Loading, SkeletonRows, Vert } from '../ui';
+import { Avatar, BrandTag, Empty, ErrorState, Loading, SkeletonRows, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { useRealtime } from '@/lib/realtime';
-import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchTeam, type TeamMember } from '@/lib/data/admin';
+import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, setTeamMinutes, type TeamMember } from '@/lib/data/admin';
 import { useNames } from '@/lib/data/profiles';
-import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
+import { errMsg, fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
 import type { AssignmentEvent, Queue, Vertical } from '@/lib/types';
 
@@ -61,6 +61,7 @@ export function EquipoView() {
           {rt === 'live' ? 'En vivo' : rt === 'error' ? 'Sin tiempo real' : 'Conectando…'}
         </span>
       </div>
+      <InactivityCard />
       <h3 style={{ fontSize: 14, margin: '0 0 8px' }}>Le toca · por cola</h3>
       {queues.error ? <ErrorState error={`No se pudieron cargar las colas: ${queues.error}`} onRetry={queues.reload} /> : null}
       {queues.loading ? <Loading inline /> : null}
@@ -191,6 +192,79 @@ function QueueCard({ q, version }: { q: Queue; version: number }) {
           </span>
         </div>
       ))}
+    </section>
+  );
+}
+
+/**
+ * Inactividad (0463, Gabriel 7-dic): minutos sin escribir en ningún chat (en horario) para que las conversaciones de
+ * un usuario vuelvan al reparto, y minutos para el aviso emergente «asesor sin responder» (0462).
+ */
+function InactivityCard() {
+  const s = useSession();
+  const toast = useToast();
+  const st = useAsync(() => fetchSettings(['advisor_inactive_release_minutes', 'advisor_idle_minutes']), [], []);
+  const val = (k: string, d: number) => {
+    const v = (st.data ?? []).find((x) => x.key === k)?.value;
+    return typeof v === 'number' ? v : Number(v ?? d);
+  };
+  const [release, setRelease] = useState('');
+  const [popup, setPopup] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (!st.data) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the stored values into the inputs
+    setRelease(String(val('advisor_inactive_release_minutes', 60)));
+    setPopup(String(val('advisor_idle_minutes', 30)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st.data]);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await setTeamMinutes('advisor_inactive_release_minutes', Number(release));
+      await setTeamMinutes('advisor_idle_minutes', Number(popup));
+      toast('Minutos guardados');
+      st.reload();
+    } catch (e) {
+      toast(`No se pudo guardar: ${errMsg(e)}`, 'err');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const changed = st.data && (Number(release) !== val('advisor_inactive_release_minutes', 60) || Number(popup) !== val('advisor_idle_minutes', 30));
+  return (
+    <section className="card inact" data-testid="inactividad">
+      <div className="card-h">
+        <h3 style={{ flex: 1 }}>Inactividad</h3>
+        {s.isAdmin ? (
+          <button type="button" className="btn pri" onClick={save} disabled={saving || !changed}>
+            {saving ? 'Guardando…' : 'Guardar'}
+          </button>
+        ) : null}
+      </div>
+      {st.error ? <ErrorState compact error={st.error} onRetry={st.reload} /> : null}
+      <div className="inact-grid">
+        <label className="fld">
+          <span>Aviso a todo el equipo cuando un asesor no responde en</span>
+          <span className="inact-in">
+            <input className="inp" type="number" min={5} max={480} value={popup} onChange={(e) => setPopup(e.target.value)} disabled={!s.isAdmin} />
+            min
+          </span>
+          <small className="faint">Sale un aviso emergente con el asesor y la conversación, para reasignarla.</small>
+        </label>
+        <label className="fld">
+          <span>Devolver al reparto las conversaciones de quien no escribe en ningún chat en</span>
+          <span className="inact-in">
+            <input className="inp" type="number" min={0} max={480} value={release} onChange={(e) => setRelease(e.target.value)} disabled={!s.isAdmin} />
+            min
+          </span>
+          <small className="faint">
+            {Number(release) === 0
+              ? 'Apagado.'
+              : 'Esa persona sale del reparto hasta que escriba en un chat o pulse «Volver al reparto». Solo cuenta dentro del horario de atención.'}
+          </small>
+        </label>
+      </div>
     </section>
   );
 }

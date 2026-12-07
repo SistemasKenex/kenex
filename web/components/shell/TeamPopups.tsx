@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Modal } from '../ui';
 import { fetchTeamPopups, type TeamPopup } from '@/lib/data/analytics';
+import { clearIdleMark, fetchMyIdleMark, type IdleMark } from '@/lib/data/admin';
 import { brandLabel } from '@/lib/labels';
 import { useSession } from '@/lib/session';
 
@@ -31,9 +32,11 @@ export function TeamPopups() {
   const enabled = s.status === 'ready';
   const [show, setShow] = useState<TeamPopup[]>([]);
   const seen = useRef<Set<string> | null>(null);
+  const [mark, setMark] = useState<IdleMark>(null);
 
   const load = useCallback(() => {
     if (!enabled) return;
+    fetchMyIdleMark().then(setMark, () => undefined);
     fetchTeamPopups(s.country).then(
       (rows) => {
         if (!seen.current) seen.current = readSeen();
@@ -59,9 +62,26 @@ export function TeamPopups() {
     return () => clearInterval(t);
   }, [enabled, load]);
 
-  if (!show.length) return null;
+  const banner = mark ? (
+    <div className="idle-banner" role="alert" data-testid="idle-banner">
+      <span>
+        <b>Saliste del reparto por inactividad</b>: {mark.minutes} min sin escribir en ningún chat.
+        {mark.released ? ` Tus ${mark.released} conversaciones pasaron a otras personas.` : ''}
+      </span>
+      <button
+        type="button"
+        className="btn pri"
+        onClick={() => clearIdleMark().then(() => setMark(null), () => undefined)}
+      >
+        Volver al reparto
+      </button>
+    </div>
+  ) : null;
+  if (!show.length) return banner;
   const close = () => setShow([]);
   return (
+    <>
+    {banner}
     <Modal title={show.length > 1 ? `${show.length} conversaciones sin respuesta del asesor` : 'Conversación sin respuesta del asesor'} onClose={close} width={520}>
       <div className="tpop" data-testid="team-popups">
         <p className="faint" style={{ margin: '0 0 10px', fontSize: 13 }}>
@@ -89,5 +109,6 @@ export function TeamPopups() {
         </ul>
       </div>
     </Modal>
+    </>
   );
 }

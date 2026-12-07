@@ -322,3 +322,20 @@ export async function countUnassigned(country: string): Promise<number> {
   if (error) throw error;
   return count ?? 0;
 }
+
+/** Team minutes editable from Equipo (0463): inactivity release and the «asesor sin responder» pop-up. */
+export async function setTeamMinutes(key: 'advisor_inactive_release_minutes' | 'advisor_idle_minutes', minutes: number): Promise<void> {
+  const { error } = await supabase().rpc('admin_team_settings_set' as never, { p_key: key, p_minutes: minutes } as never);
+  if (error) throw error;
+}
+export type IdleMark = { id: string; country: string; since: string; minutes: number; released: number } | null;
+/** The signed-in user's inactivity mark (0463): out of the round robin until they write or come back. */
+export async function fetchMyIdleMark(): Promise<IdleMark> {
+  const { data, error } = await supabase().rpc('my_idle_mark' as never);
+  if (error) throw error;
+  return (data ?? null) as unknown as IdleMark;
+}
+export async function clearIdleMark(userId?: string): Promise<void> {
+  const { error } = await supabase().rpc('idle_mark_clear' as never, (userId ? { p_user_id: userId } : {}) as never);
+  if (error) throw error;
+}

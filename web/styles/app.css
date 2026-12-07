@@ -1250,3 +1250,10 @@ table.t.an-t tbody tr{cursor:default}
 .tpop-t{flex:1;min-width:0;font-size:13.5px;line-height:1.4}
 .tpop-t .faint{font-size:12px}
 .tpop-list .btn{flex:none}
+/* Inactividad (0463): tarjeta en Equipo y aviso al usuario que salió del reparto */
+.inact{margin-bottom:16px}
+.inact-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px 20px;padding:0 16px 14px}
+.inact-in{display:flex;align-items:center;gap:6px;margin:4px 0}
+.inact-in .inp{width:90px}
+.idle-banner{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;max-width:min(640px,calc(100vw - 24px));padding:10px 12px 10px 14px;border-radius:var(--r-md);background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--text);font-size:13px;box-shadow:var(--sh-lg)}
+.idle-banner .btn{flex:none}
