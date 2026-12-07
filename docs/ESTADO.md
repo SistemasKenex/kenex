@@ -171,7 +171,7 @@ Migración **0458** aplicada con `supa_sql.py` (fuera del registro de `migrate.p
 2. **Adjuntos por país:** la política de lectura del bucket `media` deja a cualquier miembro ver adjuntos de cualquier país. Firmar URLs respetando el país (antes de abrir Panamá/Colombia).
 3. ~~Responder con imagen desde el inbox~~ hecho el 6-dic. Falta probar el envío de imágenes por WhatsApp/Instagram con Meta real.
 4. **WhatsApp e Instagram:** el camino está hecho (`meta-webhook`, `send-message`), sin probar. Falta que Gabriel entregue los tokens de Meta (apps en el Business del cliente) y migrar los números desde Mercately.
-5. **Casio VE en Shopify** (casiolandia-v): faltan credenciales; hoy el catálogo es Cubitt VE.
+5. ~~Casio VE en Shopify~~ hecho: credenciales en `.env.local` y catálogo de Casio sincronizado (3153 productos).
 6. **Cashea → Odoo (autocompletar datos del cliente):** investigación en `investigacion/11-cashea-odoo-autocompletado.md`. El portal de Cashea tiene reCAPTCHA Enterprise (no se puede automatizar el login). Camino propuesto: API de Cashea + cola manual + pedir a Cashea un endpoint con datos del cliente. **Escribir en Odoo requiere autorización explícita de Gabriel.**
 7. **Marketing WA (campañas):** solo en el prototipo, no existe en el admin (confirmado por Playwright el 6-dic); Gabriel confirmó que en Venezuela sí se envía (no re-argumentar).
 8. **Memoria/dreams del agente** (consolidación de memorias de cliente al cerrar conversaciones) y paneles de calidad.
