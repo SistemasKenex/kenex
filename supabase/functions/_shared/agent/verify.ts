@@ -238,7 +238,8 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   const allowedLinks = new Set([...(ctx.allowedLinks ?? [])]);
   for (const m of text.matchAll(/https?:\/\/[^\s)>\]"'*]+/gi)) {
     const url = m[0].replace(/[.,;:!?]+$/, "");
-    if (!evidence.includes(url) && !allowedLinks.has(url)) {
+    // a link Nova or an advisor already gave in this conversation (verified then) may be repeated (#1513, 7-dic: mrwve.com)
+    if (!evidence.includes(url) && !allowedLinks.has(url) && !(ctx.priorTeamText ?? "").includes(url)) {
       flags.add("unbacked_link");
       details.push(`El link ${url.slice(0, 60)} no lo devolvió una herramienta; usa solo links de las herramientas.`);
     }

@@ -109,6 +109,14 @@ export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversa
             {[cashea.channel, cashea.store, cashea.date ? new Date(cashea.date).toLocaleString('es-VE', { dateStyle: 'medium', timeStyle: 'short' }) : null].filter(Boolean).join(' · ')}
           </div>
           {cashea.products.length ? <div style={{ fontSize: 12.5, marginTop: 4 }}>{cashea.products.join(' · ')}</div> : null}
+          {cashea.cancelled ? (
+            <div style={{ fontSize: 12.5, marginTop: 4 }} data-testid="cashea-cancelled">
+              Anulada{cashea.cancelled.who ? ` por ${cashea.cancelled.who}` : ''}
+              {cashea.cancelled.by ? ` (${cashea.cancelled.by})` : ''}
+              {cashea.cancelled.at ? ` el ${new Date(cashea.cancelled.at).toLocaleString('es-VE', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
+              {cashea.cancelled.reason ? <> · Motivo: {cashea.cancelled.reason}</> : null}
+            </div>
+          ) : null}
           <div className="faint" style={{ fontSize: 11.5, marginTop: 6 }}>
             Existe en Cashea pero todavía no está en Odoo, así que no se puede asignar. Nova le da al cliente este mismo estado.
           </div>

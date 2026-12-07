@@ -919,3 +919,146 @@ Deno.test("verify: unit price times a quantity the customer wrote may be quoted 
   assert(verifyReply("Los cinco salen en $945.", words).ok);
   assertEquals(verifyReply("Te quedan en 1134 USD.", ctx).flags, ["unbacked_price"]); // 6 × 189: nobody asked for 6
 });
+
+// ── repaso de pendientes por asesor (7-dic): fixes 2–7 ──
+
+const order7 = (over: Record<string, unknown> = {}) => ({
+  id: 7, ref: "S71859", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-04", brand: [], invoiceStatus: "no",
+  invoiceStatusEs: "sin facturar", amountTotal: 40, currency: "USD", dispatchIds: [], invoiceIds: [], kind: "odoo_sale", ...over,
+});
+async function lookup7(order: Record<string, unknown>, d: { dispatches: unknown[]; pickings: unknown[] }, cashea?: Record<string, unknown>, now = "2026-12-07T20:00:00Z") {
+  const commerce: CommercePort = { ...commerceStub, findOrderByRef: () => Promise.resolve(order as any), dispatchForOrder: () => Promise.resolve(d as any) };
+  const c = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: String(order.ref) }),
+    final({ text: "Listo.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const p = { ...ports(), commerce, ...(cashea ? { cashea: cashea as any } : {}) };
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input(`mi pedido ${order.ref}`, { now: new Date(now) }), p, PROFILE);
+  return r.toolCalls[0].summary;
+}
+
+Deno.test("fix 2: our own rider is «nuestro motorizado», never «agencia Interno …»; MRW CASHEA is pickup at MRW (#1290, 1415)", async () => {
+  const s = await lookup7(order7(), {
+    dispatches: [{ id: 1, dispatch: "D/1", agency: "Interno Sebastian", category: "Delivery", trackingCode: null, status: "Enviado", date: "2026-12-05", labelAt: null, labelAtUtc: null, shipped: true }],
+    pickings: [],
+  });
+  assert(s.includes('"agencia":"delivery con nuestro motorizado"'), s);
+  assert(!s.includes("Sebastian"), s);
+  assert(s.includes("nuestro motorizado"), s);
+  const m = await lookup7(order7(), {
+    dispatches: [{ id: 2, dispatch: "D/2", agency: "MRW CASHEA", category: "Nacional", trackingCode: "303100804000202", status: "Enviado", date: "2026-12-05", labelAt: null, labelAtUtc: null, shipped: true }],
+    pickings: [],
+  });
+  assert(m.includes("no una contradicción"), m);
+});
+
+Deno.test("fix 3: pide_persona needs the customer to ask or accept; otherwise no handoff (#1424, 1483, 1503)", async () => {
+  const { customerWantsPerson } = await import("./tools.ts");
+  const h = (author: "agent" | "customer", text: string) => ({ author, text, at: "" });
+  assert(customerWantsPerson({ inbound: [{ kind: "text", text: "necesito hablar con un asesor" }], history: [] }));
+  assert(customerWantsPerson({ inbound: [{ kind: "text", text: "sí, por favor" }], history: [h("agent", "¿Quieres que te pase con una persona del equipo?")] }));
+  assertFalse(customerWantsPerson({ inbound: [{ kind: "text", text: "no, gracias" }], history: [h("agent", "¿Quieres que te pase con una persona del equipo?")] }));
+  assertFalse(customerWantsPerson({ inbound: [{ kind: "text", text: "cuándo llega mi pedido S70001?" }], history: [] }));
+  const c = fakeClient([
+    toolUse("handoff_to_human", { reason: "pide_persona", summary: "Pedido en plazo. No lo pidió explícitamente." }),
+    final({ text: "Tu pedido sale en 3 a 5 días hábiles.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("cuándo llega mi pedido?", { history: [h("agent", "hola")] }), ports(), PROFILE);
+  assertEquals(r.handoff, null);
+  assert(r.toolCalls[0].summary.includes("no pidió hablar con una persona"), r.toolCalls[0].summary);
+});
+
+Deno.test("fix 4: Cashea «CS-…» shipping codes parse as their own kind (#1514)", async () => {
+  const { parseOrderRef } = await import("../odoo.ts");
+  assertEquals(parseOrderRef("CS-001570611261204222736166840"), { kind: "cashea_guia", ref: "CS-001570611261204222736166840" });
+  assertEquals(parseOrderRef("mi guía es cs 001570611261204222736166840"), { kind: "cashea_guia", ref: "CS-001570611261204222736166840" });
+  // the 9-digit Cashea number still works, and is not taken from inside a CS code
+  assertEquals(parseOrderRef("260182162"), { kind: "cashea", ref: "260182162" });
+});
+
+Deno.test("fix 5: a link already given in the conversation may be repeated (#1513)", () => {
+  const base = { channel: "webchat" as const, evidence: [], customerText: "", now: new Date(), timezone: "America/Caracas" };
+  assert(verifyReply("Rastréalo en https://mrwve.com/", base).flags.includes("unbacked_link"));
+  assertFalse(verifyReply("Rastréalo en https://mrwve.com/", { ...base, priorTeamText: "Puedes rastrearlo en https://mrwve.com/." }).flags.includes("unbacked_link"));
+});
+
+Deno.test("fix 6: cambio_entrega is a model reason routed to pedidos; Cashea «acordar con la tienda» reaches Nova", async () => {
+  const { HANDOFF_REASONS } = await import("./types.ts");
+  assert((HANDOFF_REASONS as readonly string[]).includes("cambio_entrega"));
+  const c = fakeClient([
+    toolUse("handoff_to_human", { reason: "cambio_entrega", summary: "Pedido S75641 · delivery · Caracas · — · Los Ruices, calle 2." }),
+    final({ text: "Listo, una persona del equipo te escribirá por aquí para el cambio de entrega.", vertical: "info", intent: "otro", stage: "info.inquiry", handoff: { needed: true, reason: "cambio_entrega", summary: "x" } }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("quiero que me lo lleven a Los Ruices"), ports(), PROFILE);
+  assertEquals(r.handoff?.reason, "cambio_entrega");
+  assertEquals(r.vertical, "pedidos");
+  const info = () => Promise.resolve({ channel: "IN_APP", createdAt: "2026-12-04T15:00:00Z", deliveryType: "AGREE_WITH_STORE", status: "IN_PROGRESS", deliveryStatus: "TO_DELIVER", syncedAt: "2026-12-07T19:00:00Z" });
+  const s = await lookup7(order7({ casheaRef: "255807678" }), { dispatches: [], pickings: [] }, { find: () => Promise.resolve({ found: false, scanned: 0 }), info });
+  assert(s.includes('"entrega_elegida_en_cashea":"acordar la entrega con la tienda"'), s);
+  assert(s.includes("cambio_entrega"), s);
+});
+
+Deno.test("fix 7: anulada, devuelto, late and Odoo/Cashea mismatch go to pedido_atrasado; stale mirror is not trusted", async () => {
+  // «salida anulada» is never given as such
+  const a = await lookup7(order7(), { dispatches: [], pickings: [{ picking: "WH/OUT/1", state: "cancel", scheduledDate: "2026-12-01", doneDate: null }] });
+  assert(!a.includes("salida anulada\""), a);
+  assert(a.includes("pedido_atrasado"), a);
+  // returned by the agency
+  const d = await lookup7(order7(), {
+    dispatches: [{ id: 3, dispatch: "D/3", agency: "MRW", category: "Nacional", trackingCode: "303101503000224", status: "Devuelto", date: "2026-11-27", labelAt: null, labelAtUtc: null, shipped: true }],
+    pickings: [],
+  });
+  assert(d.includes("pedido_atrasado"), d);
+  // confirmed, no dispatch, bought 9 business days ago (Cashea date counts, not Odoo's later date)
+  const info = (over: Record<string, unknown> = {}) => () =>
+    Promise.resolve({ channel: "IN_APP", createdAt: "2026-11-25T15:00:00Z", deliveryType: "SHIPMENT", status: "IN_PROGRESS", deliveryStatus: "TO_DELIVER", syncedAt: "2026-12-07T19:00:00Z", ...over });
+  const cashea = (over: Record<string, unknown> = {}) => ({ find: () => Promise.resolve({ found: false, scanned: 0 }), info: info(over) });
+  const late = await lookup7(order7({ casheaRef: "255807678", date: "2026-12-06" }), { dispatches: [], pickings: [] }, cashea());
+  assert(late.includes("más de 5 días hábiles"), late);
+  const onTime = await lookup7(order7({ date: "2026-12-04" }), { dispatches: [], pickings: [] });
+  assertFalse(onTime.includes("más de 5 días hábiles"), onTime);
+  // cancelled in Odoo, still active in a fresh Cashea row → do not assert either; person
+  const mm = await lookup7(order7({ casheaRef: "255807678", state: "cancel", stateEs: "cancelado" }), { dispatches: [], pickings: [] }, cashea());
+  assert(mm.includes("no coincide"), mm);
+  // the same with a row synced 8 h ago: not trusted
+  const stale = await lookup7(order7({ casheaRef: "255807678", state: "cancel", stateEs: "cancelado" }), { dispatches: [], pickings: [] }, cashea({ syncedAt: "2026-12-07T10:14:00Z" }));
+  assertFalse(stale.includes("no coincide"), stale);
+});
+
+Deno.test("Cashea cancellation: who and why are mirrored (no buyer data); Nova says only who (msg 5042)", async () => {
+  const { casheaRowFromApi, casheaCancelledByEs, statusFromRow } = await import("../cashea.ts");
+  const row = casheaRowFromApi({
+    identifierNumber: 261357805, createdAt: "2026-12-07T21:00:00Z", status: { name: "CANCELLED" }, channel: "IN_STORE",
+    paymentDetails: { user: { fullName: "x", identificationNumber: "1" } },
+    data: { cancellationReason: "Corrección del monto de la orden", cancelledBy: "Cubitt Sambil Barquisimeto", canceledAtMilliseconds: 1796682531220, originCancellation: "MERCHANT" },
+  }, "cubitt")!;
+  assertEquals(row.cancelled_by, "Cubitt Sambil Barquisimeto");
+  assertEquals(row.cancellation_reason, "Corrección del monto de la orden");
+  assert(row.cancelled_at?.startsWith("2026-"), String(row.cancelled_at));
+  assertFalse(JSON.stringify(row).includes("identificationNumber"));
+  const st = statusFromRow(row);
+  assertEquals(casheaCancelledByEs(st.cancellation), "la tienda");
+  assertEquals(casheaCancelledByEs({ by: "unknown", reason: "", at: null, origin: null }), null);
+  assertEquals(casheaCancelledByEs({ by: "unknown", reason: null, at: null, origin: "CLIENT" }), "el cliente");
+  // Nova's lookup of a Cashea-only order
+  const cashea = { find: () => Promise.resolve({ ...st, scanned: 0 }) };
+  const c = fakeClient([toolUse("odoo_order_by_ref", { order_ref: "261357805" }), final({ text: "Listo.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" })]);
+  const commerce: CommercePort = { ...commerceStub, findOrderByRef: () => Promise.resolve(null) };
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("mi orden 261357805"), { ...ports(), commerce, cashea: cashea as any }, PROFILE);
+  const s = r.toolCalls[0].summary;
+  assert(s.includes("anulada en Cashea (la anuló la tienda)"), s);
+  assert(s.includes("motivo_interno_no_citar"), s);
+});
+
+Deno.test("Cashea cancellation by the buyer: their name (cancelledBy) is never kept", async () => {
+  const { casheaRowFromApi, casheaCancelledByEs, cancellationOf } = await import("../cashea.ts");
+  const row = casheaRowFromApi({
+    identifierNumber: 261320071, createdAt: "2026-12-07T21:00:00Z", status: { name: "CANCELLED" }, channel: "IN_APP",
+    data: { cancellationReason: "", cancelledBy: "NOMBRE DEL COMPRADOR", canceledAtMilliseconds: 1796682583843, originCancellation: "USER" },
+  }, "cubitt")!;
+  assertEquals(row.cancelled_by, null);
+  assertEquals(row.cancellation_reason, null);
+  assertEquals(casheaCancelledByEs(cancellationOf(row)), "el cliente");
+  assertEquals(casheaCancelledByEs({ by: "Admin Cashea Online", reason: "Arrepentimiento del comprador", at: null, origin: "MERCHANT_WEB" }), "la tienda");
+  assertEquals(casheaCancelledByEs({ by: null, reason: "Cancelled by checkout", at: null, origin: "CHECKOUT" }), null);
+});

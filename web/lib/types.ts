@@ -606,6 +606,8 @@ export interface CasheaOnlyHit {
   brand: string | null;
   date: string | null;
   products: string[];
+  /** Who cancelled it in Cashea and why (0464): who = el cliente | Cashea | la tienda; by = store or cashier as Cashea sends it. */
+  cancelled?: { who: string | null; by: string | null; reason: string | null; at: string | null };
 }
 export interface OdooOrderHit {
   ref: string;

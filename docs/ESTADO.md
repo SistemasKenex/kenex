@@ -10,6 +10,33 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 7-dic, noche: arreglos 2–7 del repaso de pendientes por asesor + espejo de Cashea (0464, en producción)
+Gabriel aprobó los arreglos 2 a 7 (el 1, no ofrecer persona dentro del plazo, NO; el 8 espera datos de Kenex). PROMPT_VERSION 2026-12-07.3.
+- **2 · Envío:**
+  - «Interno …» (o Delivery sin agencia) se muestra como «delivery con nuestro motorizado», sin el nombre del personal.
+  - MRW CASHEA lleva una nota: es retiro en la oficina MRW elegida, no una contradicción.
+  - `kb_search` baja 0,35 la «Guía de Comunicación Corporativa» (0464).
+- **3 · `pide_persona`:** solo vale si el cliente lo pidió (`asksForPerson` o palabras como asesor, persona, humano…) o aceptó la oferta de Nova. Si no, el traspaso no se hace y Nova tiene que usar el motivo real (`customerWantsPerson` en tools.ts).
+- **4 · Código «CS-…» de Cashea:** `parseOrderRef` lo reconoce (tipo `cashea_guia`) y `findOrderByRef` lo busca en `logistics.dispatch.tracking_code` (solo lectura). Solo aparece si el despacho ya está registrado en Odoo.
+- **5 · Links:** el verificador acepta un link ya dado en la conversación (`priorTeamText`) o presente en el texto completo de la sección de KB leída en el turno.
+- **6 · Cambio de entrega:**
+  - Nuevo motivo `cambio_entrega` (cola Pedidos), con resumen en orden: pedido, modalidad, ciudad, agencia u oficina, dirección.
+  - `sale.order.csh_order_id` se lee siempre, así que todo pedido de Cashea trae canal, fecha de compra y tipo de entrega de Cashea.
+  - «Acordar con la tienda» (`AGREE_WITH_STORE`) lleva una nota para traspasar con `cambio_entrega`.
+- **7 · `pedido_atrasado`:**
+  - Cubre salida anulada (ya no se dice «salida anulada»: «una novedad que revisa el equipo»), Devuelto y pedidos confirmados sin salir pasados 5 días hábiles.
+  - Los días se cuentan desde la fecha de compra en Cashea si existe.
+  - Si Odoo y Cashea no coinciden en la cancelación y la fila de Cashea tiene menos de 3 h, Nova no afirma ningún estado y traspasa. Una fila más vieja no se usa.
+- **Espejo de Cashea:**
+  - `guardian cashea_sync` acepta `days`. El job `kenex-cashea-sync-deep` (23 y 53 de cada hora) recorre 15 días en tandas de 110 s (el gateway corta a 150 s).
+  - Retoma donde quedó (`settings.cashea_sync_cursor`, guardado cada 10 páginas), así que cada orden se refresca más o menos cada hora. Medido: unos 0,5 s por página.
+- **Quién anuló en Cashea (msg 5042):**
+  - Columnas nuevas `cancelled_by`, `cancellation_reason`, `cancelled_at` y `cancellation_origin` (MERCHANT_WEB, USER o CHECKOUT).
+  - `cancelled_by` se guarda solo si lo anuló el comercio (MERCHANT*). Con USER, Cashea manda el nombre del comprador: no se guarda, y se borraron las filas que ya lo tenían.
+  - Nova dice «la orden fue anulada en Cashea (la anuló el cliente / la tienda)», sin el motivo.
+  - El asesor ve quién, cómo y el motivo en la tarjeta de Cashea de «Asignar orden» y en el resultado de la herramienta.
+  - CHECKOUT queda sin «quién».
+
 ### 7-dic, noche: topes a 50 y reasignación por inactividad (0463, 5fafa56, en producción)
 Gabriel eligió la opción A: tope de 50 para todos los asesores activos, y los sin asignar se reparten solos con el cron `kenex-assign-queued` (Jesmir quedó con 50 y 62 en cola).
 - **0463:** `advisor_idle_marks` + `kenex_meta.release_idle_sweep()`, con el cron `kenex-release-idle` cada minuto, y solo cuenta dentro del horario.

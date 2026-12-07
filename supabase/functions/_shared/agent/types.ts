@@ -56,6 +56,7 @@ export const HANDOFF_REASONS = [
   "cambio_o_cancelacion",
   "pedido_no_encontrado",
   "pedido_atrasado", // found, but unconfirmed or without exit past its time (7-dic: 27 handoffs were mislabeled «no encontrado»)
+  "cambio_entrega", // change of delivery mode or destination of an order (7-dic review: 7 waiting, mixed into cambio_o_cancelacion)
   "identidad_no_verificada",
   "venta_especial", // corporate / wholesale / special discount / unpublished payment method
   "pago_asistido", // Pago Móvil, transferencia, Cashea or cash in USD: an advisor closes the payment (Gabriel, 6-dic)
@@ -253,6 +254,18 @@ export interface CasheaPort {
   find(orderId: string): Promise<import("../cashea.ts").CasheaOrderStatus>;
   /** IN_APP | WEB_CHECKOUT | IN_STORE | REMOTE from the local mirror only (no API call); null if unknown. */
   channel?(orderId: string): Promise<string | null>;
+  /** The mirror row (no API call): channel, purchase date, delivery type, status and when it was last synced. */
+  info?(orderId: string): Promise<CasheaMirrorInfo | null>;
+}
+
+export interface CasheaMirrorInfo {
+  channel: string | null;
+  createdAt: string;
+  deliveryType: string | null; // SHIPMENT | AGREE_WITH_STORE | MMC_IN_STORE
+  status: string | null; // OPEN | IN_PROGRESS | CANCELLED (+ others the API may add)
+  deliveryStatus: string | null; // TO_DELIVER | DELIVERED
+  syncedAt: string | null;
+  cancellation?: import("../cashea.ts").CasheaCancellation | null;
 }
 
 export interface KbPort {

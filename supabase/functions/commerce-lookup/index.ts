@@ -5,7 +5,7 @@
 import { json, preflight } from "../_shared/http.ts";
 import { odooFromEnv, type OdooCommerce, type OrderRecord, parseOrderRef } from "../_shared/odoo.ts";
 import { DbCasheaPort, ShopifyWebOrdersPort } from "../_shared/agent/ports_db.ts";
-import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaChannelEs } from "../_shared/cashea.ts";
+import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChannelEs } from "../_shared/cashea.ts";
 import { userClient } from "../_shared/supa.ts";
 import { DispatchLabels } from "../_shared/dispatch_label.ts";
 
@@ -138,6 +138,17 @@ async function orderLink(req: Request, db: Db, body: Record<string, unknown>): P
               brand: c.brand ?? null,
               date: c.createdAt ?? null,
               products: (c.products ?? []).map((p) => `${p.qty > 1 ? `${p.qty} × ` : ""}${p.name}`),
+              // who cancelled and why (Gabriel, msg 5042): the store or cashier Cashea names, never the buyer
+              ...(c.cancellation
+                ? {
+                  cancelled: {
+                    who: casheaCancelledByEs(c.cancellation),
+                    by: c.cancellation.by && c.cancellation.by !== "unknown" ? c.cancellation.by : null,
+                    reason: c.cancellation.reason,
+                    at: c.cancellation.at,
+                  },
+                }
+                : {}),
             };
           }
         }

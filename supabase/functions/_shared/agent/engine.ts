@@ -261,7 +261,11 @@ export class HaikuAgentEngine implements AgentEngine {
         allowedCodes: allowedPromoCodes(input.announcements, input.brand, input.now, input.timezone),
         companyDataAsked,
         systemText: SYSTEM_BASE_TEXT(),
-        allowedLinks: [STORES[`${input.country}:${input.brand}`]?.publicUrl].filter(Boolean) as string[],
+        // store home + links in the full text of KB sections read this turn (the tool result only carries 900 characters)
+        get allowedLinks() {
+          const kb = [...state.kbHits.values()].flatMap((h) => [...h.body.matchAll(/https?:\/\/[^\s)>\]"'*]+/gi)].map((m) => m[0].replace(/[.,;:!?]+$/, "")));
+          return [STORES[`${input.country}:${input.brand}`]?.publicUrl, ...kb].filter(Boolean) as string[];
+        },
         get toolsUsed() {
           return state.logs.length;
         },
@@ -388,7 +392,7 @@ export class HaikuAgentEngine implements AgentEngine {
     let replyText = output.mode === "reply" ? output.text : "";
     let vertical = output.vertical;
     // Order handoffs land in the "Pedidos y postventa" queue (motor_save_turn picks the queue by vertical).
-    if (handoff && ["cambio_o_cancelacion", "pago_no_reflejado", "pedido_no_encontrado", "pedido_atrasado"].includes(handoff.reason)) vertical = "pedidos";
+    if (handoff && ["cambio_o_cancelacion", "cambio_entrega", "pago_no_reflejado", "pedido_no_encontrado", "pedido_atrasado"].includes(handoff.reason)) vertical = "pedidos";
     if (!handoff && output.mode === "reply" && warrantyClaim) {
       handoff = { reason: "garantia_reclamo", summary: `El cliente pide garantía, cambio o reporta un defecto. Último mensaje: ${lastCustomer}` };
       guardFlags.push("forced_handoff_warranty");

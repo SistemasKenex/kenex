@@ -4,8 +4,8 @@ import { familySiblings, findBySku, searchCatalog } from "../catalog.ts";
 import { loadCatalog } from "../catalog_db.ts";
 import { type LiveVariant, liveCheckVariant, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES, type StoreConfig, webOrderNameByCasheaId } from "../shopify.ts";
 import { serviceClient } from "../supa.ts";
-import type { CartPort, CartView, CasheaPort, CatalogPort, FxPort, KbHit, KbPort, Vertical, WebOrdersPort } from "./types.ts";
-import { type CasheaOrderRow, type CasheaOrderStatus, casheaConfigured, casheaOrderStatus, statusFromRow } from "../cashea.ts";
+import type { CartPort, CartView, CasheaMirrorInfo, CasheaPort, CatalogPort, FxPort, KbHit, KbPort, Vertical, WebOrdersPort } from "./types.ts";
+import { cancellationOf, type CasheaOrderRow, type CasheaOrderStatus, casheaConfigured, casheaOrderStatus, statusFromRow } from "../cashea.ts";
 import { cartChange, cartView } from "../cart.ts";
 
 /**
@@ -44,6 +44,23 @@ export class DbCasheaPort implements CasheaPort {
     if (id.length < 8 || id.length > 10) return null;
     const { data } = await serviceClient().from("cashea_orders").select("channel").eq("order_id", Number(id)).limit(1).maybeSingle();
     return (data?.channel as string | undefined) ?? null;
+  }
+  async info(orderId: string): Promise<CasheaMirrorInfo | null> {
+    const id = String(orderId).replace(/\D/g, "");
+    if (id.length < 8 || id.length > 10) return null;
+    const { data } = await serviceClient().from("cashea_orders")
+      .select("channel,created_at,delivery_type,status,delivery_status,synced_at,cancelled_by,cancellation_reason,cancelled_at,cancellation_origin")
+      .eq("order_id", Number(id)).limit(1).maybeSingle();
+    if (!data) return null;
+    return {
+      channel: data.channel ?? null,
+      createdAt: String(data.created_at),
+      deliveryType: data.delivery_type ?? null,
+      status: data.status ?? null,
+      deliveryStatus: data.delivery_status ?? null,
+      syncedAt: data.synced_at ?? null,
+      cancellation: data.status === "CANCELLED" ? cancellationOf(data as CasheaOrderRow) : null,
+    };
   }
   async find(orderId: string): Promise<CasheaOrderStatus> {
     const id = String(orderId).replace(/\D/g, "");

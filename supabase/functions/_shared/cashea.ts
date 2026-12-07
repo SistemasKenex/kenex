@@ -13,6 +13,8 @@ export interface CasheaOrderStatus {
   createdAt?: string;
   products?: Array<{ name: string; qty: number }>;
   brand?: string;
+  /** Who and why, when Cashea cancelled it (team only; Nova says only who, in plain words). */
+  cancellation?: CasheaCancellation | null;
   error?: "not_configured" | "auth" | "http" | "timeout";
   httpStatus?: number;
 }
@@ -98,7 +100,18 @@ export interface CasheaOrderRow {
   amount: number | null;
   products: Array<{ name: string; qty: number }>;
   delivery_type: string | null;
+  cancelled_by?: string | null;
+  cancellation_reason?: string | null;
+  cancelled_at?: string | null;
+  cancellation_origin?: string | null;
   synced_at?: string;
+}
+
+export interface CasheaCancellation {
+  by: string | null; // as Cashea sends it: a store, a cashier, «unknown»
+  reason: string | null;
+  at: string | null;
+  origin: string | null; // originCancellation
 }
 
 export function casheaRowFromApi(o: any, brand: string, country = "VE"): CasheaOrderRow | null {
@@ -118,6 +131,14 @@ export function casheaRowFromApi(o: any, brand: string, country = "VE"): CasheaO
     amount: typeof o.amount === "number" ? o.amount : null,
     products: (fromOrder.length ? fromOrder : fromMeta).filter((p: { name: string }) => p.name).slice(0, 10),
     delivery_type: o.data?.metadata?.deliveryType ?? null,
+    // who cancelled and why (Gabriel, 7-dic). cancelledBy is the store or cashier only when the merchant cancelled
+    // (originCancellation MERCHANT_WEB); when the buyer did (USER) it is the buyer's full name: not kept.
+    cancelled_by: /^MERCHANT/i.test(String(o.data?.originCancellation ?? "")) ? cleanText(o.data?.cancelledBy) : null,
+    cancellation_reason: cleanText(o.data?.cancellationReason),
+    cancelled_at: Number.isFinite(Number(o.data?.canceledAtMilliseconds)) && Number(o.data?.canceledAtMilliseconds) > 0
+      ? new Date(Number(o.data.canceledAtMilliseconds)).toISOString()
+      : null,
+    cancellation_origin: cleanText(o.data?.originCancellation),
   };
 }
 
@@ -155,7 +176,32 @@ export function statusFromRow(r: CasheaOrderRow, scanned = 0): CasheaOrderStatus
     createdAt: r.created_at,
     products: r.products,
     brand: r.brand,
+    cancellation: r.status === "CANCELLED" ? cancellationOf(r) : null,
   };
+}
+
+export function cancellationOf(r: Pick<CasheaOrderRow, "cancelled_by" | "cancellation_reason" | "cancelled_at" | "cancellation_origin">): CasheaCancellation {
+  return { by: r.cancelled_by ?? null, reason: r.cancellation_reason ?? null, at: r.cancelled_at ?? null, origin: r.cancellation_origin ?? null };
+}
+
+const cleanText = (v: unknown): string | null => {
+  const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+  return t ? t : null;
+};
+
+/**
+ * Who cancelled, in plain words for the customer: «el cliente», «Cashea» or «la tienda»; null when it is not clear.
+ * originCancellation first; else cancelledBy naming one of our stores («Cubitt Sambil Barquisimeto», «Admin Caja Cubitt…»).
+ */
+export function casheaCancelledByEs(c: CasheaCancellation | null | undefined): "el cliente" | "Cashea" | "la tienda" | null {
+  if (!c) return null;
+  const o = (c.origin ?? "").toLowerCase();
+  if (/client|customer|user|buyer|comprador|usuario/.test(o)) return "el cliente";
+  if (/merchant|store|commerce|comercio|aliado|tienda|pos\b/.test(o)) return "la tienda";
+  if (/cashea|admin|platform|system|internal|backoffice|risk/.test(o)) return "Cashea";
+  const by = (c.by ?? "").toLowerCase();
+  if (/\b(cubitt|casio|rower|kenex)\b/.test(by)) return "la tienda";
+  return null;
 }
 
 export const CASHEA_STATUS_ES: Record<string, string> = { OPEN: "abierta", IN_PROGRESS: "en proceso", CANCELLED: "cancelada" };

@@ -11,14 +11,15 @@
 import type Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type CatalogItem, cardName, compatibilityOf, detailMatches, fitsModel, specBullets, waterLabelEs } from "../catalog.ts";
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
-import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaChannelEs, type CasheaOrderStatus, casheaOrderStatus } from "../cashea.ts";
+import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChannelEs, type CasheaOrderStatus, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
 import { MAX_UNVERIFIED_ORDER_LOOKUPS } from "./guard.ts";
-import { customerTextForVerify } from "./prompt.ts";
+import { asksForPerson, customerTextForVerify, foldText } from "./prompt.ts";
 import {
   type AgentPorts,
   type CartCheckout,
+  type CasheaMirrorInfo,
   type CartView,
   HANDOFF_REASONS,
   type HandoffReason,
@@ -147,7 +148,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "odoo_order_by_ref",
     description:
-      "Busca un pedido por su número: SCU…, SCA…, S…, número de orden de Cashea (9 dígitos, a veces con -628/-638) u 'Orden 12345-001-0001' de tienda. " +
+      "Busca un pedido por su número: SCU…, SCA…, S…, número de orden de Cashea (9 dígitos, a veces con -628/-638), el código de envío de Cashea (CS- seguido de muchos dígitos) u 'Orden 12345-001-0001' de tienda. " +
       "Con el número basta para buscar: llámala apenas el cliente dé el número, antes de pedir cualquier otro dato. Si lo encuentra trae estado, productos comprados (producto, color, cantidad) y despacho (agencia y guía); " +
       "montos, factura y datos personales requieren verificar con request_identity. Si no lo encuentra, te lo dice.",
     input_schema: obj({ order_ref: { type: "string" } }, ["order_ref"]),
@@ -267,6 +268,23 @@ export function isNoopHandoff(reason: string, summary: string): boolean {
   if (reason === "pide_persona") return false;
   const f = summary.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   return NOOP_PLAIN.test(f) || NOOP_BEFORE.test(f) || NOOP_AFTER.test(f) || (reason === "otro" && f.trim().length < 15);
+}
+
+/** Words a customer uses when they want a person (wider than asksForPerson: here it only has to back a handoff). */
+const PERSON_WORDS = /\b(asesor\w*|humano|persona|alguien|agente|operador\w*|representante|vendedor\w*|ejecutiv\w*|encargad\w*|gerente|supervisor\w*|llam(?:ar|ada|en|eme)\w*|atencion al cliente)\b/;
+/** Nova offered a person ("¿quieres que te pase con una persona del equipo?"). */
+const PERSON_OFFER = /\b(te paso|pasarte|te pase|te comunico|comunicarte|te transfiero|transferirte)\b[^.?!]{0,40}\b(persona|asesor\w*|alguien|equipo)\b|\b(persona|asesor\w*) del equipo\b/;
+
+/**
+ * pide_persona needs the customer to have asked for a person, or to have said yes to Nova's offer: 3 of the 85
+ * conversations waiting on 7-dic were handed off as «pide_persona» with summaries like «aún no pidió traspaso».
+ */
+export function customerWantsPerson(input: Pick<TurnInput, "inbound" | "history">): boolean {
+  const now = input.inbound.map((m) => m.text ?? "").join("\n");
+  const recent = input.history.filter((h) => h.author === "customer").slice(-6).map((h) => h.text);
+  if ([now, ...recent].some((t) => asksForPerson(t) || PERSON_WORDS.test(foldText(t)))) return true;
+  const lastTeam = [...input.history].reverse().find((h) => h.author !== "customer");
+  return !!lastTeam && PERSON_OFFER.test(foldText(lastTeam.text)) && !!now.trim() && !/^\s*(no|nop|nel|todavia no|aun no)\b/.test(foldText(now));
 }
 
 export const productIdOf = (gid: string) => gid.split("/").pop() ?? gid;
@@ -760,7 +778,7 @@ export class ToolExecutor {
   private async loadOrder(ref: string) {
     const parsed = parseOrderRef(ref);
     if (!parsed) {
-      return { error: { error: "Número de pedido con formato no reconocido (ejemplos: SCU30123, SCA9200, S75151 o el número de orden de Cashea de 9 dígitos). Pide que lo revise." } as ToolResult };
+      return { error: { error: "Número de pedido con formato no reconocido (ejemplos: SCU30123, SCA9200, S75151, el número de orden de Cashea de 9 dígitos o el código CS-… de Cashea). Pide que lo revise." } as ToolResult };
     }
     const order = await this.findOrder(parsed);
     const access = order ? this.access(order) : null;
@@ -812,9 +830,11 @@ export class ToolExecutor {
       ...(r.store ? { tienda: r.store } : {}),
       fecha: r.createdAt ?? null,
       ...(r.products?.length ? { productos: r.products.map((p) => `${p.qty > 1 ? `${p.qty} × ` : ""}${p.name}`) } : {}),
+      ...(r.status === "CANCELLED" ? anulacionView(r.cancellation) : {}),
       // one note per situation: a delivered or in-store order is not "being processed" (7-dic review)
       nota: r.status === "CANCELLED"
-        ? "La orden figura como cancelada en Cashea. Si el cliente tiene dudas sobre la cancelación o un reembolso, traspasa (cambio_o_cancelacion) sin prometer nada."
+        ? `La orden fue anulada en Cashea${casheaCancelledByEs(r.cancellation) ? ` (la anuló ${casheaCancelledByEs(r.cancellation)})` : ""}. Puedes decírselo así; no des el motivo interno. ` +
+          "Si el cliente tiene dudas sobre la anulación o un reembolso, traspasa (cambio_o_cancelacion) sin prometer nada."
         : r.deliveryStatus === "DELIVERED"
         ? "Cashea la marca como entregada. Dilo así. Si el cliente dice que no la recibió o falta algo, traspasa (pedido_no_encontrado) con el número, sin prometer nada."
         : r.channel === "IN_STORE"
@@ -859,7 +879,8 @@ export class ToolExecutor {
       : {
         acceso: "pedido_conocido",
         nota: "Puedes dar estado, despacho, agencia y guía. Para montos, factura o datos personales pide los últimos 4 dígitos de la cédula o RIF del titular y usa request_identity. " +
-          "Si quiere cancelar o cambiar el pedido: explica que lo gestiona un asesor, pide el motivo si no lo dio y traspasa (cambio_o_cancelacion), sin prometer reembolso ni anulación.",
+          "Si quiere cancelar o cambiar el pedido: explica que lo gestiona un asesor, pide el motivo si no lo dio y traspasa (cambio_o_cancelacion), sin prometer reembolso ni anulación. " +
+          "Si solo quiere cambiar cómo o dónde lo recibe (retiro o delivery, otra agencia, oficina, ciudad o dirección), es cambio_entrega.",
       };
   }
 
@@ -878,7 +899,7 @@ export class ToolExecutor {
         ...this.orderView(order, access),
         ...(await this.orderProducts(order)),
         ...(await this.casheaOrigin(order)),
-        despacho: await this.dispatchView(d, order),
+        despacho: await this.dispatchView(d, order, await this.purchaseDate(order)),
         ...this.statusNote(access),
       },
       orderLookup: this.lookupLog(order.ref, true),
@@ -891,7 +912,10 @@ export class ToolExecutor {
     if ("notFound" in r) return await this.notFound(r.ref!, r.kind);
     const { order } = r as { order: OrderRecord };
     const d = await this.needCommerce().dispatchForOrder(order);
-    return { result: { pedido: order.ref, ...(await this.casheaOrigin(order)), despacho: await this.dispatchView(d, order) }, orderLookup: this.lookupLog(order.ref, true) };
+    return {
+      result: { pedido: order.ref, ...(await this.casheaOrigin(order)), despacho: await this.dispatchView(d, order, await this.purchaseDate(order)) },
+      orderLookup: this.lookupLog(order.ref, true),
+    };
   }
 
   /**
@@ -923,10 +947,25 @@ export class ToolExecutor {
     };
   }
 
+  private casheaRows = new Map<string, Promise<CasheaMirrorInfo | null>>();
+  /** The Cashea mirror row of an order (once per turn). */
+  private casheaRow(ref: string | undefined): Promise<CasheaMirrorInfo | null> {
+    if (!ref || !this.ports.cashea?.info) return Promise.resolve(null);
+    if (!this.casheaRows.has(ref)) this.casheaRows.set(ref, this.ports.cashea.info(ref).catch(() => null));
+    return this.casheaRows.get(ref)!;
+  }
+
+  /** When the customer bought: Cashea's purchase date (Odoo's date_order can be days later: S72647 Odoo 6-dic, Cashea 29-nov). */
+  private async purchaseDate(order: OrderRecord): Promise<string | null> {
+    const row = await this.casheaRow(order.casheaRef);
+    return row?.createdAt ?? order.date;
+  }
+
   /** Where a Cashea order was bought: the app and the web store have different exit times and pickup rules (conv 1248, 1274). */
   private async casheaOrigin(order: OrderRecord): Promise<Record<string, unknown>> {
     if (!order.casheaRef) return {};
-    const ch = (await this.ports.cashea?.channel?.(order.casheaRef).catch(() => null)) ?? null;
+    const row = await this.casheaRow(order.casheaRef);
+    const ch = row?.channel ?? (await this.ports.cashea?.channel?.(order.casheaRef).catch(() => null)) ?? null;
     const label = casheaChannelEs(ch);
     // Both brands have the section «Envíos y delivery de compras en la app de Cashea» (Casio's added 7-dic: same times as Cubitt, Gabriel).
     // The times go in the note itself: with only the section name Nova told 20 customers to «revisar la sección» instead
@@ -940,7 +979,42 @@ export class ToolExecutor {
       : ch === "WEB_CHECKOUT"
       ? "Compra en la tienda en línea pagada con Cashea: aplican los tiempos de envío de la tienda en línea."
       : null;
-    return { orden_cashea: order.casheaRef, ...(label ? { compra_cashea: label } : {}), ...(nota ? { nota_cashea: nota } : {}) };
+    // 351 Cashea app orders in 30 days chose «acordar con la tienda» (7 of them waiting on 7-dic): how and where they get it is open.
+    const tipo = row?.deliveryType ? CASHEA_DELIVERY_TYPE_ES[row.deliveryType] ?? null : null;
+    const notaEntrega = row?.deliveryType === "AGREE_WITH_STORE"
+      ? "En Cashea el cliente eligió acordar la entrega con la tienda: la forma y el lugar de entrega no están definidos todavía. " +
+        "Si pregunta cómo o dónde lo recibe, o quiere definirlo o cambiarlo, pide lo que falte (retiro o delivery, ciudad, agencia u oficina, dirección) y traspasa (cambio_entrega) con esos datos."
+      : null;
+    // Odoo and Cashea disagree on cancellation (S71859, S74582: cancelled in Odoo, still active in Cashea, the customer
+    // keeps paying installments). Only with a fresh mirror row (synced < 3 h): an old row is not the truth.
+    const fresh = !!row?.syncedAt && this.input.now.getTime() - Date.parse(row.syncedAt) < 3 * 3_600_000;
+    const odooCancelled = order.state === "cancel";
+    const casheaCancelled = row?.status === "CANCELLED";
+    const mismatch = fresh && !!row?.status && odooCancelled !== casheaCancelled;
+    if (mismatch) this.state.guardNotes.push("cashea_estado_distinto");
+    const anulada = fresh && casheaCancelled && !mismatch;
+    return {
+      orden_cashea: order.casheaRef,
+      ...(label ? { compra_cashea: label } : {}),
+      ...(row?.createdAt ? { fecha_compra_cashea: row.createdAt.slice(0, 10) } : {}),
+      ...(tipo ? { entrega_elegida_en_cashea: tipo } : {}),
+      ...(nota ? { nota_cashea: nota } : {}),
+      ...(notaEntrega ? { nota_entrega_cashea: notaEntrega } : {}),
+      ...(anulada
+        ? {
+          ...anulacionView(row?.cancellation),
+          nota_anulacion: `La orden fue anulada en Cashea${casheaCancelledByEs(row?.cancellation) ? ` (la anuló ${casheaCancelledByEs(row?.cancellation)})` : ""}. ` +
+            "Puedes decírselo así; no des el motivo interno. Si tiene dudas sobre la anulación o un reembolso, traspasa (cambio_o_cancelacion) sin prometer nada.",
+        }
+        : {}),
+      ...(mismatch
+        ? {
+          nota_estado:
+            "El estado del pedido no coincide entre nuestro registro y Cashea (uno lo tiene cancelado y el otro no). No le digas al cliente que está cancelado ni que sigue activo: " +
+            "dile que el equipo tiene que revisar el estado de su pedido y traspasa (pedido_atrasado) con el número del pedido, anotando la diferencia en el resumen.",
+        }
+        : {}),
+    };
   }
 
   private async invoice(ref: string) {
@@ -1015,11 +1089,23 @@ export class ToolExecutor {
     if (!id.verifiedRefs.includes(order.ref)) id.verifiedRefs.push(order.ref);
     if (order.partnerId && !id.partnerIds.includes(order.partnerId)) id.partnerIds.push(order.partnerId);
     const d = await commerce.dispatchForOrder(order);
-    return { result: { resultado: "verificado", ...this.orderView(order, "full"), despacho: await this.dispatchView(d, order) }, orderLookup };
+    return {
+      result: { resultado: "verificado", ...this.orderView(order, "full"), ...(await this.casheaOrigin(order)), despacho: await this.dispatchView(d, order, await this.purchaseDate(order)) },
+      orderLookup,
+    };
   }
 
   /** Dispatch rows for the model. Cashea: the MRW number is read from the label photo (Odoo keeps the Cashea code). */
-  private async dispatchView(d: Awaited<ReturnType<NonNullable<AgentPorts["commerce"]>["dispatchForOrder"]>>, order?: OrderRecord) {
+  private async dispatchView(
+    d: Awaited<ReturnType<NonNullable<AgentPorts["commerce"]>["dispatchForOrder"]>>,
+    order?: OrderRecord,
+    purchasedAt?: string | null,
+  ) {
+    // Past 5 business days since the purchase without leaving: a person follows it up (pedido_atrasado, 7-dic review: 36 of
+    // 85 waiting were orders stuck in logistics). The clock starts at the purchase (Cashea date when there is one).
+    const since = purchasedAt ?? order?.date ?? null;
+    const late = since ? businessDaysSince(since, this.input.now) > 5 : false;
+    const LATE_NOTE = "Lleva más de 5 días hábiles desde la compra sin salir. Dilo así, sin dar nuevos plazos ni decir que sale pronto, y traspasa con handoff_to_human (pedido_atrasado) con el número del pedido.";
     if (d.dispatches.length) {
       return await Promise.all(d.dispatches.slice(0, 3).map(async (x) => {
         const cashea = !!x.trackingCode && /^CS-/i.test(x.trackingCode);
@@ -1034,6 +1120,9 @@ export class ToolExecutor {
         // a label already sent is not attached again (pickLabels): point to the earlier photo, do not promise a new one
         const photoWhere = already ? "en la foto de la guía que ya se le envió en esta conversación" : "en la foto de la guía que se adjunta";
         const pending = !x.status || x.status === "Pendiente";
+        // «Interno Sebastian | Delivery»: our own rider; Nova said «agencia Interno Sebastian» and invented a «cambio a delivery» (#1290, 1428, 1275)
+        const ownRider = /^interno\b/i.test(x.agency ?? "") || (x.category === "Delivery" && !x.agency);
+        const casheaMrw = /\bmrw\s+cashea\b/i.test(x.agency ?? "");
         if (x.labelAtUtc) {
           this.state.labelCandidates.push({
             dispatchId: x.id,
@@ -1044,7 +1133,7 @@ export class ToolExecutor {
           });
         }
         return {
-          agencia: x.agency,
+          agencia: ownRider ? "delivery con nuestro motorizado" : x.agency,
           tipo: x.category,
           guia,
           ...(cashea ? { codigo_cashea: x.trackingCode } : {}),
@@ -1057,6 +1146,15 @@ export class ToolExecutor {
             : {}),
           nota: [
             STATUS_NOTE[x.status ?? ""] ?? null,
+            ownRider
+              ? "Es un delivery con motorizado propio, no un envío por agencia: di «nuestro motorizado» (no digas «agencia» ni nombres del personal) y no hables de un cambio a delivery: ya es delivery."
+              : x.category === "Delivery"
+              ? `Es un delivery (${x.agency}), no un envío por agencia de encomiendas.`
+              : null,
+            casheaMrw
+              ? "MRW CASHEA es el envío nacional por MRW de las compras con Cashea, que el cliente retira en la oficina de MRW que eligió: «retiro en agencia MRW» y «envío nacional MRW Cashea» son lo mismo, no una contradicción."
+              : null,
+            late && pending && !x.labelAt ? LATE_NOTE : null,
             x.labelAt ? "La fecha en que salió es fecha_salida (cuando se cargó la guía); fecha_registro es solo cuando se registró el despacho." : null,
             cashea && guia ? "guia es el número de rastreo de MRW (impreso en la guía); codigo_cashea es la referencia de Cashea, no sirve para rastrear en MRW." : null,
             // label uploaded but unreadable: the number is on the photo (sent with this reply, or earlier in the chat)
@@ -1077,13 +1175,19 @@ export class ToolExecutor {
     }
     if (d.pickings.length) {
       const p = d.pickings[0];
-      const estado = p.state === "done" ? "despachado desde el almacén" : p.state === "cancel" ? "salida anulada" : "en preparación";
-      return [{ estado_envio: estado, fecha: p.doneDate ?? p.scheduledDate }];
+      // «salida anulada» reached customers in 8 conversations (7-dic): internal wording; it goes to a person.
+      if (p.state === "cancel") {
+        return [{
+          estado_envio: "con una novedad en la salida del almacén que tiene que revisar el equipo",
+          nota: "No le digas al cliente «salida anulada», «anulado» ni «cancelado»: es un dato interno. Dile que su despacho tiene una novedad que revisa el equipo, sin dar plazos, y traspasa con handoff_to_human (pedido_atrasado) con el número del pedido.",
+        }];
+      }
+      const done = p.state === "done";
+      return [{ estado_envio: done ? "despachado desde el almacén" : "en preparación", fecha: p.doneDate ?? p.scheduledDate, ...(!done && late ? { nota: LATE_NOTE } : {}) }];
     }
     // An unconfirmed order (Odoo draft/sent) is not «en preparación»: Nova said «está por confirmar… así que está en
     // preparación» in 10 conversations on 7-dic (#1333, 1343, 1351…). Past 5 business days it goes to a person.
     if (order && (order.state === "draft" || order.state === "sent")) {
-      const late = order.date ? businessDaysSince(order.date, this.input.now) > 5 : false;
       return [{
         estado_envio: "pendiente de confirmación: el pedido todavía no está confirmado, así que no ha pasado a preparación ni tiene despacho",
         nota: late
@@ -1091,7 +1195,8 @@ export class ToolExecutor {
           : "Dilo así: pendiente de confirmación. No digas que está en preparación ni prometas fecha de salida.",
       }];
     }
-    return [{ estado_envio: "aún sin despacho registrado (en preparación)" }];
+    if (order && order.state === "cancel") return [{ estado_envio: "sin despacho (pedido cancelado)" }];
+    return [{ estado_envio: "aún sin despacho registrado (en preparación)", ...(late ? { nota: LATE_NOTE } : {}) }];
   }
 
   // ── KB ──
@@ -1143,6 +1248,17 @@ export class ToolExecutor {
       this.state.ignoredHandoff = true;
       return { ok: false, traspaso: "no realizado", instruccion: "No hace falta traspasar: sigue atendiendo tú y no menciones a personas del equipo." };
     }
+    if (r === "pide_persona" && !customerWantsPerson(this.input)) {
+      this.state.ignoredHandoff = true;
+      this.state.guardNotes.push("pide_persona_sin_pedirlo");
+      return {
+        ok: false,
+        traspaso: "no realizado",
+        instruccion: "El cliente no pidió hablar con una persona (pide_persona es solo para eso, o si aceptó tu oferta). " +
+          "Si hay otro motivo real de la lista (reclamo, cambio o cancelación, cambio de entrega, pedido atrasado, pago no reflejado, sin respuesta en la base de conocimiento…), " +
+          "llama handoff_to_human con ese motivo; si no, sigue atendiendo tú y no menciones a personas del equipo.",
+      };
+    }
     this.state.handoff = { reason: r, summary: summary.slice(0, 1200) };
     const closed = this.input.humanAvailableNow === false && !!this.input.humanHours;
     return {
@@ -1181,6 +1297,29 @@ const normCode = (x: string) => x.toUpperCase().replace(/[^0-9A-Z]/g, "");
  * Label photos to attach: a dispatch looked up this turn whose guide number (MRW or Cashea code) is in the reply,
  * or the only one when the reply talks about the guide without the number. Never one already sent recently.
  */
+/**
+ * Who cancelled a Cashea order and why (Gabriel, msg 5042). The advisor reads the tool result; Nova only says who, in
+ * plain words (el cliente, Cashea, la tienda), never the reason, which is internal («Corrección del monto de la orden»).
+ */
+function anulacionView(c: import("../cashea.ts").CasheaCancellation | null | undefined): Record<string, unknown> {
+  if (!c) return {};
+  const quien = casheaCancelledByEs(c);
+  return {
+    anulada_en_cashea: {
+      ...(quien ? { quien } : {}),
+      ...(c.reason ? { motivo_interno_no_citar: c.reason } : {}),
+      ...(c.at ? { fecha: c.at.slice(0, 10) } : {}),
+    },
+  };
+}
+
+/** Delivery type chosen in the Cashea app (cashea_orders.delivery_type). */
+const CASHEA_DELIVERY_TYPE_ES: Record<string, string> = {
+  SHIPMENT: "envío",
+  AGREE_WITH_STORE: "acordar la entrega con la tienda",
+  MMC_IN_STORE: "retiro en tienda",
+};
+
 /** Courier agencies that print a tracking label (internal deliveries and apps have none). */
 const SHIPPING_AGENCY = /\b(mrw|zoom|tealca|domesa)\b/i;
 
@@ -1189,7 +1328,7 @@ const STATUS_NOTE: Record<string, string> = {
   Enviado: "Salió por la agencia; no digas que ya llegó.",
   "En ruta": "Salió y va en camino con la agencia; no digas que ya llegó.",
   Entregado: "La agencia lo marcó como entregado.",
-  Devuelto: "La agencia lo devolvió: no inventes el motivo; ofrece pasarlo con una persona del equipo (handoff_to_human).",
+  Devuelto: "La agencia lo devolvió: dilo sin inventar el motivo y traspasa con handoff_to_human (pedido_atrasado) con el número del pedido; no prometas un reenvío.",
 };
 
 /** A real tracking number has a run of digits (MRW: 15). Odoo's «Guía» sometimes holds free text: "audifonos", "dia lunes". */

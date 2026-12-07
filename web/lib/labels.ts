@@ -92,6 +92,7 @@ export const HANDOFF_REASON_LABEL: Record<string, string> = {
   cambio_o_cancelacion: 'cambio o cancelación',
   pedido_no_encontrado: 'pedido no encontrado',
   pedido_atrasado: 'pedido atrasado',
+  cambio_entrega: 'cambio de entrega',
   identidad_no_verificada: 'identidad no verificada',
   venta_especial: 'venta especial o al mayor',
   pago_asistido: 'pago asistido',

@@ -1,6 +1,7 @@
 // Internal (x-kenex-secret, pg_cron): the conversation vigilante's AI audit and the local copy of Cashea orders (0459).
 //   {action:"audit", limit?}        → conversations with risk signals, 3 min after their last message (watchdog_audit_candidates)
-//   {action:"cashea_sync", pages?}  → newest Cashea orders of each brand into cashea_orders (default 3 pages = 300 per brand)
+//   {action:"cashea_sync", pages?, days?, budget_ms?} → newest Cashea orders of each brand into cashea_orders (default 3 pages = 300
+//                                     per brand); with days, every order of the last `days` days (hourly deep job: 15)
 // The mechanical checks (no answer, blocked turn, closed without answering) run in SQL: public.watchdog_sweep().
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { hasInternalSecret, json } from "../_shared/http.ts";
@@ -23,29 +24,73 @@ async function audit(limit: number) {
   return { audited: out.length, revisar: out.filter((x) => x.estado === "revisar").length, cost_usd: out.reduce((a, x) => a + x.cost, 0), items: out };
 }
 
-async function casheaSync(pages: number) {
+/**
+ * Newest Cashea orders of each brand into cashea_orders. `pages` fresh pages (100 each, ~0,5 s per page); with `days`,
+ * it keeps paging back until orders older than that many days, so the whole window is refreshed, not only the newest
+ * 2.500 (7-dic: with the Black Friday volume the hourly 25 pages only reached ~2 days back and Cubitt orders from
+ * 27-nov to 4-dic stayed 8 h stale). 15 days of Cubitt ≈ 290 pages ≈ 3 min, more than one call can last (the gateway
+ * cuts at 150 s): each run is bounded by `budgetMs` and the next one resumes at its offset (settings.cashea_sync_cursor,
+ * saved every 10 pages so a cut run does not lose its progress).
+ */
+async function casheaSync(pages: number, days = 0, budgetMs = 110_000) {
   const db = serviceClient();
   const report: Record<string, unknown> = {};
-  for (const brand of ["cubitt", "casio"]) {
+  const t0 = Date.now();
+  const cutoff = days > 0 ? Date.now() - days * 86_400_000 : null;
+  const cur = cutoff ? ((await db.from("settings").select("value").eq("key", "cashea_sync_cursor").maybeSingle()).data?.value ?? {}) as Record<string, number> : {};
+  const next: Record<string, number> = { ...cur };
+  const saveCursor = () => db.from("settings").upsert({ key: "cashea_sync_cursor", value: next, updated_at: new Date().toISOString() });
+  const brands = ["cubitt", "casio"];
+  for (const [i, brand] of brands.entries()) {
     if (!casheaConfigured("VE", brand)) {
       report[brand] = "sin configurar";
       continue;
     }
+    // each brand gets until its share of the budget (Casio needs far fewer pages than Cubitt)
+    const deadline = t0 + budgetMs * (i === 0 ? 0.8 : 1);
     let n = 0;
+    const upsert = async (rows: Awaited<ReturnType<typeof fetchCasheaPage>>["rows"]) => {
+      const { error } = await db.from("cashea_orders").upsert(rows.map((r) => ({ ...r, synced_at: new Date().toISOString() })), { onConflict: "brand,order_id" });
+      if (error) throw new Error(error.message);
+      n += rows.length;
+    };
     try {
-      for (let page = 0; page < pages; page++) {
+      let page = 0;
+      for (; page < pages; page++) {
         const { rows, fetched } = await fetchCasheaPage("VE", brand, page * 100, 100);
         if (!fetched) break;
-        const { error } = await db.from("cashea_orders").upsert(rows.map((r) => ({ ...r, synced_at: new Date().toISOString() })), { onConflict: "brand,order_id" });
-        if (error) throw new Error(error.message);
-        n += rows.length;
+        await upsert(rows);
         // the API sometimes sends 99 on a full page: only an empty page is the end
+      }
+      if (cutoff) {
+        let offset = Math.max(page * 100, Number(cur[brand] ?? 0));
+        let done = false;
+        while (Date.now() < deadline) {
+          const { rows, fetched } = await fetchCasheaPage("VE", brand, offset, 100);
+          if (!fetched) {
+            done = true;
+            break;
+          }
+          await upsert(rows);
+          offset += 100;
+          if ((offset / 100) % 10 === 0) {
+            next[brand] = offset;
+            await saveCursor();
+          }
+          if (rows.length && rows.every((r) => Date.parse(r.created_at) < cutoff)) {
+            done = true;
+            break;
+          }
+        }
+        next[brand] = done ? 0 : offset;
+        report[`${brand}_hasta`] = done ? "completo" : `offset ${offset}`;
       }
       report[brand] = n;
     } catch (e) {
       report[brand] = `error tras ${n}: ${(e as Error).message}`;
     }
   }
+  if (cutoff) await saveCursor();
   return report;
 }
 
@@ -56,7 +101,11 @@ Deno.serve(async (req) => {
   const t0 = performance.now();
   try {
     if (body.action === "audit") return json(req, { ...(await audit(Math.min(Number(body.limit ?? 15), 30))), ms: Math.round(performance.now() - t0) });
-    if (body.action === "cashea_sync") return json(req, { synced: await casheaSync(Math.min(Number(body.pages ?? 3), 40)), ms: Math.round(performance.now() - t0) });
+    if (body.action === "cashea_sync") {
+      const days = Math.min(Math.max(Number(body.days ?? 0), 0), 30);
+      const budget = Math.min(Math.max(Number(body.budget_ms ?? 110_000), 10_000), 120_000);
+      return json(req, { synced: await casheaSync(Math.min(Number(body.pages ?? 3), 40), days, budget), ms: Math.round(performance.now() - t0) });
+    }
     return json(req, { error: "acción desconocida" }, 400);
   } catch (e) {
     console.error("guardian:", body.action, (e as Error).message);

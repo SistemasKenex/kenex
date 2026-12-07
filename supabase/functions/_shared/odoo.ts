@@ -200,7 +200,8 @@ export function odooDateTimeToLocal(value: string | false | null | undefined): s
   return new Date(new Date(iso).getTime() - 4 * 3600_000).toISOString().slice(0, 16).replace("T", " ");
 }
 
-export type OrderRefKind = "shopify_cubitt" | "shopify_casio" | "odoo_sale" | "pos" | "cashea";
+/** cashea_guia = the long «CS-…» code Cashea gives the buyer, kept in the dispatch «Guía» (conv 1514, 7-dic). */
+export type OrderRefKind = "shopify_cubitt" | "shopify_casio" | "odoo_sale" | "pos" | "cashea" | "cashea_guia";
 
 export interface ParsedOrderRef {
   kind: OrderRefKind;
@@ -214,6 +215,10 @@ export function parseOrderRef(input: string | null | undefined): ParsedOrderRef 
   const raw = input.replace(/[0-9#*]️?⃣/gu, " ").replace(/[^\p{L}\p{N}\s#\-_.,$]/gu, " ").trim().toUpperCase();
   const pos = raw.match(/(\d{5})\s*-\s*(\d{3})\s*-\s*(\d{4})/);
   if (pos) return { kind: "pos", ref: `Orden ${pos[1]}-${pos[2]}-${pos[3]}` };
+  // «CS-001570611261204222736166840» (Cashea's shipping code, ~27 digits): Odoo has it in logistics.dispatch.tracking_code
+  // of ~7.000 MRW CASHEA dispatches. Before the Cashea number: those 9 digits must not match inside it.
+  const csg = raw.match(/(?<![A-Z0-9])CS\s*-?\s*(\d{18,32})(?!\d)/);
+  if (csg) return { kind: "cashea_guia", ref: `CS-${csg[1]}` };
   const compact = raw.replace(/[\s#\-_.]/g, "");
   let m = compact.match(/^SCU(\d{3,6})$/);
   if (m) return { kind: "shopify_cubitt", ref: `SCU${m[1]}` };
@@ -358,6 +363,7 @@ const ORDER_FIELDS = [
   "currency_id",
   "brand_ids",
   "it_dispatch_ids",
+  "csh_order_id",
 ];
 
 const WARRANTY_WAREHOUSE_HINTS = ["GARA", "TALLER"];
@@ -409,6 +415,9 @@ export class OdooCommerce {
       invoiceIds: [],
       odooName: name,
       kind: kind ?? parsed?.kind ?? "odoo_sale",
+      // Cashea number of the order («261350317-638» → 261350317), so an order looked up by its S/SCU number is also
+      // checked against Cashea (channel, purchase date, status: 7-dic review)
+      ...(r.csh_order_id ? { casheaRef: String(r.csh_order_id).split("-")[0].replace(/\D/g, "") || undefined } : {}),
     };
   }
 
@@ -459,6 +468,13 @@ export class OdooCommerce {
           invoiceIds: m2oId(r.account_move as M2O) ? [m2oId(r.account_move as M2O)!] : [],
           kind: "pos",
         } as OrderRecord;
+      }
+      if (parsed.kind === "cashea_guia") {
+        const ds = await this.odoo.searchRead<{ sale_order_id: M2O }>("logistics.dispatch", [["tracking_code", "=", parsed.ref]], ["sale_order_id"], 1, "id desc");
+        const soId = ds.length ? m2oId(ds[0].sale_order_id) : null;
+        if (!soId) return null;
+        const rows = await this.odoo.searchRead("sale.order", [["id", "=", soId]], ORDER_FIELDS, 1);
+        return rows.length ? this.toOrder(rows[0]) : null;
       }
       // Shopify refs: client_order_ref is the fast, exact path (investigacion/06 §11); name as fallback.
       // Cashea: csh_order_id = number, or number + store suffix (investigacion/11 §2).
