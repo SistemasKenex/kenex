@@ -692,3 +692,59 @@ svg.i.flip-x {
     display: none;
   }
 }
+
+/* ---- Top bar on tablets and phones (7-dic): every chip fits, nothing spills past the screen ----
+   Measured on production: the bar needed 501 px on any phone and 876 px at 768 px.
+   The title never paints outside its box (the «Ver tutorial» pill used to land on the search icon).
+   Round robin keeps only its icon (warn tone stays); the next advisor is in its tooltip and dialog. */
+.top .ttl,
+.searchbtn {
+  overflow: hidden;
+}
+/* Laptops (1440 px): the search box had shrunk to its icon and «Ctrl K» spilled over Alertas; the user chip went 7 px off screen */
+@media (max-width: 1600px) {
+  .searchbtn kbd,
+  .fxbtn .d,
+  .rrbtn .k {
+    display: none;
+  }
+}
+@media (max-width: 1180px) {
+  .user .txt,
+  .rrbtn .v {
+    display: none;
+  }
+}
+@media (max-width: 1024px) {
+  .top {
+    gap: 8px;
+  }
+  .alertbtn .k,
+  .fxbtn .k,
+  .rrbtn .v,
+  .user .txt,
+  .tutbtn span {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  .top {
+    gap: 4px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .top .fxbtn {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  /* Ticket to Boosty moves into the user menu (Shell.tsx, .m-only) */
+  #boosty-ticket-slot {
+    display: none;
+  }
+}
+/* Very small phones: no room for the module title; the page shows its own heading */
+@media (max-width: 359px) {
+  .top .ttl {
+    display: none;
+  }
+}

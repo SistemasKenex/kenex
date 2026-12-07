@@ -354,6 +354,17 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
                 <Icon name={dark ? 'sun' : 'moon'} size="sm" />
                 {dark ? 'Modo claro' : 'Modo oscuro'}
               </button>
+              {/* On phones the Boosty «Ticket» button leaves the top bar (responsive.css) and lives here */}
+              <button
+                className="po"
+                onClick={() => {
+                  close();
+                  (window as unknown as { BoostySupport?: { open: () => void } }).BoostySupport?.open();
+                }}
+              >
+                <Icon name="msg" size="sm" />
+                Ticket de soporte a Boosty
+              </button>
             </div>
             {s.email ? (
               <button
