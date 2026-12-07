@@ -1156,7 +1156,10 @@ export class ToolExecutor {
               : null,
             late && pending && !x.labelAt ? LATE_NOTE : null,
             x.labelAt ? "La fecha en que salió es fecha_salida (cuando se cargó la guía); fecha_registro es solo cuando se registró el despacho." : null,
-            cashea && guia ? "guia es el número de rastreo de MRW (impreso en la guía); codigo_cashea es la referencia de Cashea, no sirve para rastrear en MRW." : null,
+            // a live probe (7-dic) told the customer to track with the CS code: say what it is not, every time
+            cashea
+              ? `codigo_cashea es la referencia de Cashea: no sirve para rastrear en MRW ni en ninguna agencia; nunca digas que con él puede rastrear.${guia ? " El número de rastreo de MRW es guia." : ""}`
+              : null,
             // label uploaded but unreadable: the number is on the photo (sent with this reply, or earlier in the chat)
             cashea && !guia && x.labelAt ? `No se pudo leer el número de MRW: da codigo_cashea como referencia de Cashea y di que el número de rastreo de MRW está ${photoWhere}.` : null,
             // no label yet (conv 1183, 6-dic): there is no photo and no MRW number; do not promise either.
