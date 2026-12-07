@@ -4,7 +4,8 @@ import { familySiblings, searchCatalog } from "../catalog.ts";
 import { loadCatalog } from "../catalog_db.ts";
 import { type LiveVariant, liveCheckVariant, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES, type StoreConfig, webOrderNameByCasheaId } from "../shopify.ts";
 import { serviceClient } from "../supa.ts";
-import type { CartPort, CartView, CatalogPort, FxPort, KbHit, KbPort, Vertical, WebOrdersPort } from "./types.ts";
+import type { CartPort, CartView, CasheaPort, CatalogPort, FxPort, KbHit, KbPort, Vertical, WebOrdersPort } from "./types.ts";
+import { type CasheaOrderRow, type CasheaOrderStatus, casheaConfigured, casheaOrderStatus, statusFromRow } from "../cashea.ts";
 import { cartChange, cartView } from "../cart.ts";
 
 /**
@@ -30,6 +31,41 @@ export function shopifyFor(store: StoreConfig): ShopifyReadOnlyClient | null {
     }
   }
   return shopifyClients.get(store.envPrefix)!;
+}
+
+/**
+ * Cashea order by number: the local copy (cashea_orders, every 5 min, either brand), then the API's newest 200 orders
+ * of each brand for what was not copied yet. Read only.
+ */
+export class DbCasheaPort implements CasheaPort {
+  constructor(private country: string, private brand: Brand) {}
+  async channel(orderId: string): Promise<string | null> {
+    const id = String(orderId).replace(/\D/g, "");
+    if (id.length < 8 || id.length > 10) return null;
+    const { data } = await serviceClient().from("cashea_orders").select("channel").eq("order_id", Number(id)).limit(1).maybeSingle();
+    return (data?.channel as string | undefined) ?? null;
+  }
+  async find(orderId: string): Promise<CasheaOrderStatus> {
+    const id = String(orderId).replace(/\D/g, "");
+    if (id.length < 8 || id.length > 10) return { found: false, scanned: 0 };
+    try {
+      const { data } = await serviceClient().from("cashea_orders").select("*").eq("order_id", Number(id)).limit(1).maybeSingle();
+      if (data) return statusFromRow(data as CasheaOrderRow);
+    } catch (e) {
+      console.warn("cashea_orders no disponible:", (e as Error).message);
+    }
+    const brands: Brand[] = this.brand === "cubitt" ? ["cubitt", "casio"] : ["casio", "cubitt"];
+    let scanned = 0;
+    let lastError: CasheaOrderStatus["error"];
+    for (const b of brands) {
+      if (!casheaConfigured(this.country, b)) continue;
+      const r = await casheaOrderStatus(id, this.country, b, { maxPages: 2, budgetMs: 4000 });
+      if (r.found) return { ...r, scanned: scanned + r.scanned };
+      scanned += r.scanned;
+      lastError = r.error ?? lastError;
+    }
+    return { found: false, scanned, ...(scanned ? {} : lastError ? { error: lastError } : { error: "not_configured" as const }) };
+  }
 }
 
 /** Web orders of the country's stores (the conversation's brand first: a customer may ask about the other brand). */

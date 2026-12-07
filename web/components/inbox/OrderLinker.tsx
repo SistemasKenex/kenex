@@ -8,14 +8,14 @@ import { ErrorState, Loading, useToast } from '../ui';
 import { useDebounced } from '@/lib/hooks';
 import { linkOdooOrder, searchOdooOrders } from '@/lib/data/conversations';
 import { errMsg, usd } from '@/lib/format';
-import type { OdooOrderHit } from '@/lib/types';
+import type { CasheaOnlyHit, OdooOrderHit } from '@/lib/types';
 
 export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversationId: string; linkedRefs: string[]; onLinked: () => void }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 450);
-  const [res, setRes] = useState<{ q: string; hits: OdooOrderHit[] } | null>(null);
+  const [res, setRes] = useState<{ q: string; hits: OdooOrderHit[]; cashea: CasheaOnlyHit | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const inp = useRef<HTMLInputElement>(null);
@@ -28,9 +28,9 @@ export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversa
     if (!open || dq.length < 3) return;
     let live = true;
     searchOdooOrders(conversationId, dq)
-      .then((hits) => {
+      .then(({ hits, cashea }) => {
         if (!live) return;
-        setRes({ q: dq, hits });
+        setRes({ q: dq, hits, cashea });
         setErr(null);
       })
       .catch((e) => live && setErr(errMsg(e)));
@@ -71,6 +71,7 @@ export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversa
 
   const searching = dq.length >= 3 && res?.q !== dq && !err;
   const hits = res && res.q === dq ? res.hits : [];
+  const cashea = res && res.q === dq ? res.cashea : null;
   return (
     <div className="olink">
       <div className="row" style={{ gap: 6 }}>
@@ -92,9 +93,27 @@ export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversa
         Ejemplos: SCU30123, SCA9200, S75151, 254598363 (Cashea), 0414…, V-12345678 o el nombre del cliente.
       </div>
       {dq.length > 0 && dq.length < 3 ? <div className="faint" style={{ fontSize: 12, marginTop: 6 }}>Escribe al menos 3 caracteres.</div> : null}
-      {searching ? <Loading inline label="Buscando en Odoo…" /> : null}
+      {searching ? <Loading inline label="Buscando en Odoo, la tienda en línea y Cashea…" /> : null}
       {err ? <ErrorState compact error={`No se pudo buscar: ${err}`} /> : null}
-      {res && res.q === dq && !hits.length ? <div className="faint" style={{ fontSize: 12.5, marginTop: 6 }}>Sin órdenes en Odoo para «{dq}».</div> : null}
+      {res && res.q === dq && !hits.length && !cashea ? (
+        <div className="faint" style={{ fontSize: 12.5, marginTop: 6 }}>Sin órdenes en Odoo, en la tienda en línea ni en Cashea para «{dq}».</div>
+      ) : null}
+      {cashea ? (
+        <div className="olink-cashea" data-testid="cashea-only">
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <b>Cashea {cashea.order}</b>
+            {cashea.status ? <span className={`pill ${cashea.status === 'cancelada' ? 'bad' : ''}`}>{cashea.status}</span> : null}
+            {cashea.delivery ? <span className="pill">{cashea.delivery}</span> : null}
+          </div>
+          <div className="faint" style={{ fontSize: 12, marginTop: 2 }}>
+            {[cashea.channel, cashea.store, cashea.date ? new Date(cashea.date).toLocaleString('es-VE', { dateStyle: 'medium', timeStyle: 'short' }) : null].filter(Boolean).join(' · ')}
+          </div>
+          {cashea.products.length ? <div style={{ fontSize: 12.5, marginTop: 4 }}>{cashea.products.join(' · ')}</div> : null}
+          <div className="faint" style={{ fontSize: 11.5, marginTop: 6 }}>
+            Existe en Cashea pero todavía no está en Odoo, así que no se puede asignar. Nova le da al cliente este mismo estado.
+          </div>
+        </div>
+      ) : null}
       {hits.length ? (
         <ul className="olink-list" aria-label="Órdenes encontradas">
           {hits.map((h) => {

@@ -1,6 +1,6 @@
 // One agent turn against the database: context → engine → one transactional save (motor_save_turn).
 import { HaikuAgentEngine } from "./agent/engine.ts";
-import { CtxFxPort, DbCartPort, DbCatalogPort, DbKbPort, kbAssetUrl, ShopifyWebOrdersPort, usableRate } from "./agent/ports_db.ts";
+import { CtxFxPort, DbCartPort, DbCatalogPort, DbCasheaPort, DbKbPort, kbAssetUrl, ShopifyWebOrdersPort, usableRate } from "./agent/ports_db.ts";
 import type { AgentPorts, AgentProfile, HistoryItem, IdentityState, InboundItem, TurnInput, TurnResult } from "./agent/types.ts";
 import type { Brand } from "./catalog.ts";
 import { type OdooCommerce, odooFromEnv } from "./odoo.ts";
@@ -307,6 +307,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     fx: new CtxFxPort(usableRate(ctx.fx)),
     cart: new DbCartPort(conversationId, conv.country, conv.brand),
     webOrders: new ShopifyWebOrdersPort(conv.country, conv.brand),
+    cashea: new DbCasheaPort(conv.country, conv.brand),
   };
 
   engine ??= new HaikuAgentEngine({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });

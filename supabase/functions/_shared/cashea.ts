@@ -11,11 +11,19 @@ export interface CasheaOrderStatus {
   channel?: string; // IN_STORE | IN_APP | WEB_CHECKOUT
   store?: string;
   createdAt?: string;
+  products?: Array<{ name: string; qty: number }>;
+  brand?: string;
   error?: "not_configured" | "auth" | "http" | "timeout";
   httpStatus?: number;
 }
 
 const MERCHANT: Record<string, string> = { cubitt: "Cubitt", casio: "Casio" };
+
+/** Where the Cashea order was placed, in Spanish (REMOTE = remote sale through Cashea, e.g. «Cubitt Marketplace»). */
+export function casheaChannelEs(channel: string | null | undefined): string | null {
+  if (!channel) return null;
+  return ({ IN_STORE: "tienda física", IN_APP: "app de Cashea", WEB_CHECKOUT: "tienda en línea", REMOTE: "venta a distancia por Cashea" } as Record<string, string>)[channel] ?? channel;
+}
 
 function keyFor(country: string, brand: string): string | null {
   if (country !== "VE") return null;
@@ -66,20 +74,88 @@ export async function casheaOrderStatus(
     const rows: any[] = Array.isArray(body) && Array.isArray(body[0]) ? body[0] : Array.isArray(body) ? body : [];
     scanned += rows.length;
     const hit = rows.find((o) => String(o?.identifierNumber ?? "") === id);
-    if (hit) {
-      return {
-        found: true,
-        scanned,
-        status: hit.status?.name ?? undefined,
-        deliveryStatus: hit.deliveryStatus ?? undefined,
-        channel: hit.channel ?? undefined,
-        store: hit.store?.name ?? undefined,
-        createdAt: hit.createdAt ?? undefined,
-      };
-    }
+    const row = hit ? casheaRowFromApi(hit, brand, country) : null;
+    if (row) return statusFromRow(row, scanned);
     if (rows.length < pageSize) break;
   }
   return { found: false, scanned };
+}
+
+// ── Local copy (0459) ──────────────────────────────────────────────────────────────────────────────────────────────
+// Cubitt has ~1.000 Cashea orders a day: scanning the newest 500 covered less than a day (conv 1251, 7-dic). The guardian
+// function copies the orders into cashea_orders every 5 min; lookups read the copy first.
+
+/** Row of public.cashea_orders. No buyer data (the API sends name and cédula: they are not kept). */
+export interface CasheaOrderRow {
+  brand: string;
+  order_id: number;
+  country: string;
+  created_at: string;
+  status: string | null;
+  delivery_status: string | null;
+  channel: string | null;
+  store: string | null;
+  amount: number | null;
+  products: Array<{ name: string; qty: number }>;
+  delivery_type: string | null;
+  synced_at?: string;
+}
+
+export function casheaRowFromApi(o: any, brand: string, country = "VE"): CasheaOrderRow | null {
+  const id = Number(o?.identifierNumber);
+  if (!Number.isFinite(id) || !o?.createdAt) return null;
+  const fromOrder = (o.orderProducts ?? []).map((p: any) => ({ name: String(p?.product?.name ?? "").slice(0, 160), qty: Number(p?.quantity ?? 1) }));
+  const fromMeta = (o.data?.metadata?.products ?? []).map((p: any) => ({ name: String(p?.product?.name ?? p?.product ?? "").slice(0, 160), qty: Number(p?.quantity ?? 1) }));
+  return {
+    brand,
+    order_id: id,
+    country,
+    created_at: String(o.createdAt),
+    status: o.status?.name ?? null,
+    delivery_status: o.deliveryStatus ?? null,
+    channel: o.channel ?? null,
+    store: o.store?.name ?? null,
+    amount: typeof o.amount === "number" ? o.amount : null,
+    products: (fromOrder.length ? fromOrder : fromMeta).filter((p: { name: string }) => p.name).slice(0, 10),
+    delivery_type: o.data?.metadata?.deliveryType ?? null,
+  };
+}
+
+/** One page of a merchant's orders, newest first. */
+export async function fetchCasheaPage(
+  country: string, brand: string, offset: number, limit = 100, fetchImpl: typeof fetch = fetch,
+): Promise<{ rows: CasheaOrderRow[]; fetched: number }> {
+  const host = (Deno.env.get("CASHEA_API_HOST") ?? "").replace(/\/+$/, "");
+  const key = keyFor(country, brand);
+  const merchant = MERCHANT[brand];
+  if (!host || !key || !merchant) throw new Error("cashea not configured");
+  const res = await fetchImpl(`${host}/orders/merchant/${merchant}?limit=${limit}&offset=${offset}`, {
+    method: "GET",
+    headers: { Authorization: `ApiKey ${key}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`cashea HTTP ${res.status}`);
+  }
+  const body = await res.json();
+  const rows: any[] = Array.isArray(body) && Array.isArray(body[0]) ? body[0] : Array.isArray(body) ? body : [];
+  // fetched = what the API sent (a row that does not parse must not look like the last page)
+  return { rows: rows.map((o) => casheaRowFromApi(o, brand, country)).filter((r): r is CasheaOrderRow => !!r), fetched: rows.length };
+}
+
+export function statusFromRow(r: CasheaOrderRow, scanned = 0): CasheaOrderStatus {
+  return {
+    found: true,
+    scanned,
+    status: r.status ?? undefined,
+    deliveryStatus: r.delivery_status ?? undefined,
+    channel: r.channel ?? undefined,
+    store: r.store ?? undefined,
+    createdAt: r.created_at,
+    products: r.products,
+    brand: r.brand,
+  };
 }
 
 export const CASHEA_STATUS_ES: Record<string, string> = { OPEN: "abierta", IN_PROGRESS: "en proceso", CANCELLED: "cancelada" };

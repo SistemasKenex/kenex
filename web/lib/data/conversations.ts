@@ -17,6 +17,7 @@ import type {
   InboxCounts,
   Media,
   Message,
+  CasheaOnlyHit,
   OdooOrderHit,
   Vertical,
 } from '../types';
@@ -326,9 +327,9 @@ export async function fetchOrders(contactId: string, conversationId: string): Pr
 }
 
 /** «Asignar orden» (0453): search Odoo orders (read only) by number, phone, cédula or customer name. */
-export async function searchOdooOrders(conversationId: string, q: string): Promise<OdooOrderHit[]> {
-  const d = await invokeFn<{ results?: OdooOrderHit[] } | null>('commerce-lookup', { action: 'search', conversation_id: conversationId, q });
-  return d?.results ?? [];
+export async function searchOdooOrders(conversationId: string, q: string): Promise<{ hits: OdooOrderHit[]; cashea: CasheaOnlyHit | null }> {
+  const d = await invokeFn<{ results?: OdooOrderHit[]; cashea?: CasheaOnlyHit | null } | null>('commerce-lookup', { action: 'search', conversation_id: conversationId, q });
+  return { hits: d?.results ?? [], cashea: d?.cashea ?? null };
 }
 /** Assign an Odoo order to the conversation; the function looks it up again in Odoo before saving. */
 export async function linkOdooOrder(conversationId: string, ref: string): Promise<void> {

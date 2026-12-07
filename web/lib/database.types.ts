@@ -4411,6 +4411,7 @@ export type Database = {
         Args: { p_conversation_id: string; p_patch: Json }
         Returns: Json
       }
+      watchdog_resolve: { Args: { p_event_id: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never

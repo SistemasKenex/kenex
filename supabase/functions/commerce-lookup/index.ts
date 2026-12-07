@@ -3,7 +3,9 @@
 // «Asignar orden» (0453): {action:"search", conversation_id, q} → {results} and {action:"link", conversation_id, ref}
 // → the order is looked up again in Odoo and saved with link_conversation_order (permission checked there).
 import { json, preflight } from "../_shared/http.ts";
-import { odooFromEnv, type OrderRecord } from "../_shared/odoo.ts";
+import { odooFromEnv, type OdooCommerce, type OrderRecord, parseOrderRef } from "../_shared/odoo.ts";
+import { DbCasheaPort, ShopifyWebOrdersPort } from "../_shared/agent/ports_db.ts";
+import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaChannelEs } from "../_shared/cashea.ts";
 import { userClient } from "../_shared/supa.ts";
 import { DispatchLabels } from "../_shared/dispatch_label.ts";
 
@@ -98,7 +100,7 @@ type Db = NonNullable<ReturnType<typeof userClient>>;
 /** «Asignar orden» in the card (0453): search Odoo (read only) and save the chosen order. */
 async function orderLink(req: Request, db: Db, body: Record<string, unknown>): Promise<Response> {
   const convId = String(body.conversation_id ?? "");
-  const { data: conv } = await db.from("conversations").select("id,country").eq("id", convId).maybeSingle();
+  const { data: conv } = await db.from("conversations").select("id,country,brand").eq("id", convId).maybeSingle();
   if (!conv) return json(req, { error: "No tienes acceso a esta conversación" }, 403);
   if (conv.country !== "VE") return json(req, { error: "Este país no tiene Odoo conectado." }, 400);
   const view = (o: OrderRecord) => ({
@@ -117,10 +119,35 @@ async function orderLink(req: Request, db: Db, body: Record<string, unknown>): P
     if (body.action === "search") {
       const q = String(body.q ?? "").slice(0, 80);
       const found = await odoo.searchOrders(q, 8);
-      return json(req, { results: found.map(view) });
+      // A Cashea number that is not in Odoo: a web purchase (Shopify note → SCU/SCA) or, failing that, the order in Cashea
+      // itself so the advisor at least sees it exists (Gabriel, 7-dic).
+      const parsed = parseOrderRef(q);
+      let cashea: Record<string, unknown> | null = null;
+      if (!found.length && parsed?.kind === "cashea") {
+        const web = await webOrderByCashea(odoo, conv.country, conv.brand, parsed.ref);
+        if (web) found.push(web);
+        else {
+          const c = await new DbCasheaPort(conv.country, conv.brand === "casio" ? "casio" : "cubitt").find(parsed.ref).catch(() => null);
+          if (c?.found) {
+            cashea = {
+              order: parsed.ref,
+              status: CASHEA_STATUS_ES[c.status ?? ""] ?? c.status ?? null,
+              delivery: CASHEA_DELIVERY_ES[c.deliveryStatus ?? ""] ?? c.deliveryStatus ?? null,
+              channel: casheaChannelEs(c.channel)?.replace(/^./, (x) => x.toUpperCase()) ?? null,
+              store: c.store ?? null,
+              brand: c.brand ?? null,
+              date: c.createdAt ?? null,
+              products: (c.products ?? []).map((p) => `${p.qty > 1 ? `${p.qty} × ` : ""}${p.name}`),
+            };
+          }
+        }
+      }
+      return json(req, { results: found.map(view), cashea });
     }
     // link: the ref must resolve to a real order in Odoo now (never trust the client's summary)
-    const o = await odoo.findOrderByRef(String(body.ref ?? "").slice(0, 40));
+    const ref = String(body.ref ?? "").slice(0, 40);
+    const pr = parseOrderRef(ref);
+    const o = (await odoo.findOrderByRef(ref)) ?? (pr?.kind === "cashea" ? await webOrderByCashea(odoo, conv.country, conv.brand, pr.ref) : null);
     if (!o) return json(req, { error: "No se encontró esa orden en Odoo." }, 404);
     const v = view(o);
     const { data, error } = await db.rpc("link_conversation_order", {
@@ -134,4 +161,11 @@ async function orderLink(req: Request, db: Db, body: Record<string, unknown>): P
   } catch (e) {
     return json(req, { error: `No se pudo consultar Odoo: ${String((e as Error).message).slice(0, 200)}` }, 502);
   }
+}
+
+/** Web purchase paid with Cashea: the Cashea number only lives in the Shopify order note (conv 1251, 6-dic). Read only. */
+async function webOrderByCashea(odoo: OdooCommerce, country: string, brand: string, casheaRef: string): Promise<OrderRecord | null> {
+  const name = await new ShopifyWebOrdersPort(country, brand === "casio" ? "casio" : "cubitt").nameByCasheaId(casheaRef).catch(() => null);
+  const o = name ? await odoo.findOrderByRef(name) : null;
+  return o ? { ...o, casheaRef } : null;
 }

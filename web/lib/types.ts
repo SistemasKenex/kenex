@@ -596,6 +596,17 @@ export interface CommerceOrder {
 }
 
 /** «Asignar orden»: a search result from Odoo (read only). */
+/** A Cashea order that is not in Odoo (nor a web order): shown so the advisor sees it exists (7-dic). Not assignable. */
+export interface CasheaOnlyHit {
+  order: string;
+  status: string | null;
+  delivery: string | null;
+  channel: string | null;
+  store: string | null;
+  brand: string | null;
+  date: string | null;
+  products: string[];
+}
 export interface OdooOrderHit {
   ref: string;
   odoo_id: number;
@@ -904,12 +915,17 @@ export interface AlertItem {
   number: number;
   brand: string | null;
   channel: ChannelKind | null;
-  kind: 'sla' | 'sin_asignar';
+  kind: 'sla' | 'sin_asignar' | 'vigilante';
   contact: string;
   assignee: string | null;
   wait_s: number | null;
-  sla_min: number;
-  awaiting: boolean;
+  sla_min?: number;
+  awaiting?: boolean;
+  // vigilante (0459): the latest open event of the conversation
+  event_id?: UUID;
+  event_kind?: 'sin_respuesta' | 'bloqueo' | 'cerrada_sin_responder' | 'auditoria';
+  event_action?: 'reintento' | 'traspaso' | 'alerta';
+  detail?: { texto?: string; resumen?: string; problemas?: Array<{ tipo: string; detalle: string }> } | null;
 }
 export interface AlertsSnapshot {
   at: string;

@@ -306,6 +306,31 @@ Deno.test("orders: the number is enough to search (status + dispatch, no amounts
   assert(r3.toolCalls[0].summary.includes("pedido_no_encontrado"));
 });
 
+Deno.test("orders: a Cashea order says where it was bought (app vs web: different exit times, conv 1248, 1274)", async () => {
+  const order = {
+    id: 2, ref: "S74390", partnerId: 9, state: "draft", stateEs: "por confirmar", date: "2026-12-02", brand: [], invoiceStatus: "no",
+    invoiceStatusEs: "sin facturar", amountTotal: 40, currency: "USD", dispatchIds: [], invoiceIds: [], kind: "odoo_sale", casheaRef: "257963007",
+  };
+  const commerce: CommercePort = {
+    ...commerceStub,
+    findOrderByRef: () => Promise.resolve(order as any),
+    dispatchForOrder: () => Promise.resolve({ dispatches: [], pickings: [] } as any),
+  };
+  const asked: string[] = [];
+  const cashea = { find: () => Promise.resolve({ found: false, scanned: 0 }), channel: (id: string) => (asked.push(id), Promise.resolve("IN_APP")) };
+  const c = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "257963007" }),
+    final({ text: "Tu pedido de la app de Cashea está por confirmar.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("257963007"), { ...ports(), commerce, cashea }, PROFILE);
+  assertEquals(asked, ["257963007"]);
+  assert(r.toolCalls[0].summary.includes('"compra_cashea":"app de Cashea"'), r.toolCalls[0].summary);
+  const { casheaChannelEs } = await import("../cashea.ts");
+  assertEquals(casheaChannelEs("WEB_CHECKOUT"), "tienda en línea");
+  assertEquals(casheaChannelEs("REMOTE"), "venta a distancia por Cashea");
+  assertEquals(casheaChannelEs(null), null);
+});
+
 Deno.test("orders: shipping-label photo + MRW number read from the label (Cashea), sent once", async () => {
   const order = {
     id: 1, ref: "S74376", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-02", brand: [], invoiceStatus: "no",
@@ -334,6 +359,7 @@ Deno.test("orders: shipping-label photo + MRW number read from the label (Cashea
   assert(r1.toolCalls[0].summary.includes("303100502000089"));
   assert(r1.toolCalls[0].summary.includes("codigo_cashea"));
   assert(r1.toolCalls[0].summary.includes("fecha_salida"));
+  assert(r1.toolCalls[0].summary.includes('"fecha_salida":"domingo, 6 d')); // weekday written out (conv 1263)
   assertEquals(r1.reply?.labels, [{ dispatchId: 10924, labelAtUtc: "2026-12-06T16:23:00.000Z", agency: "MRW CASHEA", tracking: "303100502000089" }]);
 
   // already sent in this conversation → not attached again
@@ -397,6 +423,28 @@ Deno.test("orders: Cashea number of a web purchase is found through the Shopify 
   assert(r.toolCalls[0].summary.includes("SCU29441"));
   assert(r.toolCalls[0].summary.includes("255963589")); // orden_cashea
   assertEquals(r.outcome, "answered");
+});
+
+Deno.test("orders: a Cashea number in neither Odoo nor Shopify is checked in Cashea on its own (7-dic)", async () => {
+  const { casheaRowFromApi } = await import("../cashea.ts");
+  const row = casheaRowFromApi({
+    identifierNumber: 255963589, createdAt: "2026-11-29T19:34:00Z", status: { name: "IN_PROGRESS" }, deliveryStatus: "TO_DELIVER",
+    channel: "WEB_CHECKOUT", store: { name: "Ecommerce Cubitt" }, amount: 29, paymentDetails: { user: { fullName: "X", identificationNumber: "V1" } },
+    orderProducts: [{ product: { name: "Cubitt AURA Pro" }, quantity: 1 }],
+  }, "cubitt");
+  assertEquals(row?.order_id, 255963589);
+  assertEquals(row?.products, [{ name: "Cubitt AURA Pro", qty: 1 }]);
+  assertFalse(JSON.stringify(row).includes("V1")); // no buyer data
+  const commerce: CommercePort = { ...commerceStub, findOrderByRef: () => Promise.resolve(null) };
+  const cashea = { find: () => Promise.resolve({ found: true, scanned: 0, status: "IN_PROGRESS", deliveryStatus: "TO_DELIVER", channel: "WEB_CHECKOUT", store: "Ecommerce Cubitt", createdAt: "2026-12-06T10:00:00Z", products: [{ name: "Cubitt AURA Pro", qty: 1 }] }) };
+  const c = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "261000111" }),
+    final({ text: "Tu orden de Cashea está en proceso y aún no aparece en nuestro registro de pedidos.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("261000111"), { ...ports(), commerce, cashea }, PROFILE);
+  assert(r.toolCalls[0].summary.includes("orden_cashea_encontrada"));
+  assert(r.toolCalls[0].summary.includes("tienda en línea"));
+  assertEquals(r.identity.lookupMisses ?? 0, 0);
 });
 
 Deno.test("orders: label picking and the double reading of the tracking number", async () => {
@@ -534,6 +582,19 @@ Deno.test("engine: probe handoff ('no se necesita traspaso') is ignored", async 
   const r = await new HaikuAgentEngine({ client }).runTurn(input("tienes cornetas?", { history: [{ author: "agent", text: "hola", at: "" }] }), ports(), PROFILE);
   assertEquals(r.handoff, null);
   assertEquals(r.outcome, "answered");
+});
+
+Deno.test("handoff: only probe phrases about the handoff are ignored (conv 1237, 1241)", async () => {
+  const { isNoopHandoff } = await import("./tools.ts");
+  assert(isNoopHandoff("venta_especial", "No se necesita traspaso todavía."));
+  assert(isNoopHandoff("otro", "Aún no hace falta pasar a una persona; sigo atendiendo."));
+  assert(isNoopHandoff("otro", "Traspaso no necesario por ahora."));
+  assert(isNoopHandoff("otro", "Es una prueba."));
+  // real summaries that happen to contain "aún no"
+  assert(!isNoopHandoff("pide_persona", "Envío MRW Cashea pendiente, aún no despachado. Aceptó que un asesor lo revise."));
+  assert(!isNoopHandoff("otro", "Envío MRW Cashea pendiente, aún no despachado. Cliente indica que la página marca llegada el día 8. Aceptó que un asesor lo revise."));
+  assert(!isNoopHandoff("reclamo", "Salida anulada desde el 2 de diciembre, sin guía. Aún no se pidió verificación de identidad."));
+  assert(!isNoopHandoff("reclamo", "La garantía no aplica según el cliente; pide revisión."));
 });
 
 Deno.test("verify: mention of a person of the team without a handoff → rewrite", async () => {

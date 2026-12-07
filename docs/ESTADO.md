@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 6-dic-2026, 1:00 p. m. Caracas (cierre de la sesión larga del 6-dic; Gabriel retoma en una sesión nueva). Último commit en `main`: `19327b6` (34 commits el 6-dic, desde `d66b5a8`). Migraciones aplicadas hasta **0452**.
+Corte: 7-dic-2026, 10:30 a. m. Caracas. Migraciones aplicadas hasta **0460** (0440–0460 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,41 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 7-dic, 10:30 a. m.: vigilante, Cashea por API y repaso de todas las conversaciones, en producción
+Migraciones **0459** (vigilante + espejo de Cashea) y **0460** (encuesta en espera) aplicadas con `supa_sql.py`, fuera del registro de `migrate.py`. Funciones desplegadas: agent-turn y webchat (`--no-verify-jwt`), commerce-lookup, analytics-jobs, csat-insights y **guardian**, que es nueva y lleva JWT con secreto interno. Para desplegar se usa `npx -y supabase@latest functions deploy <f> --project-ref pfmorgdfdalskqetysax --use-api --yes`, porque la CLI no está enlazada.
+
+**Vigilante (decidido por Gabriel: «Reintenta y alerta»; auditor «Solo conversaciones con riesgo»):**
+- `watchdog_sweep()` corre cada minuto en SQL. Si a los 3 minutos (`watchdog_minutes`) un cliente sigue sin respuesta, o Nova se bloqueó y el cliente solo recibió el mensaje de espera, relanza a Nova una vez. Si a los 3 minutos siguientes sigue igual, pasa la conversación a una persona y levanta una alerta.
+- También alerta cuando una conversación se cierra con el último mensaje del cliente sin contestar, o cuando Nova está detenida (tope de turnos, presupuesto o IA apagada).
+- Probado en vivo con las conversaciones #1282 y #1283: las dos se relanzaron y Nova respondió bien. En producción ya reprocesó #1296.
+- Auditor IA: `guardian` (acción `audit`) corre cada 2 minutos sobre `watchdog_audit_candidates`, es decir, solo conversaciones con señales de riesgo. Usa Haiku 5.5 con salida estructurada y, si encuentra algo, crea una alerta de tipo «auditoria». Nunca le escribe al cliente.
+- Las alertas aparecen en el chip de Alertas (tipo `vigilante`) con el botón «Marcar revisada» (`watchdog_resolve`). Tablas: `watchdog_events` y `watchdog_audits`.
+
+**Cashea por API:**
+- `cashea_orders` es un espejo local de la API de Cashea, sin datos del comprador. `guardian` lo sincroniza (acción `cashea_sync`) cada 5 minutos, con una pasada más profunda cada hora.
+- Respaldo del 23-oct al 7-dic: 60.421 órdenes (41.604 en tienda, 15.013 en la app, 3.147 web y 657 REMOTE).
+- Nova y el buscador del asesor buscan en este orden: Odoo, la nota de Shopify (compras web), el espejo de Cashea y, por último, la API.
+- El buscador del asesor muestra una tarjeta «solo en Cashea».
+- La ficha del pedido ahora dice dónde se compró (`compra_cashea`) y qué plazos aplican. La app de Cashea tiene plazos distintos a los de la tienda web, y Nova estaba aplicando los de la web a compras de la app (#1248, #1274).
+
+**Repaso de las 106 conversaciones reales desde el 5-dic** (`scripts/repaso_auditoria.ts`; costo USD 0,066): 19 marcadas, revisadas a mano. Los hallazgos de fondo, ya corregidos:
+- **Traspasos anulados:** el filtro de traspasos «de sondeo» (`isNoopHandoff`) buscaba «aún no» en todo el resumen. Anuló los 8 traspasos rechazados desde el 5-dic, y los 8 eran reales (por ejemplo, el cliente aceptó una persona y nadie llegó). Ahora solo cuentan las frases sobre el traspaso mismo, y nunca con `pide_persona`.
+- **Fecha de salida:** se entregaba como «2026-12-01 16:08» y Nova se equivocaba de hora y de día de la semana (#1178, #1263). Ahora llega escrita: «martes, 1 de diciembre de 2026, 4:08 p. m.».
+- **Encuesta de satisfacción:** salía mientras el cliente esperaba a un asesor, porque Nova pone la etapa «Respondida», que es de tipo cerrada (#1248). Desde la 0460, la encuesta se pospone mientras `awaiting_advisor`.
+- **Auditor:** el filtro de teléfonos tapaba dígitos de guías, y los resultados cortados se marcaban como error. Ahora una guía leída de la foto vale como fuente, y «Nova pidió un dato y el cliente no contesta» se considera ok.
+
+**Mensajes enviados como Nova** (por pedido de Gabriel: «Sí, como Nova»):
+- #1237 y #1241: el traspaso que aceptaron ayer no se hizo; ahora están con una persona.
+- #1152: corrección; el código CS-… es la referencia de Cashea, no la guía.
+- #1274: corrección del plazo de la app de Cashea.
+
+**Para Gabriel:**
+- #1160: una asesora la cerró sin contestar.
+- #1126: prueba o abuso; tiene alerta abierta.
+- #1259, #1261 y #1265: los lleva una persona.
+- Belt Bag (#1230, #1232): la ficha de Shopify dice «5 colores» y hay 6 variantes.
+- Hay 4 encuestas enviadas en las últimas 24 h a clientes que esperaban a un asesor; fueron antes de la 0460.
 
 ### 7-dic: revisión de 5 casos de pedidos (capturas de Gabriel), en producción
 Migración **0458** aplicada con `supa_sql.py` (fuera del registro de `migrate.py`, como 0440–0457). Funciones desplegadas: agent-turn y webchat (`--no-verify-jwt`), commerce-lookup, analytics-jobs, catalog-sync y csat-insights. Cada caso se probó en vivo con `scripts/probar-nova.mjs`. La opción `>>` del script manda un mensaje 3 s después del anterior sin esperar a Nova.

@@ -11,7 +11,7 @@
 import type Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type CatalogItem, cardName, compatibilityOf, detailMatches, fitsModel, waterLabelEs } from "../catalog.ts";
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
-import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaOrderStatus } from "../cashea.ts";
+import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaChannelEs, type CasheaOrderStatus, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
 import { MAX_UNVERIFIED_ORDER_LOOKUPS } from "./guard.ts";
@@ -165,8 +165,8 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "cashea_order_status",
     description:
-      "Solo si odoo_order_by_ref no encontró un número de orden de Cashea (9 dígitos): confirma si esa orden existe en Cashea y su estado (abierta, en proceso, cancelada; por entregar o entregada). " +
-      "Solo revisa las órdenes más recientes (las últimas horas). No trae montos ni datos del comprador.",
+      "Estado de una orden en Cashea (abierta, en proceso, cancelada; por entregar o entregada), canal y productos. odoo_order_by_ref ya la consulta sola cuando el número de Cashea " +
+      "no está en nuestro registro: úsala solo si el cliente da un número de Cashea fuera de esa consulta. No trae montos ni datos del comprador.",
     input_schema: obj({ order_id: { type: "string" } }, ["order_id"]),
   },
   {
@@ -251,10 +251,22 @@ export class TurnState {
 }
 
 /** Handoff calls whose own summary says no handoff is needed. */
+const HANDOFF_WORD = String.raw`(?:traspas\w*|pasar\w*|personas?|asesor\w*|humano\w*|derivar\w*|escalar\w*)`;
+const NOOP_BEFORE = new RegExp(
+  String.raw`\b(?:no se necesita|no hace falta|no requiere|no es necesario|no amerita|no aplica|todavia no|aun no)\b[^.;:]{0,25}\b` + HANDOFF_WORD,
+);
+const NOOP_AFTER = new RegExp(HANDOFF_WORD + String.raw`[^.;:]{0,15}\b(?:no necesario|innecesario|no requerido|no aplica)\b`);
+const NOOP_PLAIN = /\b(?:sin traspaso|solo se consulta|solo para consultar|es una prueba|llamada de prueba|no se usa)\b/;
+
+/**
+ * A "probe" call ("no se necesita traspaso todavía"): the model checks the tool without meaning it.
+ * Only phrases about the handoff itself count: "envío aún no despachado" or "aún no se pidió la cédula"
+ * in a real summary are not probes (conv 1237, 1241: the customer accepted a person and got none).
+ */
 export function isNoopHandoff(reason: string, summary: string): boolean {
-  const f = summary.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  return /\b(no se necesita|no hace falta|no requiere|no es necesario|sin traspaso|todavia no|aun no|no amerita|no se usa|no aplica|solo se consulta|solo consulta|solo para consultar|es una prueba|de prueba)\b/.test(f) ||
-    (reason === "otro" && f.trim().length < 15);
+  if (reason === "pide_persona") return false;
+  const f = summary.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return NOOP_PLAIN.test(f) || NOOP_BEFORE.test(f) || NOOP_AFTER.test(f) || (reason === "otro" && f.trim().length < 15);
 }
 
 export const productIdOf = (gid: string) => gid.split("/").pop() ?? gid;
@@ -768,31 +780,50 @@ export class ToolExecutor {
         } as ToolResult,
       };
     }
-    if (!order) return { notFound: true as const, ref: parsed.ref };
+    if (!order) return { notFound: true as const, ref: parsed.ref, kind: parsed.kind };
     if (access === "status" && !linked && !seen.includes(parsed.ref)) id.lookedUpRefs = [...seen, parsed.ref];
     return { order, access: access! };
   }
 
-  /** Read-only check in Cashea for a recent order that is not in Odoo yet (investigacion/11). */
+  /**
+   * Read-only check in Cashea for an order that is not in Odoo (nor in a web order note): the local copy (0459) first,
+   * then the API's newest pages. Products and channel help the customer recognise it; no buyer data.
+   */
   private async casheaStatus(orderId: string): Promise<ToolResult> {
     const id = orderId.replace(/\D/g, "");
     if (id.length < 8 || id.length > 10) return { error: "Número de orden de Cashea no válido (son 9 dígitos)." };
-    const r = await casheaOrderStatus(id, this.input.country, this.input.brand);
-    if (r.error) {
+    const r: CasheaOrderStatus = this.ports.cashea
+      ? await this.ports.cashea.find(id).catch((): CasheaOrderStatus => ({ found: false, scanned: 0, error: "http" }))
+      : await casheaOrderStatus(id, this.input.country, this.input.brand);
+    if (r.error && !r.found) {
       return { disponible: false, instruccion: "No se pudo consultar Cashea ahora. Sigue como si el pedido no apareciera: pide que verifique el número o traspasa si ya fue el segundo intento." };
     }
     if (!r.found) {
-      return { resultado: "no_encontrada_en_cashea_reciente", revisadas: r.scanned, nota: "No está entre las órdenes recientes de Cashea. Pide que verifique el número; si a la segunda tampoco aparece, traspasa (pedido_no_encontrado)." };
+      return { resultado: "no_encontrada_en_cashea", nota: "Tampoco está en Cashea. Pide que verifique el número; si a la segunda tampoco aparece, traspasa (pedido_no_encontrado)." };
     }
     return {
       resultado: "orden_cashea_encontrada",
       orden_cashea: id,
       estado: CASHEA_STATUS_ES[r.status ?? ""] ?? r.status ?? "sin estado",
       entrega: CASHEA_DELIVERY_ES[r.deliveryStatus ?? ""] ?? r.deliveryStatus ?? "sin dato",
-      canal: r.channel === "IN_STORE" ? "tienda física" : r.channel === "IN_APP" ? "app de Cashea" : r.channel === "WEB_CHECKOUT" ? "tienda en línea" : r.channel,
+      canal: casheaChannelEs(r.channel),
+      ...(r.store ? { tienda: r.store } : {}),
       fecha: r.createdAt ?? null,
-      nota: "La orden existe en Cashea pero todavía no aparece en nuestro registro de pedidos (suele tardar unos minutos u horas). No hay guía todavía. Si quiere cancelar o cambiar, traspasa (cambio_o_cancelacion).",
+      ...(r.products?.length ? { productos: r.products.map((p) => `${p.qty > 1 ? `${p.qty} × ` : ""}${p.name}`) } : {}),
+      nota: r.status === "CANCELLED"
+        ? "La orden figura como cancelada en Cashea. Si el cliente tiene dudas sobre la cancelación o un reembolso, traspasa (cambio_o_cancelacion) sin prometer nada."
+        : "La orden existe en Cashea pero todavía no aparece en nuestro registro de pedidos, así que no hay despacho ni guía que dar. Dile el estado de Cashea y que el equipo la está procesando; " +
+          "si el cliente insiste o es de hace más de 2 días, traspasa (pedido_no_encontrado) con el número. Si quiere cancelar o cambiar, traspasa (cambio_o_cancelacion).",
     };
+  }
+
+  /** Not in Odoo nor in a web order note: a Cashea number is checked in Cashea before saying it does not exist (7-dic). */
+  private async notFound(ref: string, kind: string | undefined) {
+    if (kind === "cashea") {
+      const c = await this.casheaStatus(ref);
+      if (c.resultado === "orden_cashea_encontrada") return { result: c, orderLookup: this.lookupLog(ref, false) };
+    }
+    return { result: this.notFoundResult(ref), orderLookup: this.lookupLog(ref, false) };
   }
 
   private notFoundResult(ref: string): ToolResult {
@@ -804,7 +835,7 @@ export class ToolExecutor {
       intentos: id.lookupMisses,
       instruccion: id.lookupMisses >= 2
         ? "Tampoco aparece. Dilo con amabilidad y traspasa con handoff_to_human (pedido_no_encontrado), con los números que dio el cliente en el resumen."
-        : "No aparece con ese número. Si es un número de orden de Cashea (9 dígitos), confírmalo antes con cashea_order_status. Si tampoco, dilo con amabilidad y pide que lo verifique (SCU…, SCA…, S… o el número de orden de Cashea). No pidas la cédula para buscarlo.",
+        : "No aparece con ese número (ni en Cashea, si es de Cashea). Dilo con amabilidad y pide que lo verifique (SCU…, SCA…, S… o el número de orden de Cashea). No pidas la cédula para buscarlo.",
     };
   }
 
@@ -825,13 +856,13 @@ export class ToolExecutor {
   private async orderByRef(ref: string) {
     const r = await this.loadOrder(ref);
     if ("error" in r && r.error) return { result: r.error };
-    if ("notFound" in r) return { result: this.notFoundResult(r.ref!), orderLookup: this.lookupLog(r.ref!, false) };
+    if ("notFound" in r) return await this.notFound(r.ref!, r.kind);
     const { order, access } = r as { order: OrderRecord; access: "full" | "status" };
     const d = await this.needCommerce().dispatchForOrder(order);
     return {
       result: {
         ...this.orderView(order, access),
-        ...(order.casheaRef ? { orden_cashea: order.casheaRef } : {}),
+        ...(await this.casheaOrigin(order)),
         despacho: await this.dispatchView(d),
         ...this.statusNote(access),
       },
@@ -842,10 +873,23 @@ export class ToolExecutor {
   private async dispatchTool(ref: string) {
     const r = await this.loadOrder(ref);
     if ("error" in r && r.error) return { result: r.error };
-    if ("notFound" in r) return { result: this.notFoundResult(r.ref!), orderLookup: this.lookupLog(r.ref!, false) };
+    if ("notFound" in r) return await this.notFound(r.ref!, r.kind);
     const { order } = r as { order: OrderRecord };
     const d = await this.needCommerce().dispatchForOrder(order);
-    return { result: { pedido: order.ref, despacho: await this.dispatchView(d) }, orderLookup: this.lookupLog(order.ref, true) };
+    return { result: { pedido: order.ref, ...(await this.casheaOrigin(order)), despacho: await this.dispatchView(d) }, orderLookup: this.lookupLog(order.ref, true) };
+  }
+
+  /** Where a Cashea order was bought: the app and the web store have different exit times and pickup rules (conv 1248, 1274). */
+  private async casheaOrigin(order: OrderRecord): Promise<Record<string, unknown>> {
+    if (!order.casheaRef) return {};
+    const ch = (await this.ports.cashea?.channel?.(order.casheaRef).catch(() => null)) ?? null;
+    const label = casheaChannelEs(ch);
+    const nota = ch === "IN_APP"
+      ? "Compra hecha en la app de Cashea: para plazos de salida, delivery y retiro usa «Envíos y delivery de compras en la app de Cashea», no los tiempos de la tienda en línea."
+      : ch === "WEB_CHECKOUT"
+      ? "Compra en la tienda en línea pagada con Cashea: aplican los tiempos de envío de la tienda en línea."
+      : null;
+    return { orden_cashea: order.casheaRef, ...(label ? { compra_cashea: label } : {}), ...(nota ? { nota_cashea: nota } : {}) };
   }
 
   private async invoice(ref: string) {
@@ -952,7 +996,8 @@ export class ToolExecutor {
           ...(cashea ? { codigo_cashea: x.trackingCode } : {}),
           estado_envio: x.status,
           fecha_registro: x.date,
-          ...(x.labelAt ? { fecha_salida: x.labelAt } : {}),
+          // written out with weekday and 12-h time: the model got both wrong from "2026-12-01 16:08" (conv 1178, 1263)
+          ...(x.labelAt ? { fecha_salida: x.labelAtUtc ? salidaText(x.labelAtUtc) : x.labelAt } : {}),
           ...(x.labelAt
             ? { foto_guia: already ? "ya se le envió en esta conversación" : "se adjunta sola al mensaje en el que des la guía" }
             : {}),
@@ -1048,6 +1093,16 @@ export class ToolExecutor {
     this.state.stage = { vertical: v as Vertical, key: k };
     return { ok: true };
   }
+}
+
+const SALIDA_FMT = new Intl.DateTimeFormat("es-VE", {
+  timeZone: "America/Caracas", weekday: "long", day: "numeric", month: "long", year: "numeric",
+  hour: "numeric", minute: "2-digit", hour12: true,
+});
+/** "martes, 1 de diciembre de 2026, 4:08 p. m." (Caracas time). */
+export function salidaText(utcIso: string): string {
+  const d = new Date(utcIso);
+  return Number.isNaN(d.getTime()) ? utcIso : SALIDA_FMT.format(d);
 }
 
 /** Letters and digits only, upper case: "CS-0015 5266" and "cs0015 5266" compare equal. */

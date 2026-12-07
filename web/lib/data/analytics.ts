@@ -55,6 +55,12 @@ export async function fetchAlerts(country: string): Promise<AlertsSnapshot> {
   return data as unknown as AlertsSnapshot;
 }
 
+/** «Marcar revisada» on a vigilante alert (0459). */
+export async function resolveWatchdogEvent(eventId: string): Promise<void> {
+  const { error } = await supabase().rpc('watchdog_resolve', { p_event_id: eventId });
+  if (error) throw error;
+}
+
 /** settings.analytics_digest_recipients = { "VE": ["a@b.com", …] } */
 export async function fetchDigestRecipients(country: string): Promise<string[]> {
   const { data, error } = await supabase().from('settings').select('value').eq('key', 'analytics_digest_recipients').maybeSingle();

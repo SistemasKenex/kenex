@@ -245,6 +245,13 @@ export interface WebOrdersPort {
   nameByCasheaId(casheaId: string): Promise<string | null>;
 }
 
+/** Cashea orders (read only): the local copy first (0459), then the API's newest pages. */
+export interface CasheaPort {
+  find(orderId: string): Promise<import("../cashea.ts").CasheaOrderStatus>;
+  /** IN_APP | WEB_CHECKOUT | IN_STORE | REMOTE from the local mirror only (no API call); null if unknown. */
+  channel?(orderId: string): Promise<string | null>;
+}
+
 export interface KbPort {
   search(query: string, opts: { country: string; brand: Brand; vertical?: Vertical | null; limit?: number }): Promise<KbHit[]>;
 }
@@ -262,6 +269,7 @@ export interface AgentPorts {
   cart?: CartPort;
   labels?: LabelPort;
   webOrders?: WebOrdersPort;
+  cashea?: CasheaPort;
 }
 
 export interface CartLine {

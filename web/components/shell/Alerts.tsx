@@ -2,12 +2,14 @@
 // Alertas de supervisión (0455, Gabriel 6-dic-2026): conversaciones con el SLA vencido (el cliente espera respuesta de una
 // persona más allá del SLA de su bandeja) y conversaciones que pasaron a humano y nadie tiene asignadas. Chip en la barra
 // superior solo para admin y supervisión; se refresca cada minuto. Opcional: aviso del navegador cuando aparece un caso nuevo.
+// Vigilante (0459, Gabriel 7-dic): mensajes sin respuesta, bloqueos de Nova, conversaciones cerradas sin contestar y
+// problemas que encontró la auditoría con IA; cada uno con su motivo y «Marcar revisada».
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Icon } from '../Icon';
 import { ErrorState, Loading, Modal, useToast } from '../ui';
-import { fetchAlerts } from '@/lib/data/analytics';
+import { fetchAlerts, resolveWatchdogEvent } from '@/lib/data/analytics';
 import { errMsg, fmt } from '@/lib/format';
 import { brandLabel, CHANNEL_LABEL } from '@/lib/labels';
 import { useSession } from '@/lib/session';
@@ -21,7 +23,16 @@ const wait = (s: number | null) => {
   const h = Math.floor(m / 60);
   return h < 24 ? `${h} h ${m % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
 };
-const KIND_LABEL: Record<AlertItem['kind'], string> = { sla: 'SLA vencido', sin_asignar: 'Sin asignar' };
+const KIND_LABEL: Record<AlertItem['kind'], string> = { sla: 'SLA vencido', sin_asignar: 'Sin asignar', vigilante: 'Vigilante' };
+const EVENT_LABEL: Record<NonNullable<AlertItem['event_kind']>, string> = {
+  sin_respuesta: 'Sin respuesta',
+  bloqueo: 'Nova se bloqueó',
+  cerrada_sin_responder: 'Cerrada sin contestar',
+  auditoria: 'Revisión IA',
+};
+const label = (x: AlertItem) => (x.kind === 'vigilante' && x.event_kind ? EVENT_LABEL[x.event_kind] : KIND_LABEL[x.kind]);
+const detailText = (x: AlertItem) =>
+  x.detail?.resumen ?? x.detail?.problemas?.map((p) => p.detalle).join(' · ') ?? x.detail?.texto ?? '';
 
 export function AlertsWidget() {
   const s = useSession();
@@ -42,7 +53,7 @@ export function AlertsWidget() {
           const fresh = r.items.filter((x) => !seen.current!.has(`${x.kind}:${x.id}`));
           if (fresh.length && typeof Notification !== 'undefined' && Notification.permission === 'granted' && localStorage.getItem(NOTIFY_KEY) === '1') {
             const x = fresh[0];
-            const n = new Notification(fresh.length > 1 ? `Kenex: ${fresh.length} conversaciones necesitan atención` : `Kenex: ${KIND_LABEL[x.kind]} · #${x.number}`, {
+            const n = new Notification(fresh.length > 1 ? `Kenex: ${fresh.length} conversaciones necesitan atención` : `Kenex: ${label(x)} · #${x.number}`, {
               body: fresh.length > 1 ? fresh.map((f) => `#${f.number} ${f.contact}`).join(', ') : `${x.contact} · esperando ${wait(x.wait_s)}`,
               tag: 'kenex-alerts',
             });
@@ -67,7 +78,8 @@ export function AlertsWidget() {
   const items = snap?.items ?? [];
   const nSla = items.filter((x) => x.kind === 'sla').length;
   const nUn = items.filter((x) => x.kind === 'sin_asignar').length;
-  const tone = nSla ? 'bad' : nUn ? 'warn' : '';
+  const nVig = items.filter((x) => x.kind === 'vigilante').length;
+  const tone = nSla ? 'bad' : nUn || nVig ? 'warn' : '';
   return (
     <>
       <button
@@ -75,7 +87,7 @@ export function AlertsWidget() {
         onClick={() => setOpen(true)}
         data-testid="alerts"
         aria-label="Alertas de atención"
-        title={items.length ? `${fmt(nSla)} con el SLA vencido · ${fmt(nUn)} sin asignar` : err ? `Alertas: ${err}` : 'Sin alertas: nadie espera más del SLA y no hay conversaciones sin asignar'}
+        title={items.length ? `${fmt(nSla)} con el SLA vencido · ${fmt(nUn)} sin asignar · ${fmt(nVig)} del vigilante` : err ? `Alertas: ${err}` : 'Sin alertas: nadie espera más del SLA, no hay conversaciones sin asignar y el vigilante no encontró problemas'}
       >
         <Icon name={items.length ? 'alert' : 'bell'} size="xs" />
         <span className="k">Alertas</span>
@@ -104,6 +116,17 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
     toast('Listo: te avisamos en este navegador cuando aparezca un caso nuevo');
   }
   const items = snap?.items ?? [];
+  const [done, setDone] = useState<Set<string>>(() => new Set());
+  async function review(x: AlertItem) {
+    if (!x.event_id) return;
+    try {
+      await resolveWatchdogEvent(x.event_id);
+      setDone((d) => new Set(d).add(x.event_id!));
+      reload();
+    } catch (e) {
+      toast(`No se pudo marcar: ${errMsg(e)}`, 'err');
+    }
+  }
   return (
     <Modal title="Alertas de atención" onClose={onClose} width={640}>
       {err ? <ErrorState compact error={err} onRetry={reload} /> : null}
@@ -121,11 +144,22 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
                 </tr>
               </thead>
               <tbody>
-                {items.map((x) => (
+                {items.filter((x) => !x.event_id || !done.has(x.event_id)).map((x) => (
                   <tr key={`${x.kind}:${x.id}`} style={{ cursor: 'default' }}>
-                    <td>
-                      <span className={`pill ${x.kind === 'sla' ? 'bad' : 'warn'}`}>{KIND_LABEL[x.kind]}</span>
-                      {x.kind === 'sla' ? <div className="faint" style={{ fontSize: 11 }}>SLA {fmt(x.sla_min)} min</div> : null}
+                    <td style={{ maxWidth: 260 }}>
+                      <span className={`pill ${x.kind === 'sla' || x.event_kind === 'cerrada_sin_responder' ? 'bad' : 'warn'}`}>{label(x)}</span>
+                      {x.kind === 'sla' ? <div className="faint" style={{ fontSize: 11 }}>SLA {fmt(x.sla_min ?? 15)} min</div> : null}
+                      {x.kind === 'vigilante' ? (
+                        <div style={{ fontSize: 11.5, marginTop: 3 }}>
+                          {detailText(x)}
+                          {x.event_action === 'traspaso' ? <span className="faint"> Se pasó a una persona.</span> : null}
+                          <div>
+                            <button type="button" className="btn sm ghost" style={{ marginTop: 4 }} onClick={() => review(x)}>
+                              Marcar revisada
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
                     </td>
                     <td>
                       <Link href={`/inbox?c=${x.id}`} onClick={onClose}>
@@ -136,7 +170,7 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
                       </div>
                     </td>
                     <td>{x.assignee ?? <span className="faint">Nadie</span>}</td>
-                    <td className="r tnum">{x.awaiting || x.kind === 'sin_asignar' ? wait(x.wait_s) : '—'}</td>
+                    <td className="r tnum">{x.awaiting || x.kind !== 'sla' ? wait(x.wait_s) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -144,7 +178,7 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
           </div>
         ) : (
           <div className="faint" style={{ padding: '14px 4px' }}>
-            Todo en orden: nadie espera más del SLA y no hay conversaciones sin asignar.
+            Todo en orden: nadie espera más del SLA, no hay conversaciones sin asignar y el vigilante no encontró problemas.
           </div>
         )
       ) : null}
@@ -154,7 +188,8 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
         </button>
         <span className="faint" style={{ fontSize: 11.5, flex: 1, minWidth: 200 }}>
           Se revisa cada minuto. SLA vencido: el cliente espera respuesta de una persona más allá del SLA de su bandeja. Sin asignar: pasó a una persona y
-          nadie la tiene.
+          nadie la tiene. Vigilante: revisa cada conversación a los 3 min (mensajes sin respuesta, bloqueos de Nova, cerradas sin contestar y la revisión
+          con IA de las respuestas con riesgo); primero reintenta con Nova y, si no se resuelve, la pasa a una persona.
         </span>
       </div>
     </Modal>
