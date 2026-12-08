@@ -204,5 +204,5 @@ export function casheaCancelledByEs(c: CasheaCancellation | null | undefined): "
   return null;
 }
 
-export const CASHEA_STATUS_ES: Record<string, string> = { OPEN: "abierta", IN_PROGRESS: "en proceso", CANCELLED: "cancelada" };
+export const CASHEA_STATUS_ES: Record<string, string> = { OPEN: "abierta", IN_PROGRESS: "en proceso", CANCELLED: "cancelada", CLOSED: "cerrada (completada)" };
 export const CASHEA_DELIVERY_ES: Record<string, string> = { TO_DELIVER: "por entregar", DELIVERED: "entregada" };
