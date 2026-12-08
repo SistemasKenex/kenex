@@ -1,7 +1,7 @@
 // Tutorials for «Inbox» (module `inbox`). Demo data: estudio/demo.mjs.
 export const modulo = 'inbox';
 const K = 'KENEX · TUTORIAL';
-const conv = (page, nombre) => page.locator('button.cv').filter({ hasText: nombre }).first();
+const conv = (page, nombre) => page.locator('.cv').filter({ hasText: nombre }).first();
 const panel = (page) => page.locator('[aria-label="Contexto del cliente"]');
 import { REPARTO_DEMO } from '../estudio/demo.mjs';
 const tab = (page, t) => page.locator('[aria-label="Bandejas"] button').filter({ hasText: t });

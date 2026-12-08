@@ -6,7 +6,7 @@ import { json, preflight } from "../_shared/http.ts";
 import { odooFromEnv, type OdooCommerce, type OrderRecord, parseOrderRef } from "../_shared/odoo.ts";
 import { DbCasheaPort, ShopifyWebOrdersPort } from "../_shared/agent/ports_db.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChannelEs } from "../_shared/cashea.ts";
-import { userClient } from "../_shared/supa.ts";
+import { serviceClient, userClient } from "../_shared/supa.ts";
 import { DispatchLabels } from "../_shared/dispatch_label.ts";
 
 Deno.serve(async (req) => {
@@ -99,6 +99,14 @@ Deno.serve(async (req) => {
         cashea: o.casheaRef ? casheaView(o, ch, liveSibling) : null,
       });
     }
+    // Etapas cards read Cashea through this cross-reference (0467); best effort
+    const map = sorted.slice(0, 10).filter((o) => o.kind !== "pos").map((o) => ({
+      ref: o.ref.toUpperCase(),
+      cashea_order_id: o.casheaRef ? Number(o.casheaRef) || null : null,
+      odoo_state: o.state,
+      checked_at: new Date().toISOString(),
+    }));
+    if (map.length) await serviceClient().from("order_cashea_map").upsert(map, { onConflict: "ref" }).then(() => null, () => null);
     return json(req, { orders: out, matched_by: contact.odoo_partner_id ? "odoo_partner_id" : partnerIds.length ? "phone" : refs.length ? "order_refs" : "none" });
   } catch (e) {
     return json(req, { error: `No se pudo consultar Odoo: ${String((e as Error).message).slice(0, 200)}` }, 502);

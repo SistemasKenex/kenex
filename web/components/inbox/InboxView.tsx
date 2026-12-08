@@ -462,20 +462,25 @@ export function InboxView() {
             const assignee = names(c.assignee_user_id);
             const preview = conversationPreview(c);
             return (
-              <button
+              // a link, so right click → «Abrir en pestaña nueva» and Ctrl/⌘/middle click open the chat in another tab (msg 5077)
+              <a
                 key={c.id}
+                href={`/inbox?c=${c.id}`}
                 className={`cv ${sel === c.id && !picking ? 'on' : ''} ${awaiting ? 'await' : ''} ${picking && picked.has(c.id) ? 'picked' : ''}`}
-                onClick={() =>
-                  picking
-                    ? setPicked((x) => {
-                        const n = new Set(x);
-                        if (n.has(c.id)) n.delete(c.id);
-                        else n.add(c.id);
-                        return n;
-                      })
-                    : selectConv(c.id)
-                }
-                aria-current={sel === c.id}
+                onClick={(e) => {
+                  if (!picking && (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
+                  e.preventDefault();
+                  if (picking)
+                    setPicked((x) => {
+                      const n = new Set(x);
+                      if (n.has(c.id)) n.delete(c.id);
+                      else n.add(c.id);
+                      return n;
+                    });
+                  else selectConv(c.id);
+                }}
+                role={picking ? 'button' : undefined}
+                aria-current={sel === c.id ? 'true' : undefined}
                 aria-pressed={picking ? picked.has(c.id) : undefined}
               >
                 <span className="avwrap" style={{ display: 'block' }}>
@@ -534,7 +539,7 @@ export function InboxView() {
                     </span>
                   </span>
                 </span>
-              </button>
+              </a>
             );
           })}
           <LoadMore hasMore={list.hasMore} loading={list.loadingMore} onMore={list.loadMore} />

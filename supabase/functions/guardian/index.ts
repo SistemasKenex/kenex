@@ -2,12 +2,33 @@
 //   {action:"audit", limit?}        → conversations with risk signals, 3 min after their last message (watchdog_audit_candidates)
 //   {action:"cashea_sync", pages?, days?, budget_ms?} → newest Cashea orders of each brand into cashea_orders (default 3 pages = 300
 //                                     per brand); with days, every order of the last `days` days (hourly deep job: 15)
+//   {action:"cashea_map", limit?}  → Odoo refs (S…) of recent conversations → their Cashea order number into order_cashea_map
+//                                     (0467, Etapas cards). Odoo read only.
 // The mechanical checks (no answer, blocked turn, closed without answering) run in SQL: public.watchdog_sweep().
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { hasInternalSecret, json } from "../_shared/http.ts";
 import { rpc, serviceClient } from "../_shared/supa.ts";
 import { auditConversation } from "../_shared/watchdog_audit.ts";
 import { casheaConfigured, fetchCasheaPage } from "../_shared/cashea.ts";
+import { odooFromEnv } from "../_shared/odoo.ts";
+
+async function casheaMap(limit: number) {
+  const db = serviceClient();
+  const { data, error } = await db.rpc("cashea_map_pending", { p_limit: limit });
+  if (error) throw new Error(error.message);
+  const refs = (data ?? []) as string[];
+  if (!refs.length) return { pending: 0 };
+  const found = await odooFromEnv().casheaRefsByNames(refs);
+  const by = new Map(found.map((r) => [r.name, r]));
+  const now = new Date().toISOString();
+  const rows = refs.map((ref) => {
+    const r = by.get(ref);
+    return { ref, cashea_order_id: r?.casheaRef ?? null, odoo_state: r?.state ?? null, checked_at: now };
+  });
+  const { error: e2 } = await db.from("order_cashea_map").upsert(rows, { onConflict: "ref" });
+  if (e2) throw new Error(e2.message);
+  return { pending: refs.length, cashea: rows.filter((r) => r.cashea_order_id).length, not_found: refs.length - found.length };
+}
 
 async function audit(limit: number) {
   const settings = await serviceClient().from("settings").select("value").eq("key", "watchdog_enabled").maybeSingle();
@@ -101,6 +122,7 @@ Deno.serve(async (req) => {
   const t0 = performance.now();
   try {
     if (body.action === "audit") return json(req, { ...(await audit(Math.min(Number(body.limit ?? 15), 30))), ms: Math.round(performance.now() - t0) });
+    if (body.action === "cashea_map") return json(req, { ...(await casheaMap(Math.min(Number(body.limit ?? 40), 50))), ms: Math.round(performance.now() - t0) });
     if (body.action === "cashea_sync") {
       const days = Math.min(Math.max(Number(body.days ?? 0), 0), 30);
       const budget = Math.min(Math.max(Number(body.budget_ms ?? 110_000), 10_000), 120_000);

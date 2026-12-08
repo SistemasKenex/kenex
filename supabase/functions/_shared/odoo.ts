@@ -437,6 +437,22 @@ export class OdooCommerce {
     });
   }
 
+  /** Cashea cross-reference of sale orders by name (0467): state and Cashea order number (csh_order_id), up to 50. */
+  async casheaRefsByNames(names: string[]): Promise<{ name: string; state: string; casheaRef: number | null }[]> {
+    const list = [...new Set(names.map((n) => n.trim().toUpperCase()).filter(Boolean))].slice(0, 50);
+    if (!list.length) return [];
+    const rows = await this.odoo.searchRead<{ name: string; state: string; csh_order_id: string | false }>(
+      "sale.order",
+      [["name", "in", list]],
+      ["name", "state", "csh_order_id"],
+      50,
+    );
+    return rows.map((r) => {
+      const n = Number(String(r.csh_order_id || "").split("-")[0].replace(/\D/g, ""));
+      return { name: String(r.name).toUpperCase(), state: String(r.state), casheaRef: Number.isFinite(n) && n > 0 ? n : null };
+    });
+  }
+
   /** Order by customer-facing reference. Returns null when not found. */
   findOrderByRef(input: string): Promise<OrderRecord | null> {
     const parsed = parseOrderRef(input);

@@ -1,13 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, Loading, Menu, Modal, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { useAsync, useKeyset, useNow } from '@/lib/hooks';
 import { fetchAdvisors, useNames } from '@/lib/data/profiles';
-import { fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type OwnerFilter, type StageWithPipeline } from '@/lib/data/stages';
+import { fetchCardsCashea, type CardCashea, fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type OwnerFilter, type StageWithPipeline } from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
 import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, shortPersonName } from '@/lib/labels';
@@ -244,13 +243,24 @@ function Column(props: {
   const { stage: st, siblings, count, version, owner, editable } = props;
   const s = useSession();
   const toast = useToast();
-  const router = useRouter();
   const now = useNow(60000);
   const cards = useKeyset<ConversationListItem, CardCursor>(
     (cur) => fetchStageCards(s.country, s.brand, st, cur, owner, s.userId),
     [s.country, s.brand, st.id, st.kind, version, owner, s.userId],
   );
   const names = useNames(cards.items.map((c) => c.assignee_user_id), s.country);
+  // Cashea order of each loaded card (0467); a failure only hides the chips
+  const idsKey = cards.items.map((c) => c.id).join(',');
+  const [cashea, setCashea] = useState<Map<string, CardCashea>>(new Map());
+  useEffect(() => {
+    let live = true;
+    fetchCardsCashea(idsKey ? idsKey.split(',') : [])
+      .then((m) => live && setCashea(m))
+      .catch(() => live && setCashea(new Map()));
+    return () => {
+      live = false;
+    };
+  }, [idsKey]);
   const [edit, setEdit] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
@@ -391,7 +401,6 @@ function Column(props: {
               key={c.id}
               className={`kcard ${awaiting ? 'await' : ''}`}
               draggable
-              tabIndex={0}
               onDragStart={(e) => {
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData('text/plain', c.id);
@@ -399,15 +408,14 @@ function Column(props: {
                 props.onDragStart(c);
               }}
               onDragEnd={(e) => (e.currentTarget as HTMLElement).classList.remove('dragging')}
-              onClick={() => router.push(`/inbox?c=${c.id}`)}
-              onKeyDown={(e) => e.key === 'Enter' && router.push(`/inbox?c=${c.id}`)}
-              aria-label={`${nm} · ${c.intent ?? ''}`}
             >
+              {/* a real link over the card: right click → «Abrir en pestaña nueva», Ctrl/⌘/middle click too (msg 5077) */}
+              <Link className="kopen" href={`/inbox?c=${c.id}`} prefetch={false} draggable={false} aria-label={`Abrir ${nm} · ${c.intent ?? ''}`} />
               <div className="kc1">
                 <Chan kind={c.channel_kind} />
                 <b className="ell">{nm}</b>
                 <BrandTag brand={c.brand} />
-                <span onClick={(e) => e.stopPropagation()}>
+                <span className="kmenu" onClick={(e) => e.stopPropagation()}>
                   <Menu
                     label={`Mover ${nm} a otra etapa`}
                     align="right"
@@ -442,6 +450,7 @@ function Column(props: {
               <div className="kc2">
                 <span className="ell">{c.intent ?? c.summary ?? `Conversación #${c.number}`}</span>
               </div>
+              {cashea.get(c.id) ? <CasheaChip k={cashea.get(c.id)!} /> : null}
               {awaiting ? (
                 <div className="kwait" title={aiCovering(c) ? 'La IA responde mientras tanto' : undefined}>
                   <span className={`sla ${wait >= 30 ? 'late' : 'warn'}`}>
@@ -482,6 +491,48 @@ function Column(props: {
         ) : null}
       </div>
     </section>
+  );
+}
+
+// Cashea order of the card (0467): status from the local copy of Cashea; red when Odoo and Cashea disagree.
+const CASHEA_STATUS: Record<string, string> = { OPEN: 'abierta', IN_PROGRESS: 'en proceso', CANCELLED: 'anulada', CLOSED: 'cerrada' };
+const CASHEA_WHO: Record<string, string> = { MERCHANT_WEB: 'la tienda', USER: 'el cliente', CHECKOUT: 'Cashea' };
+const ODOO_STATE: Record<string, string> = { draft: 'borrador', sent: 'cotización', sale: 'confirmado', done: 'bloqueado', cancel: 'cancelado' };
+function CasheaChip({ k }: { k: CardCashea }) {
+  const cancelled = k.status === 'CANCELLED';
+  const liveCashea = k.status === 'OPEN' || k.status === 'IN_PROGRESS';
+  const mismatch = k.odoo_state
+    ? cancelled && k.odoo_state !== 'cancel'
+      ? 'anulada en Cashea, activa en Odoo'
+      : liveCashea && k.odoo_state === 'cancel'
+        ? 'cancelada en Odoo, activa en Cashea'
+        : null
+    : null;
+  const label = cancelled
+    ? 'anulada'
+    : k.delivery_status === 'DELIVERED'
+      ? 'entregada'
+      : k.status === 'CLOSED'
+        ? 'cerrada'
+        : liveCashea && k.delivery_status === 'TO_DELIVER'
+          ? 'por entregar'
+          : (CASHEA_STATUS[k.status ?? ''] ?? (k.status ?? '').toLowerCase());
+  const who = cancelled ? CASHEA_WHO[k.cancellation_origin ?? ''] : null;
+  const title = [
+    `Orden de Cashea ${k.order_id}: ${CASHEA_STATUS[k.status ?? ''] ?? k.status ?? '—'}${k.delivery_status ? ` · ${k.delivery_status === 'DELIVERED' ? 'entregada' : 'por entregar'}` : ''}`,
+    who ? `La anuló ${who}` : null,
+    k.odoo_ref ? `Odoo ${k.odoo_ref}: ${ODOO_STATE[k.odoo_state ?? ''] ?? k.odoo_state ?? '—'}` : null,
+    mismatch ? `Ojo: ${mismatch}` : null,
+    k.orders > 1 ? `${k.orders} órdenes de Cashea en la conversación; se muestra la activa` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return (
+    <div className={`kcash ${mismatch || cancelled ? 'bad' : label === 'entregada' || label === 'cerrada' ? 'ok' : ''}`} title={title} data-testid="card-cashea">
+      {mismatch ? <Icon name="alert" size="xs" /> : null}
+      <b>Cashea</b>
+      <span className="ell">{mismatch ?? `${label}${who ? ` por ${who}` : ''}`}</span>
+    </div>
   );
 }
 

@@ -83,3 +83,22 @@ export async function fetchFunnel(country: string, brand: BrandFilter, vertical:
   if (l.error) throw l.error;
   return { stages: (f.data ?? []) as StageFunnelRow[], lost: (l.data ?? []) as LostReasonRow[] };
 }
+
+/** Cashea order of each card (0467): one per conversation, the live one first. Read-only copy of Cashea. */
+export type CardCashea = {
+  conversation_id: string;
+  order_id: number;
+  status: string | null;
+  delivery_status: string | null;
+  cancellation_origin: string | null;
+  synced_at: string;
+  odoo_ref: string | null;
+  odoo_state: string | null;
+  orders: number;
+};
+export async function fetchCardsCashea(ids: string[]): Promise<Map<string, CardCashea>> {
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase().rpc('cards_cashea' as never, { p_ids: ids.slice(0, 300) } as never);
+  if (error) throw error;
+  return new Map(((data ?? []) as CardCashea[]).map((r) => [r.conversation_id, r]));
+}
