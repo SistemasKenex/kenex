@@ -55,15 +55,45 @@ async function llamar(body: Record<string, unknown>, signal?: AbortSignal): Prom
 }
 
 /** Manda un turno (o, con `seguir`, se reconecta a uno largo) y entrega cada evento a medida que llega. */
+/** An image ready to send: base64 without the data: prefix, plus a preview URL for the widget. */
+export interface ImagenAsistente {
+  media_type: string;
+  data: string;
+  vista: string;
+}
+
+/** Reduces a pasted / attached / dropped image to ≤1568 px on the long side (what the model reads) as JPEG. */
+export async function prepararImagen(file: Blob): Promise<ImagenAsistente> {
+  if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) throw new Error('Solo imágenes PNG, JPG, GIF o WebP.');
+  const bmp = await createImageBitmap(file);
+  const escala = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * escala));
+  const h = Math.max(1, Math.round(bmp.height * escala));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('No se pudo leer la imagen.');
+  ctx.fillStyle = '#fff'; // transparent PNG → white, not black, in JPEG
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  const vista = c.toDataURL('image/jpeg', 0.88);
+  return { media_type: 'image/jpeg', data: vista.slice(vista.indexOf(',') + 1), vista };
+}
+
 export async function enviarTurno(args: {
   texto: string;
   sesion: string | null;
+  imagenes?: ImagenAsistente[];
   seguir?: boolean;
   onEvento: (e: EventoAsistente) => void;
   signal?: AbortSignal;
 }): Promise<void> {
   const res = await llamar(
-    args.seguir ? { accion: 'seguir', sesion: args.sesion } : { accion: 'turno', texto: args.texto, sesion: args.sesion },
+    args.seguir
+      ? { accion: 'seguir', sesion: args.sesion }
+      : { accion: 'turno', texto: args.texto, sesion: args.sesion, imagenes: (args.imagenes ?? []).map(({ media_type, data }) => ({ media_type, data })) },
     args.signal,
   );
   if (!res.body) throw new Error('El asistente no respondió.');

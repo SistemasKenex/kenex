@@ -68,7 +68,8 @@ Deno.serve(async (req) => {
       const turnos: { rol: "usuario" | "asistente"; texto: string }[] = [];
       for await (const ev of anthropic.beta.sessions.events.list(s.session_id) as AsyncIterable<any>) {
         if (ev.type !== "user.message" && ev.type !== "agent.message") continue;
-        const texto = textoDe(ev);
+        const nImg = ev.type === "user.message" ? (ev.content ?? []).filter((b: any) => b.type === "image").length : 0;
+        const texto = (nImg ? `[${nImg === 1 ? "1 imagen adjunta" : `${nImg} imágenes adjuntas`}]\n` : "") + textoDe(ev);
         if (!texto.trim()) continue;
         const rol = ev.type === "user.message" ? "usuario" : "asistente";
         const ultimo = turnos[turnos.length - 1];
@@ -105,7 +106,15 @@ Deno.serve(async (req) => {
   }
 
   if (body?.accion !== "turno") return json(req, { error: "Acción desconocida." }, 400);
-  const texto = typeof body.texto === "string" ? body.texto.trim().slice(0, 8000) : "";
+  // Imágenes pegadas, adjuntas o arrastradas en el widget (Gabriel, 7-dic): el navegador ya las reduce a ≤1568 px
+  const imagenes = Array.isArray(body.imagenes) ? body.imagenes.slice(0, IMG_MAX) : [];
+  for (const im of imagenes) {
+    if (!IMG_TIPOS.has(im?.media_type) || typeof im?.data !== "string" || !im.data || im.data.length > IMG_MAX_B64) {
+      return json(req, { error: "Imagen no válida: PNG, JPG, GIF o WebP de menos de 5 MB." }, 400);
+    }
+  }
+  const texto = (typeof body.texto === "string" ? body.texto.trim().slice(0, 8000) : "") ||
+    (imagenes.length ? (imagenes.length === 1 ? "Revisa esta imagen." : "Revisa estas imágenes.") : "");
   if (!texto) return json(req, { error: "Falta el texto." }, 400);
 
   const [{ data: perfil }, { data: membresias }] = await Promise.all([
@@ -140,7 +149,13 @@ Deno.serve(async (req) => {
     : (membresias ?? []).filter((m: any) => m.role === "admin").map((m: any) => `admin de ${m.country ?? "todos los países"}${m.brands?.length ? ` (${m.brands.join(", ")})` : ""}`).join("; ") || "admin";
   const contexto = `Contexto: ahora es ${ahoraCaracas()} (hora de Venezuela). Hablas con ${nombre}` +
     `${perfil?.email ? ` (${perfil.email})` : ""}, ${alcance}. Sus consultas a la base ven lo que su rol permite.`;
-  const eventos: any[] = [{ type: "user.message", content: [{ type: "text", text: texto }] }];
+  const eventos: any[] = [{
+    type: "user.message",
+    content: [
+      ...imagenes.map((im: { media_type: string; data: string }) => ({ type: "image", source: { type: "base64", media_type: im.media_type, data: im.data } })),
+      { type: "text", text: texto },
+    ],
+  }];
   // La hora va de nuevo si pasó más de media hora desde el último turno (para que «hoy» y «hace X» sigan bien)
   const viejo = !sesion.ultimo_uso || Date.now() - Date.parse(sesion.ultimo_uso) > 30 * 60_000;
   if (nueva || viejo || sinHora(contexto) !== sinHora(sesion.ultimo_contexto)) {
@@ -336,6 +351,10 @@ function transmitir(
   });
   return new Response(salida, { headers: { ...corsHeaders(req), "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
 }
+
+const IMG_MAX = 4;
+const IMG_TIPOS = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+const IMG_MAX_B64 = 6_800_000; // ≈5 MB decoded
 
 function textoDe(ev: any): string {
   return (ev.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");

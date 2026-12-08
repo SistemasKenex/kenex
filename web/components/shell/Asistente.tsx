@@ -13,10 +13,12 @@ import {
   ETIQUETA_HERRAMIENTA,
   historial,
   interrumpir,
+  prepararImagen,
   sesiones as listarSesiones,
   tamanoLegible,
   type ArchivoAsistente,
   type EventoAsistente,
+  type ImagenAsistente,
   type SesionAsistente,
 } from '@/lib/asistente';
 
@@ -24,6 +26,7 @@ interface Turno {
   rol: 'usuario' | 'asistente';
   texto: string;
   archivos: ArchivoAsistente[];
+  imagenes?: string[];
   enCurso?: boolean;
   error?: boolean;
 }
@@ -74,6 +77,30 @@ function Widget({ userId }: { userId: string }) {
   const cargadaRef = useRef<string | null>(null);
   const finRef = useRef<HTMLDivElement>(null);
   const entradaRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [imgs, setImgs] = useState<ImagenAsistente[]>([]);
+  const [arrastrando, setArrastrando] = useState(false);
+  const [avisoImg, setAvisoImg] = useState('');
+
+  // Ctrl+V of a screenshot, the clip button and drag & drop all land here (máx. 4 por mensaje)
+  const agregarImagenes = async (files: Blob[]) => {
+    const solo = files.filter((f) => f.type.startsWith('image/'));
+    if (!solo.length) return;
+    setAvisoImg('');
+    const libres = 4 - imgs.length;
+    if (libres <= 0) return setAvisoImg('Máximo 4 imágenes por mensaje.');
+    const out: ImagenAsistente[] = [];
+    for (const f of solo.slice(0, libres)) {
+      try {
+        out.push(await prepararImagen(f));
+      } catch (e) {
+        setAvisoImg(e instanceof Error ? e.message : 'No se pudo leer la imagen.');
+      }
+    }
+    if (solo.length > libres) setAvisoImg('Máximo 4 imágenes por mensaje.');
+    setImgs((x) => [...x, ...out].slice(0, 4));
+    entradaRef.current?.focus();
+  };
 
   useEffect(() => {
     const id = leerLS(claveSesion(userId));
@@ -137,13 +164,20 @@ function Widget({ userId }: { userId: string }) {
 
   const enviar = async (t = texto) => {
     const limpio = t.trim();
-    if (!limpio || ocupadoRef.current) return;
+    const adjuntas = imgs;
+    if ((!limpio && !adjuntas.length) || ocupadoRef.current) return;
     ocupadoRef.current = true;
     setOcupado(true);
     setHerramienta(null);
     setTexto('');
+    setImgs([]);
+    setAvisoImg('');
     setVerLista(false);
-    setTurnos((x) => [...x, { rol: 'usuario', texto: limpio, archivos: [] }, { rol: 'asistente', texto: '', archivos: [], enCurso: true }]);
+    setTurnos((x) => [
+      ...x,
+      { rol: 'usuario', texto: limpio, archivos: [], imagenes: adjuntas.map((i) => i.vista) },
+      { rol: 'asistente', texto: '', archivos: [], enCurso: true },
+    ]);
     const orden: string[] = [];
     const textos = new Map<string, string>();
     const archivos: ArchivoAsistente[] = [];
@@ -198,7 +232,7 @@ function Widget({ userId }: { userId: string }) {
     abortRef.current = ctrl;
     let abortado = false;
     try {
-      await enviarTurno({ texto: limpio, sesion: sesionRef.current, onEvento, signal: ctrl.signal });
+      await enviarTurno({ texto: limpio, sesion: sesionRef.current, imagenes: adjuntas, onEvento, signal: ctrl.signal });
       for (let tramo = 0; sigue && tramo < 15; tramo++) {
         sigue = false;
         await enviarTurno({ texto: '', sesion: sesionRef.current, seguir: true, onEvento, signal: ctrl.signal });
@@ -260,7 +294,26 @@ function Widget({ userId }: { userId: string }) {
       {abierto ? (
         <>
           <div className="asis-scrim" onClick={() => setAbierto(false)} aria-hidden="true" />
-          <section className="asis-panel" role="dialog" aria-label="Asistente de análisis" data-testid="asistente-panel">
+          <section
+            className={`asis-panel ${arrastrando ? 'drop' : ''}`}
+            role="dialog"
+            aria-label="Asistente de análisis"
+            data-testid="asistente-panel"
+            onDragOver={(e) => {
+              if (![...e.dataTransfer.types].includes('Files')) return;
+              e.preventDefault();
+              setArrastrando(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastrando(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setArrastrando(false);
+              void agregarImagenes([...e.dataTransfer.files]);
+            }}
+          >
+            {arrastrando ? <div className="asis-drop">Suelta la imagen para enviarla al asistente</div> : null}
             <header className="asis-h">
               <span className="asis-logo"><Icon name="spark" size="sm" /></span>
               <div className="asis-ttl">
@@ -319,11 +372,45 @@ function Widget({ userId }: { userId: string }) {
               )}
             </div>
 
+            {imgs.length || avisoImg ? (
+              <div className="asis-imgs">
+                {imgs.map((im, i) => (
+                  <span key={i} className="asis-thumb">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local data URL preview */}
+                    <img src={im.vista} alt={`Imagen ${i + 1}`} />
+                    <button type="button" onClick={() => setImgs((x) => x.filter((_, j) => j !== i))} aria-label="Quitar imagen">
+                      <Icon name="x" size="xs" />
+                    </button>
+                  </span>
+                ))}
+                {avisoImg ? <small className="asis-aviso">{avisoImg}</small> : null}
+              </div>
+            ) : null}
             <div className="asis-in">
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                multiple
+                hidden
+                onChange={(e) => {
+                  void agregarImagenes([...(e.target.files ?? [])]);
+                  e.target.value = '';
+                }}
+              />
+              <button type="button" className="btn ghost sm icon" onClick={() => fileRef.current?.click()} aria-label="Adjuntar imagen" title="Adjuntar imagen (también puedes pegarla con Ctrl+V o arrastrarla)" disabled={ocupado}>
+                <Icon name="clip" size="sm" />
+              </button>
               <textarea
                 ref={entradaRef}
                 value={texto}
                 onChange={(e) => setTexto(e.target.value)}
+                onPaste={(e) => {
+                  const files = [...e.clipboardData.items].filter((it) => it.kind === 'file' && it.type.startsWith('image/')).map((it) => it.getAsFile()).filter((f): f is File => !!f);
+                  if (!files.length) return;
+                  e.preventDefault();
+                  void agregarImagenes(files);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -331,7 +418,7 @@ function Widget({ userId }: { userId: string }) {
                   }
                 }}
                 rows={1}
-                placeholder="Pregunta por conversaciones, asesores, pedidos…"
+                placeholder="Pregunta, o pega una captura con Ctrl+V…"
                 aria-label="Mensaje para el asistente"
               />
               {ocupado ? (
@@ -339,7 +426,7 @@ function Widget({ userId }: { userId: string }) {
                   <Icon name="pause" size="sm" />
                 </button>
               ) : (
-                <button type="button" className="btn pri sm" onClick={() => void enviar()} disabled={!texto.trim()} aria-label="Enviar">
+                <button type="button" className="btn pri sm" onClick={() => void enviar()} disabled={!texto.trim() && !imgs.length} aria-label="Enviar">
                   <Icon name="send" size="sm" />
                 </button>
               )}
@@ -352,7 +439,20 @@ function Widget({ userId }: { userId: string }) {
 }
 
 function Mensaje({ turno, sesion, herramienta }: { turno: Turno; sesion: string | null; herramienta: string | null }) {
-  if (turno.rol === 'usuario') return <div className="asis-yo">{turno.texto}</div>;
+  if (turno.rol === 'usuario')
+    return (
+      <div className="asis-yo">
+        {turno.imagenes?.length ? (
+          <span className="asis-yo-imgs">
+            {turno.imagenes.map((src, i) => (
+              // eslint-disable-next-line @next/next/no-img-element -- local data URL preview
+              <img key={i} src={src} alt={`Imagen ${i + 1}`} />
+            ))}
+          </span>
+        ) : null}
+        {turno.texto}
+      </div>
+    );
   return (
     <div className={`asis-el ${turno.error ? 'err' : ''}`}>
       {turno.texto ? <Markdown source={turno.texto} /> : null}
