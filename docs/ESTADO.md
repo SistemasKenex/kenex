@@ -1,14 +1,48 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 7-dic-2026, 10 p. m. Caracas. Migraciones aplicadas hasta **0467** (0440–0467 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
+Corte: 7-dic-2026, 10:45 p. m. Caracas. Migraciones aplicadas hasta **0467** (0440–0467 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
 
-1. Leer este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+1. Leer primero «Para retomar (cierre del 7-dic, 10:45 p. m.)» justo debajo; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### Para retomar (cierre del 7-dic, 10:45 p. m.) ← EMPEZAR AQUÍ
+Todo lo pedido el 7-dic en la noche está en producción y en `main` (último commit fb91e4f, migraciones hasta 0467). No quedó nada a medio hacer.
+
+**Hecho en esta sesión (detalle en las secciones de abajo):**
+- 0463: topes de 50 y reasignación por inactividad.
+- Arreglos de Nova 2–7 y espejo de Cashea a 15 días con quién anuló (0464).
+- Asistente de análisis para admins, con imágenes (0465).
+- «Reasignar sus conversaciones» en Reparto (0466).
+- Cashea en la ficha del pedido y preferencia por el pedido vivo cuando hay duplicados en Odoo.
+- Barrido Odoo↔Cashea.
+- Corrección enviada a #1577.
+- Cashea en las tarjetas de Etapas y clic derecho → pestaña nueva (0467).
+
+**Verificar al arrancar:**
+1. Que el cron `kenex-cashea-map` responda 200. Revisar `net._http_response` y que `order_cashea_map` crezca.
+2. Si María Gabriela (#1577) contestó a la corrección.
+3. La primera corrida real de la reasignación por inactividad (0463), con el horario del 8-dic: quién salió del reparto y si las conversaciones se repartieron o quedaron en cola.
+4. Si alguien usó «Reasignar sus N» en Reparto. Jesmir quedó fuera del reparto con 50 asignadas, y al cierre no había nadie conectado.
+
+**Esperando a Gabriel:**
+- Si se envía tal cual el borrador de respuesta a Patrick en el grupo «Plataforma SAC» (mantener Mercately vs. centralizar en Kenex; él preguntó por Kommo).
+- Quién le pasa al equipo de Kenex los 5 desacuerdos Odoo/Cashea: #1236 S72409, #1568 S71410, #1184 S74681, #1249 S69522 y #1494 S70028. Se corrigen en Odoo o en el portal de Cashea; nosotros no escribimos en ninguno de los dos.
+- El Excel del barrido (`barrido-odoo-cashea-7dic.xlsx`) se le envió por Telegram. La copia del scratchpad de la sesión puede borrarse. Grupos que esperan asesor: B (14), borradores de D (14), A (#1236) y D entregada en Cashea (#1429).
+- Asistente: si se le pone tope diario de gasto y memoria entre sesiones.
+- Si Nova mantiene el traspaso a asesor cuando Odoo y Cashea no coinciden.
+- Repaso de pendientes por asesor, tema por tema: ya se vio cancelaciones; el siguiente ofrecido es cambios de entrega. El arreglo 1 no se aprobó. El 8 (empaque del reloj y cédula digital) espera datos de Kenex.
+- Tokens de Meta.
+
+**Ya verificado, no repetir:**
+- La API de Cashea es de solo lectura: no puede cancelar. El portal sí cancela, pero exige reCAPTCHA y MFA, y no se usa.
+- CLOSED = «cerrada (completada)» es una suposición nuestra, sin confirmar con Cashea.
+
+**Menor:** `scripts/probar-nova.mjs` a veces no imprime la respuesta.
 
 ### 7-dic, noche: asistente de análisis para administradores (0465, en producción)
 Pedido de Gabriel (nota de voz): asistente con datos en vivo de la base, Odoo y Cashea, que lea todas las conversaciones; solo para administradores y con conversaciones propias de cada uno.
