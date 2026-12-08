@@ -338,7 +338,14 @@ Migración **0458** aplicada con `supa_sql.py` (fuera del registro de `migrate.p
     Hoy no existe nada parecido: 0006 es de campañas de WhatsApp, que es otra cosa.
 11. **Notas de voz que se transcriben en el chat** (pidió Gabriel el 7-dic, 10:55 p. m.): el asesor graba su mensaje con un botón de micrófono en el compositor y la transcripción queda como texto para revisar y enviar.
     - Ya existe `_shared/assemblyai.ts`, que transcribe con la API sync de AssemblyAI y sirve para las notas de voz que llegan de los clientes. Se podría reutilizar con una función que reciba el audio (MediaRecorder) y devuelva el texto.
-    - Por confirmar con Gabriel: si se envía solo el texto o también el audio, y si las notas de voz que mandan los clientes también deben verse transcritas en el chat.
+    - **Decidido por Gabriel (7-dic, 10:58 p. m.):**
+      - Al cliente se le envía **solo el texto**; el audio no se manda.
+      - La transcripción se escribe **en vivo** en el compositor mientras el asesor habla. Él la revisa, la corrige si hace falta y la envía.
+    - Cómo hacerlo:
+      - Usar transcripción en streaming: el navegador abre un WebSocket con un token temporal que emite una función nuestra, para que la clave no llegue al navegador, y envía el audio del micrófono por ese WebSocket.
+      - Verificar el producto de streaming vigente de AssemblyAI, su soporte de español y su precio antes de construir.
+      - Plan B: la Web Speech API del navegador. Es gratis, pero solo funciona en Chrome y su calidad es variable.
+    - Por confirmar más adelante: si las notas de voz que mandan los clientes también deben verse transcritas en el chat.
 
 ## 3. Esperando respuesta de Gabriel
 
