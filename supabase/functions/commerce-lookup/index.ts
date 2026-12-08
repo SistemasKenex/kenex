@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
         items: [],
         invoice_status: inv.statusEs,
         invoices: inv.invoices.map((i) => ({ number: i.number, date: i.date, payment: i.paymentStateEs })),
-        dispatch: dp ? { agency: dp.agency, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: d.pickings[0].state === "done" ? "despachado del almacén" : "en preparación", date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
+        dispatch: dp ? { agency: dp.agency, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: pickingStatusEs(d.pickings[0].state, o.state), date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
         url: null,
         linked: linkedOf.get(o.ref) ?? null,
       });
@@ -179,4 +179,12 @@ async function webOrderByCashea(odoo: OdooCommerce, country: string, brand: stri
   const name = await new ShopifyWebOrdersPort(country, brand === "casio" ? "casio" : "cubitt").nameByCasheaId(casheaRef).catch(() => null);
   const o = name ? await odoo.findOrderByRef(name) : null;
   return o ? { ...o, casheaRef } : null;
+}
+
+/** Odoo outgoing picking state for the order card. A cancelled picking (or a cancelled order) is not «en preparación»:
+ * S72409 (7-dic) showed «cancelado» with the exit «en preparación» because every state but done fell through. */
+function pickingStatusEs(state: string, orderState?: string): string {
+  if (state === "done") return "despachado del almacén";
+  if (state === "cancel" || orderState === "cancel") return "salida anulada";
+  return "en preparación";
 }
