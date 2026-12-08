@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, ErrorState, Loading, Modal, Toggle, useToast } from '../ui';
-import { assignQueued, countUnassigned, fetchRoundRobin, setRoundRobin, type RoundRobinRow } from '@/lib/data/admin';
+import { assignQueued, clearIdleMark, countUnassigned, fetchRoundRobin, releaseUser, setRoundRobin, type RoundRobinRow } from '@/lib/data/admin';
 import { errMsg, fmt, shortTime } from '@/lib/format';
 import { ROLE_LABEL } from '@/lib/labels';
 import { useSession } from '@/lib/session';
@@ -61,6 +61,7 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [unassigned, setUnassigned] = useState<number | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
   const load = useCallback(() => {
     fetchRoundRobin(s.country).then(
       (r) => (setRows(r), setErr('')),
@@ -79,6 +80,36 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
     try {
       await setRoundRobin(s.country, r.user_id, on);
       toast(`${r.full_name ?? r.email} ${on ? 'entra al reparto' : 'sale del reparto'}`);
+      load();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(null);
+    }
+  }
+  // 0466: two clicks (no browser confirm): the first arms the button, the second releases
+  async function release(r: RoundRobinRow) {
+    if (confirm !== r.user_id) return setConfirm(r.user_id);
+    setConfirm(null);
+    setBusy(r.user_id);
+    try {
+      const x = await releaseUser(s.country, r.user_id);
+      toast(
+        `${firstName(r)} sale del reparto: ${fmt(x.liberadas)} reasignadas` +
+          (x.en_cola ? ` (${fmt(x.asignadas)} ya tienen asesor, ${fmt(x.en_cola)} esperan a alguien disponible)` : ''),
+      );
+      load();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function readmit(r: RoundRobinRow) {
+    setBusy(r.user_id);
+    try {
+      await clearIdleMark(r.user_id);
+      toast(`${firstName(r)} vuelve al reparto`);
       load();
     } catch (e) {
       toast(errMsg(e), 'err');
@@ -132,12 +163,38 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
                   {r.eligible ? (r.next_pos === 1 ? 'Le toca' : 'Disponible') : r.reason}
                 </span>
                 <Toggle checked={r.rr_active} disabled={busy !== null} onChange={(v) => toggle(r, v)} label={`${r.full_name ?? r.email} en el reparto`} />
+                {r.open_count > 0 || r.reason === 'Fuera por inactividad' ? (
+                  <span className="rr-act">
+                    {r.open_count > 0 ? (
+                      <button
+                        type="button"
+                        className={`btn sm ${confirm === r.user_id ? 'danger' : 'ghost'}`}
+                        disabled={busy !== null}
+                        onClick={() => release(r)}
+                        onBlur={() => setConfirm((c) => (c === r.user_id ? null : c))}
+                        data-testid="rr-release"
+                      >
+                        {busy === r.user_id
+                          ? 'Reasignando…'
+                          : confirm === r.user_id
+                            ? `¿Seguro? Quitarle sus ${fmt(r.open_count)} y repartirlas`
+                            : `Reasignar sus ${fmt(r.open_count)}`}
+                      </button>
+                    ) : null}
+                    {r.reason === 'Fuera por inactividad' ? (
+                      <button type="button" className="btn sm ghost" disabled={busy !== null} onClick={() => readmit(r)}>
+                        Devolver al reparto
+                      </button>
+                    ) : null}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
           <p className="faint" style={{ fontSize: 12, margin: '10px 0 0' }}>
             Reparte por turnos al que lleva más tiempo sin recibir (si el cliente ya habló con alguien en los últimos 60 días, vuelve con esa persona).
             Solo recibe quien está activo, conectado al admin, dentro de su turno si lo tiene y por debajo de su tope.
+            «Reasignar» saca a la persona del reparto y reparte sus conversaciones abiertas entre los disponibles; vuelve cuando escribe en un chat o la devuelves.
           </p>
           <div className="rr-foot">
             <span className="tnum">

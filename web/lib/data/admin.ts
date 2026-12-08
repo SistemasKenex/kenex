@@ -339,3 +339,10 @@ export async function clearIdleMark(userId?: string): Promise<void> {
   const { error } = await supabase().rpc('idle_mark_clear' as never, (userId ? { p_user_id: userId } : {}) as never);
   if (error) throw error;
 }
+
+/** «Reasignar sus conversaciones» (0466): saca a la persona del reparto y devuelve sus abiertas al round robin. */
+export async function releaseUser(country: string, userId: string): Promise<{ liberadas: number; asignadas: number; en_cola: number }> {
+  const { data, error } = await supabase().rpc('admin_release_user' as never, { p_country: country, p_user_id: userId } as never);
+  if (error) throw error;
+  return data as unknown as { liberadas: number; asignadas: number; en_cola: number };
+}

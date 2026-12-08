@@ -1314,3 +1314,7 @@ table.t.an-t tbody tr{cursor:default}
 }
 .asis-el table { display: block; max-width: 100%; overflow-x: auto; }
 .asis-el th, .asis-el td { white-space: nowrap; }
+/* 0466: modals never taller than the screen (the Reparto list with many people could not scroll) */
+.modal{max-height:calc(100dvh - 9vh - 16px);display:flex;flex-direction:column}
+.modal .mb{overflow:auto;min-height:0}
+.rr-act{grid-column:3/-1;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}

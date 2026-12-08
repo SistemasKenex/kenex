@@ -65,7 +65,13 @@ export function TeamPopups() {
   const banner = mark ? (
     <div className="idle-banner" role="alert" data-testid="idle-banner">
       <span>
-        <b>Saliste del reparto por inactividad</b>: {mark.minutes} min sin escribir en ningún chat.
+        {mark.minutes ? (
+          <>
+            <b>Saliste del reparto por inactividad</b>: {mark.minutes} min sin escribir en ningún chat.
+          </>
+        ) : (
+          <b>Supervisión te sacó del reparto y reasignó tus conversaciones.</b>
+        )}
         {mark.released ? ` Tus ${mark.released} conversaciones pasaron a otras personas.` : ''}
       </span>
       <button
