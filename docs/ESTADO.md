@@ -10,7 +10,20 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### Para retomar (cierre del 7-dic, 10:45 p. m.) ← EMPEZAR AQUÍ
+### 8-dic, 4:20 p. m.: cola de Pedidos sin repartir (datos, sin código)
+- **Análisis pedido por Gabriel.** Había 184 conversaciones esperando asesor; 182 eran de pedidos y el 57 % de los traspasos eran «pedido atrasado».
+  - Casi todas son compras en la app de Cashea del 27 al 30-nov (Black Friday), «por confirmar» o confirmadas sin salir del almacén.
+  - Solo 15 de las 184 habían recibido alguna vez un mensaje de una persona.
+- **Causa.** En la cola «VE · Pedidos y postventa» solo estaban Elillis (en el tope de 50) y Javier (ausente). Zulay estaba solo en Cubitt Ventas y Kevin solo en Casio Ventas, así que 124 conversaciones quedaron sin asignar.
+- **Por qué los asesores «no ven todo».** Es la RLS: un `agent` ve lo suyo más lo sin asignar de sus colas activas.
+  - Simulado con `set local role authenticated` y los claims de cada uno: Zulay veía 16, Kevin 2, Elillis 177 y un admin 644.
+  - Inbox y Etapas aplican la misma regla, así que contadores y tarjetas cuadran. No es un bug.
+- **Hecho, con el OK de Gabriel («Mete a los activos y procesa»).** Zulay y Kevin quedaron activos en Pedidos y postventa y en Información general (`queue_members`).
+  - El cron los llenó a 50 a las 4:18 p. m.; quedaron 46 en cola.
+  - Jesmir es admin y tiene todas sus colas en `active=false`; está pendiente que Gabriel decida si se activa.
+- **Recomendado a Gabriel.** Que Kenex dé una fecha de salida por lote, para que Nova responda sola los «¿dónde está mi pedido?».
+
+### Para retomar (cierre del 7-dic, 10:45 p. m.)
 Todo lo pedido el 7-dic en la noche está en producción y en `main` (último commit fb91e4f, migraciones hasta 0467). No quedó nada a medio hacer.
 
 **Hecho en esta sesión (detalle en las secciones de abajo):**
