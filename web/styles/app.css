@@ -1257,3 +1257,58 @@ table.t.an-t tbody tr{cursor:default}
 .inact-in .inp{width:90px}
 .idle-banner{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;max-width:min(640px,calc(100vw - 24px));padding:10px 12px 10px 14px;border-radius:var(--r-md);background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--text);font-size:13px;box-shadow:var(--sh-lg)}
 .idle-banner .btn{flex:none}
+
+/* Asistente de análisis (0465): botón flotante abajo a la derecha y panel al 40 % del ancho (pantalla completa en el teléfono) */
+.asis-fab{position:fixed;right:20px;bottom:20px;z-index:90;width:52px;height:52px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;background:var(--ai-grad,var(--p600));color:#fff;box-shadow:var(--sh-lg);cursor:pointer;transition:transform .15s var(--ease)}
+.asis-fab:hover{transform:scale(1.06)}
+.asis-fab .i{width:22px;height:22px}
+.asis-dot{position:absolute;top:2px;right:2px;width:12px;height:12px;border-radius:50%;background:var(--warn);border:2px solid #fff;animation:asisPulse 1.2s infinite}
+@keyframes asisPulse{50%{opacity:.4}}
+.asis-scrim{position:fixed;inset:0;z-index:94;background:rgba(15,15,20,.18)}
+.asis-panel{position:fixed;top:0;right:0;bottom:0;z-index:95;width:40vw;min-width:420px;max-width:900px;display:flex;flex-direction:column;background:var(--surface);border-left:1px solid var(--line);box-shadow:var(--sh-lg);animation:asisIn .2s var(--ease)}
+@keyframes asisIn{from{transform:translateX(24px);opacity:0}}
+.asis-h{display:flex;align-items:center;gap:6px;height:56px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);flex:none}
+.asis-logo{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:var(--ai-50,var(--p50));color:var(--ai,var(--p600));flex:none}
+.asis-ttl{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.2}
+.asis-ttl b{font-size:14.5px}
+.asis-ttl small{font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asis-body{flex:1;overflow-y:auto;padding:16px 18px}
+.asis-centro{text-align:center;margin-top:30vh}
+.asis-vacio{max-width:440px;margin:8vh auto 0;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.asis-vacio>.i{color:var(--ai,var(--p600));width:30px;height:30px}
+.asis-sug{width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-md);padding:9px 12px;font-size:13px;cursor:pointer}
+.asis-sug:hover{background:var(--surface-2)}
+.asis-msgs{display:flex;flex-direction:column;gap:14px;max-width:860px;margin:0 auto}
+.asis-yo{align-self:flex-end;max-width:85%;white-space:pre-wrap;background:var(--p600);color:#fff;border-radius:14px 14px 4px 14px;padding:8px 12px;font-size:13.5px}
+.asis-el{font-size:13.5px;line-height:1.55;min-width:0}
+.asis-el.err{color:var(--bad)}
+.asis-el table{display:block;overflow-x:auto;border-collapse:collapse;font-size:12.5px;margin:8px 0}
+.asis-el th,.asis-el td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
+.asis-el th{background:var(--surface-2)}
+.asis-el p{margin:0 0 8px}
+.asis-el ul,.asis-el ol{margin:0 0 8px;padding-left:20px}
+.asis-trab{display:flex;align-items:center;gap:8px;color:var(--text-3);font-size:12.5px;margin:4px 0 0}
+.asis-spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ai,var(--p600));animation:asisSpin .8s linear infinite}
+@keyframes asisSpin{to{transform:rotate(360deg)}}
+.asis-files{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.asis-file{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface-2);border-radius:var(--r-md);padding:7px 10px;cursor:pointer;text-align:left;max-width:100%}
+.asis-file span{display:flex;flex-direction:column;min-width:0}
+.asis-file b{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.asis-file small{font-size:11px;color:var(--text-3)}
+.asis-file.err{border-color:var(--bad)}
+.asis-lista{display:flex;flex-direction:column;gap:6px;max-width:640px;margin:0 auto}
+.asis-item{display:flex;justify-content:space-between;gap:10px;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-md);padding:9px 12px;font-size:13px;text-align:left;cursor:pointer}
+.asis-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asis-item small{color:var(--text-3);flex:none}
+.asis-item.on,.asis-item:hover{background:var(--surface-2)}
+.asis-in{flex:none;display:flex;align-items:flex-end;gap:8px;margin:10px 14px 14px;padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.asis-in:focus-within{border-color:var(--p400)}
+.asis-in textarea{flex:1;border:0;outline:0;resize:none;background:transparent;font:inherit;font-size:13.5px;max-height:160px;min-height:34px;padding:7px 0;field-sizing:content}
+@media (max-width:767px){
+  .asis-fab{right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:48px;height:48px}
+  .asis-panel{width:100vw;min-width:0;max-width:none;border-left:0}
+  .asis-scrim{display:none}
+  .asis-lbl{display:none}
+  .asis-body{padding:12px}
+  .asis-in{margin:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
+}

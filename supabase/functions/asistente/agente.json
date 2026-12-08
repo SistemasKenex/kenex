@@ -1,0 +1,9 @@
+{
+  "environment_id": "env_012Dw6jF7ngfrjnvbcUtpQuX",
+  "agent_id": "agent_01UXVkQwRcuHhKLxHyY6La5x",
+  "agent_version": 1,
+  "modelo": {
+    "id": "claude-opus-5-5",
+    "effort": "medium"
+  }
+}

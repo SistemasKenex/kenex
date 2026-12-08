@@ -12,6 +12,7 @@ import { AlertsWidget } from './Alerts';
 import { BoostySupport } from './BoostySupport';
 import { NewVersionBanner } from './NewVersion';
 import { TeamPopups } from './TeamPopups';
+import { Asistente } from './Asistente';
 import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
 import { ACCESS, ROUTES, canAccess, routeFor, type RouteKey } from '@/lib/nav';
@@ -131,6 +132,7 @@ function ShellInner({ children }: { children: ReactNode }) {
       {cmdk ? <CommandK onClose={() => setCmdk(false)} /> : null}
       <NewVersionBanner />
       <TeamPopups />
+      <Asistente />
     </div>
   );
 }

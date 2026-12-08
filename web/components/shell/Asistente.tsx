@@ -1,0 +1,411 @@
+'use client';
+
+// Asistente de análisis para administradores (0465; Gabriel, 7-dic): botón flotante abajo a la derecha que abre un
+// panel al 40 % del ancho (pantalla completa en el teléfono). Opus 5.5 sobre Managed Agents, con la base, Odoo y
+// Cashea en vivo, en solo lectura. Cada admin ve solo sus conversaciones (la función lo valida).
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from '../Icon';
+import { Markdown } from '@/lib/markdown';
+import { useSession } from '@/lib/session';
+import {
+  archivo as bajarArchivo,
+  enviarTurno,
+  ETIQUETA_HERRAMIENTA,
+  historial,
+  interrumpir,
+  sesiones as listarSesiones,
+  tamanoLegible,
+  type ArchivoAsistente,
+  type EventoAsistente,
+  type SesionAsistente,
+} from '@/lib/asistente';
+
+interface Turno {
+  rol: 'usuario' | 'asistente';
+  texto: string;
+  archivos: ArchivoAsistente[];
+  enCurso?: boolean;
+  error?: boolean;
+}
+
+const SUGERENCIAS = [
+  '¿Qué conversaciones tengo que ver ya y quién no ha respondido?',
+  '¿Qué piden más los clientes que esperan asesor? Clasifícalos.',
+  'Lista para logística: pedidos atrasados con su estado en Odoo y Cashea',
+  '¿Cuánto gastó Nova hoy y por qué pasó conversaciones a asesor?',
+];
+
+const claveSesion = (userId: string) => `kenex.asistente.sesion.${userId}`;
+const leerLS = (k: string) => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const guardarLS = (k: string, v: string | null) => {
+  try {
+    if (v) localStorage.setItem(k, v);
+    else localStorage.removeItem(k);
+  } catch {
+    /* navegación privada */
+  }
+};
+
+export function Asistente() {
+  const s = useSession();
+  if (s.status !== 'ready' || !s.isAdmin || !s.userId) return null;
+  return <Widget userId={s.userId} />;
+}
+
+function Widget({ userId }: { userId: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const [texto, setTexto] = useState('');
+  const [turnos, setTurnos] = useState<Turno[]>([]);
+  const [ocupado, setOcupado] = useState(false);
+  const [herramienta, setHerramienta] = useState<string | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [lista, setLista] = useState<SesionAsistente[] | null>(null);
+  const [verLista, setVerLista] = useState(false);
+  const sesionRef = useRef<string | null>(null);
+  const [sesion, setSesion] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const ocupadoRef = useRef(false);
+  const cargadaRef = useRef<string | null>(null);
+  const finRef = useRef<HTMLDivElement>(null);
+  const entradaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const id = leerLS(claveSesion(userId));
+    sesionRef.current = id;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the stored session id
+    setSesion(id);
+    return () => abortRef.current?.abort();
+  }, [userId]);
+
+  const cambiarSesion = useCallback(
+    (id: string | null) => {
+      sesionRef.current = id;
+      setSesion(id);
+      guardarLS(claveSesion(userId), id);
+    },
+    [userId],
+  );
+
+  const cargar = useCallback(
+    async (id: string) => {
+      if (cargadaRef.current === id) return;
+      cargadaRef.current = id;
+      setCargando(true);
+      try {
+        const h = await historial(id);
+        if (sesionRef.current !== id) return;
+        const t: Turno[] = h.turnos.map((x) => ({ rol: x.rol, texto: x.texto, archivos: [] }));
+        const ultimo = [...t].reverse().find((x) => x.rol === 'asistente');
+        if (ultimo) ultimo.archivos = h.archivos;
+        setTurnos(t);
+      } catch {
+        cambiarSesion(null);
+        setTurnos([]);
+      } finally {
+        setCargando(false);
+      }
+    },
+    [cambiarSesion],
+  );
+
+  useEffect(() => {
+    if (!abierto) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the stored conversation when opening
+    if (sesion && turnos.length === 0) void cargar(sesion);
+    setTimeout(() => entradaRef.current?.focus(), 120);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto]);
+
+  useEffect(() => {
+    finRef.current?.scrollIntoView({ block: 'end' });
+  }, [turnos, herramienta]);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !texto) setAbierto(false);
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [abierto, texto]);
+
+  const enviar = async (t = texto) => {
+    const limpio = t.trim();
+    if (!limpio || ocupadoRef.current) return;
+    ocupadoRef.current = true;
+    setOcupado(true);
+    setHerramienta(null);
+    setTexto('');
+    setVerLista(false);
+    setTurnos((x) => [...x, { rol: 'usuario', texto: limpio, archivos: [] }, { rol: 'asistente', texto: '', archivos: [], enCurso: true }]);
+    const orden: string[] = [];
+    const textos = new Map<string, string>();
+    const archivos: ArchivoAsistente[] = [];
+    let error = false;
+    let sigue = false;
+    const actualizar = (extra?: Partial<Turno>) => {
+      const unido = orden.map((id) => textos.get(id) ?? '').filter(Boolean).join('\n\n');
+      setTurnos((x) => {
+        const c = [...x];
+        c[c.length - 1] = { ...c[c.length - 1], texto: unido, archivos: [...archivos], error, ...extra };
+        return c;
+      });
+    };
+    const onEvento = (e: EventoAsistente) => {
+      switch (e.t) {
+        case 'sesion':
+          cargadaRef.current = e.id;
+          cambiarSesion(e.id);
+          break;
+        case 'delta':
+          if (!textos.has(e.id)) {
+            orden.push(e.id);
+            textos.set(e.id, '');
+          }
+          textos.set(e.id, (textos.get(e.id) ?? '') + e.texto);
+          actualizar();
+          break;
+        case 'mensaje':
+          if (!textos.has(e.id)) orden.push(e.id);
+          textos.set(e.id, e.texto);
+          actualizar();
+          break;
+        case 'herramienta':
+          setHerramienta(e.nombre);
+          break;
+        case 'sigue':
+          sigue = true;
+          break;
+        case 'archivo':
+          archivos.push({ id: e.id, nombre: e.nombre, tipo: e.tipo, tamano: e.tamano });
+          actualizar();
+          break;
+        case 'error':
+          error = true;
+          if (!textos.has('error')) orden.push('error');
+          textos.set('error', e.mensaje);
+          actualizar();
+          break;
+      }
+    };
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    let abortado = false;
+    try {
+      await enviarTurno({ texto: limpio, sesion: sesionRef.current, onEvento, signal: ctrl.signal });
+      for (let tramo = 0; sigue && tramo < 15; tramo++) {
+        sigue = false;
+        await enviarTurno({ texto: '', sesion: sesionRef.current, seguir: true, onEvento, signal: ctrl.signal });
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') abortado = true;
+      else {
+        error = true;
+        orden.push('error');
+        textos.set('error', err instanceof Error ? err.message : 'No se pudo consultar al asistente.');
+      }
+    } finally {
+      abortRef.current = null;
+      ocupadoRef.current = false;
+      setOcupado(false);
+      setHerramienta(null);
+    }
+    const final = orden.map((id) => textos.get(id) ?? '').filter(Boolean).join('\n\n');
+    actualizar({ enCurso: false, texto: final || (abortado ? 'Detenido.' : 'No obtuve respuesta. Prueba de nuevo.') });
+  };
+
+  const detener = () => {
+    if (sesionRef.current) void interrumpir(sesionRef.current);
+    abortRef.current?.abort();
+  };
+
+  const nueva = () => {
+    if (ocupadoRef.current) detener();
+    cargadaRef.current = null;
+    cambiarSesion(null);
+    setTurnos([]);
+    setVerLista(false);
+  };
+
+  const abrirLista = async () => {
+    if (verLista) return setVerLista(false);
+    setVerLista(true);
+    setLista(null);
+    setLista(await listarSesiones().catch(() => []));
+  };
+
+  const elegir = (id: string) => {
+    if (ocupadoRef.current) detener();
+    cargadaRef.current = null;
+    cambiarSesion(id);
+    setTurnos([]);
+    setVerLista(false);
+    void cargar(id);
+  };
+
+  return (
+    <>
+      {!abierto ? (
+        <button type="button" className="asis-fab" onClick={() => setAbierto(true)} aria-label="Abrir el asistente" title="Asistente de análisis" data-testid="asistente-fab">
+          <Icon name="spark" />
+          {ocupado ? <span className="asis-dot" /> : null}
+        </button>
+      ) : null}
+      {abierto ? (
+        <>
+          <div className="asis-scrim" onClick={() => setAbierto(false)} aria-hidden="true" />
+          <section className="asis-panel" role="dialog" aria-label="Asistente de análisis" data-testid="asistente-panel">
+            <header className="asis-h">
+              <span className="asis-logo"><Icon name="spark" size="sm" /></span>
+              <div className="asis-ttl">
+                <b>Asistente</b>
+                <small>Base, Odoo y Cashea en vivo · solo lectura</small>
+              </div>
+              <button type="button" className="btn ghost sm" onClick={abrirLista} aria-expanded={verLista} title="Mis conversaciones">
+                <Icon name="history" size="sm" />
+                <span className="asis-lbl">Anteriores</span>
+              </button>
+              <button type="button" className="btn ghost sm" onClick={nueva} disabled={!turnos.length && !sesion} title="Nueva conversación">
+                <Icon name="plus" size="sm" />
+                <span className="asis-lbl">Nueva</span>
+              </button>
+              <button type="button" className="btn ghost sm icon" onClick={() => setAbierto(false)} aria-label="Cerrar">
+                <Icon name="x" size="sm" />
+              </button>
+            </header>
+
+            <div className="asis-body">
+              {verLista ? (
+                <div className="asis-lista">
+                  {lista === null ? (
+                    <p className="faint">Cargando…</p>
+                  ) : lista.length === 0 ? (
+                    <p className="faint">Todavía no tienes conversaciones.</p>
+                  ) : (
+                    lista.map((x) => (
+                      <button key={x.session_id} type="button" className={`asis-item ${x.session_id === sesion ? 'on' : ''}`} onClick={() => elegir(x.session_id)}>
+                        <span>{x.titulo || 'Conversación'}</span>
+                        <small>{new Date(x.ultimo_uso).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>
+                      </button>
+                    ))
+                  )}
+                </div>
+              ) : cargando && !turnos.length ? (
+                <p className="faint asis-centro">Cargando la conversación…</p>
+              ) : !turnos.length ? (
+                <div className="asis-vacio">
+                  <Icon name="spark" size="lg" />
+                  <b>¿Qué quieres revisar?</b>
+                  <p className="faint">Leo todas las conversaciones y consulto Odoo y Cashea en vivo. Solo consulto: no cambio nada.</p>
+                  {SUGERENCIAS.map((t) => (
+                    <button key={t} type="button" className="asis-sug" onClick={() => void enviar(t)}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="asis-msgs">
+                  {turnos.map((t, i) => (
+                    <Mensaje key={i} turno={t} sesion={sesion} herramienta={t.enCurso ? herramienta : null} />
+                  ))}
+                  <div ref={finRef} />
+                </div>
+              )}
+            </div>
+
+            <div className="asis-in">
+              <textarea
+                ref={entradaRef}
+                value={texto}
+                onChange={(e) => setTexto(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void enviar();
+                  }
+                }}
+                rows={1}
+                placeholder="Pregunta por conversaciones, asesores, pedidos…"
+                aria-label="Mensaje para el asistente"
+              />
+              {ocupado ? (
+                <button type="button" className="btn sm" onClick={detener} aria-label="Detener" title="Detener">
+                  <Icon name="pause" size="sm" />
+                </button>
+              ) : (
+                <button type="button" className="btn pri sm" onClick={() => void enviar()} disabled={!texto.trim()} aria-label="Enviar">
+                  <Icon name="send" size="sm" />
+                </button>
+              )}
+            </div>
+          </section>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function Mensaje({ turno, sesion, herramienta }: { turno: Turno; sesion: string | null; herramienta: string | null }) {
+  if (turno.rol === 'usuario') return <div className="asis-yo">{turno.texto}</div>;
+  return (
+    <div className={`asis-el ${turno.error ? 'err' : ''}`}>
+      {turno.texto ? <Markdown source={turno.texto} /> : null}
+      {turno.enCurso ? (
+        <p className="asis-trab">
+          <span className="asis-spin" />
+          {herramienta ? `${ETIQUETA_HERRAMIENTA[herramienta] ?? 'Trabajando'}…` : turno.texto ? 'Escribiendo…' : 'Pensando…'}
+        </p>
+      ) : null}
+      {sesion && turno.archivos.length ? (
+        <div className="asis-files">
+          {turno.archivos.map((f) => (
+            <ArchivoChip key={f.id} archivo={f} sesion={sesion} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ArchivoChip({ archivo, sesion }: { archivo: ArchivoAsistente; sesion: string }) {
+  const [bajando, setBajando] = useState(false);
+  const [error, setError] = useState(false);
+  return (
+    <button
+      type="button"
+      className={`asis-file ${error ? 'err' : ''}`}
+      onClick={async () => {
+        setBajando(true);
+        setError(false);
+        try {
+          const blob = await bajarArchivo(sesion, archivo.id);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = archivo.nombre;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        } catch {
+          setError(true);
+        } finally {
+          setBajando(false);
+        }
+      }}
+    >
+      <Icon name="file" size="sm" />
+      <span>
+        <b>{archivo.nombre}</b>
+        <small>{error ? 'No se pudo descargar. Toca para reintentar' : bajando ? 'Descargando…' : tamanoLegible(archivo.tamano)}</small>
+      </span>
+      <Icon name="download" size="sm" />
+    </button>
+  );
+}
