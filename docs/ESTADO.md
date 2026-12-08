@@ -331,6 +331,14 @@ Migración **0458** aplicada con `supa_sql.py` (fuera del registro de `migrate.p
 7. **Marketing WA (campañas):** solo en el prototipo, no existe en el admin (confirmado por Playwright el 6-dic); Gabriel confirmó que en Venezuela sí se envía (no re-argumentar).
 8. **Memoria/dreams del agente** (consolidación de memorias de cliente al cerrar conversaciones) y paneles de calidad.
 9. Nueva prueba de producción del motor tras los cambios del 5-dic (latencia, respuestas vacías corregidas con reintento).
+10. **Plantillas de mensajes rápidos para asesores** (pidió Gabriel el 7-dic, 10:55 p. m.):
+    - respuestas guardadas que el asesor inserta en el compositor del Inbox (por ejemplo, con «/» o un botón);
+    - por marca y país, con variables como {nombre}, {pedido} o {guia};
+    - las administra un admin o supervisor.
+    Hoy no existe nada parecido: 0006 es de campañas de WhatsApp, que es otra cosa.
+11. **Notas de voz que se transcriben en el chat** (pidió Gabriel el 7-dic, 10:55 p. m.): el asesor graba su mensaje con un botón de micrófono en el compositor y la transcripción queda como texto para revisar y enviar.
+    - Ya existe `_shared/assemblyai.ts`, que transcribe con la API sync de AssemblyAI y sirve para las notas de voz que llegan de los clientes. Se podría reutilizar con una función que reciba el audio (MediaRecorder) y devuelva el texto.
+    - Por confirmar con Gabriel: si se envía solo el texto o también el audio, y si las notas de voz que mandan los clientes también deben verse transcritas en el chat.
 
 ## 3. Esperando respuesta de Gabriel
 
