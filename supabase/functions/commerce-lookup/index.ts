@@ -74,6 +74,9 @@ Deno.serve(async (req) => {
         odoo.invoiceStatus(o),
         o.casheaRef ? cashea.info(o.casheaRef).catch(() => null) : Promise.resolve(null),
       ]);
+      // a cancelled duplicate of a Cashea order that has a live sale order in Odoo is not a mismatch (#1577)
+      const live = o.casheaRef && o.state === "cancel" ? await odoo.findOrderByRef(o.casheaRef).catch(() => null) : null;
+      const liveSibling = live && live.ref !== o.ref && live.state !== "cancel" ? live.ref : null;
       const dp = d.dispatches[0];
       // MRW CASHEA: Odoo keeps the Cashea code (CS-…); the MRW number is read from the label photo (0452, cached)
       const mrw = dp?.labelAtUtc && /^CS-/i.test(dp.trackingCode ?? "")
@@ -93,7 +96,7 @@ Deno.serve(async (req) => {
         url: null,
         linked: linkedOf.get(o.ref) ?? null,
         // the same order in Cashea (Gabriel, msg 5069): status, who cancelled, data age and a mismatch flag
-        cashea: o.casheaRef ? casheaView(o, ch) : null,
+        cashea: o.casheaRef ? casheaView(o, ch, liveSibling) : null,
       });
     }
     return json(req, { orders: out, matched_by: contact.odoo_partner_id ? "odoo_partner_id" : partnerIds.length ? "phone" : refs.length ? "order_refs" : "none" });
@@ -198,7 +201,7 @@ function pickingStatusEs(state: string, orderState?: string): string {
 
 /** Cashea card under an Odoo order. Mismatch: one side cancelled and the other not (S72409, 7-dic); a copy older than 3 h is
  * shown with its age and not flagged, the mirror may simply be behind. */
-function casheaView(o: OrderRecord, c: Awaited<ReturnType<DbCasheaPort["info"]>>) {
+function casheaView(o: OrderRecord, c: Awaited<ReturnType<DbCasheaPort["info"]>>, liveSibling: string | null) {
   if (!c) return { order: o.casheaRef, found: false };
   const ageMin = c.syncedAt ? Math.round((Date.now() - Date.parse(c.syncedAt)) / 60_000) : null;
   const fresh = ageMin != null && ageMin <= 180;
@@ -213,7 +216,10 @@ function casheaView(o: OrderRecord, c: Awaited<ReturnType<DbCasheaPort["info"]>>
     date: c.createdAt,
     synced_min: ageMin,
     cancelled_who: casheaCancelled ? casheaCancelledByEs(c.cancellation) : null,
-    mismatch: fresh && odooCancelled !== casheaCancelled
+    duplicate_of: liveSibling,
+    mismatch: liveSibling
+      ? `Pedido duplicado en Odoo: el vivo para esta orden de Cashea es ${liveSibling}`
+      : fresh && odooCancelled !== casheaCancelled
       ? (odooCancelled ? "Cancelado en Odoo pero activo en Cashea: hay que anularlo en el portal de Cashea" : "Anulado en Cashea pero activo en Odoo")
       : null,
   };

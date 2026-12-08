@@ -484,9 +484,12 @@ export class OdooCommerce {
         ? [["|", ["csh_order_id", "=", parsed.ref], ["csh_order_id", "=like", `${parsed.ref}-%`]]]
         : [[["client_order_ref", "=", parsed.ref]], [["name", "=", parsed.ref]]];
       for (const domain of domains) {
-        const rows = await this.odoo.searchRead("sale.order", domain, ORDER_FIELDS, 1, "id desc");
+        // Cashea: 77 orders have 2+ sale orders in Odoo, 53 with one cancelled and one live (sweep 7-dic). The newest
+        // was a cancelled duplicate in #1577 (S74582 vs S74579) and Nova said «cancelado»: prefer the live one.
+        const rows = await this.odoo.searchRead<Record<string, unknown>>("sale.order", domain, ORDER_FIELDS, parsed.kind === "cashea" ? 5 : 1, "id desc");
         if (rows.length) {
-          const o = this.toOrder(rows[0], parsed.kind === "cashea" ? undefined : parsed.kind);
+          const best = rows.find((r) => r.state !== "cancel") ?? rows[0];
+          const o = this.toOrder(best, parsed.kind === "cashea" ? undefined : parsed.kind);
           return parsed.kind === "cashea" ? { ...o, casheaRef: parsed.ref } : o;
         }
       }
