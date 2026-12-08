@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 7-dic-2026, 9 p. m. Caracas. Migraciones aplicadas hasta **0465** (0440–0465 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
+Corte: 7-dic-2026, 9 p. m. Caracas. Migraciones aplicadas hasta **0466** (0440–0466 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -68,6 +68,10 @@ Gabriel aprobó los arreglos 2 a 7 (el 1, no ofrecer persona dentro del plazo, N
   - Nova dice «la orden fue anulada en Cashea (la anuló el cliente / la tienda)», sin el motivo.
   - El asesor ve quién, cómo y el motivo en la tarjeta de Cashea de «Asignar orden» y en el resultado de la herramienta.
   - CHECKOUT queda sin «quién».
+
+### 7-dic, 9 p. m.: «Reasignar sus conversaciones» en Reparto (0466, cbb8ed1)
+- `admin_release_user(country, user)`: admin o supervisor saca a alguien del reparto (marca de 0463 con minutes = 0) y sus abiertas vuelven al round robin; sin nadie disponible quedan en cola para `kenex-assign-queued`. Ensayado con Jesmir en transacción deshecha: 50 liberadas.
+- Panel Reparto: botón con confirmación en dos clics y «Devolver al reparto»; modales con altura máxima y cuerpo con scroll (la lista no bajaba).
 
 ### 7-dic, noche: topes a 50 y reasignación por inactividad (0463, 5fafa56, en producción)
 Gabriel eligió la opción A: tope de 50 para todos los asesores activos, y los sin asignar se reparten solos con el cron `kenex-assign-queued` (Jesmir quedó con 50 y 62 en cola).
