@@ -1312,3 +1312,5 @@ table.t.an-t tbody tr{cursor:default}
   .asis-body{padding:12px}
   .asis-in{margin:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
 }
+.asis-el table { display: block; max-width: 100%; overflow-x: auto; }
+.asis-el th, .asis-el td { white-space: nowrap; }

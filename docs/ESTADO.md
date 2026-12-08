@@ -10,6 +10,38 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 7-dic, noche: asistente de análisis para administradores (0465, en producción)
+Pedido de Gabriel (nota de voz): asistente con datos en vivo de la base, Odoo y Cashea, que lea todas las conversaciones; solo para administradores y con conversaciones propias de cada uno.
+- **Qué es:**
+  - Botón flotante abajo a la derecha que abre un panel al 40 % del ancho (pantalla completa en el móvil).
+  - Componentes: `web/components/shell/Asistente.tsx` y `web/lib/asistente.ts`; se monta en `Shell.tsx` solo si `isAdmin`.
+  - Tiene botones «Anteriores» (las últimas 30 sesiones propias), «Nueva» y «Detener». Las respuestas llegan por streaming, se ve qué herramienta usa y se pueden descargar archivos (Excel).
+- **Motor:**
+  - Managed Agent **Opus 5.5 (effort medium)**: `agent_01UXVkQwRcuHhKLxHyY6La5x` v1 en el entorno `env_012Dw6jF7ngfrjnvbcUtpQuX`. Los ids están en `supabase/functions/asistente/agente.json`.
+  - Usa la clave `ANTHROPIC_API_KEY` de Kenex, la misma que Nova.
+  - Entorno cloud con red cerrada (`allowed_hosts: []`): solo sirve para cálculos y archivos. Los datos le llegan por herramientas propias que ejecuta la función.
+- **Herramientas (todas de solo lectura, en `supabase/functions/asistente/tools.ts`):**
+  - `consultar_base`: SELECT por la RPC `asistente_consultar`, que es SECURITY INVOKER (aplica la RLS del admin) y de solo lectura. La consulta la revisa `asistente_revisar_consulta` con EXPLAIN VERBOSE, que bloquea funciones de public/app, esquemas internos, `asistente_sesiones` y columnas ocultas. Devuelve hasta 2.000 filas y la sentencia tiene un tope de **8 s** (rol `authenticated`).
+  - `ver_tablas`: la RPC `asistente_esquema`.
+  - `leer_conversacion`: mensajes en hora de Caracas con autor (cliente, Nova o asesor), traspasos, asignaciones, vigilante, CSAT y pedidos.
+  - `odoo_pedido`, `odoo_buscar` y `odoo_leer`: Odoo solo lectura, solo modelos permitidos y sin campos de cédula, RIF, dirección ni secretos.
+  - `cashea_orden`: GET en vivo a Cashea. Actualiza la fila del espejo y, si falla, usa el espejo indicando su antigüedad.
+- **Aislamiento:**
+  - La tabla `asistente_sesiones` (session_id ↔ user_id) tiene RLS de fila propia y la función verifica el dueño en cada acción; una sesión ajena devuelve 404.
+  - `asistente_puede()` exige admin de plataforma o membresía `admin` activa; cualquier otra cuenta recibe 403.
+  - El agente no puede escribir en ninguna conversación.
+- **Costos:** cada conversación tiene un tope de **US$5** (`budget` de la sesión); al llegar, la conversación pide empezar una nueva. En la prueba, dos preguntas (cola de asesores, y el pedido S72647 en Odoo y Cashea) costaron **US$0,20** en total, con 23–24 s por respuesta. No hay tope diario.
+- **Cambiar el prompt:** editar `agents/asistente-kenex/system.md` y correr `DENO_NO_PACKAGE_JSON=1 deno run -A --no-lock scripts/asistente-setup.ts`, que sube una versión nueva del agente y reescribe `agente.json`. Después, desplegar la función `asistente`. Las sesiones viejas se quedan en su versión.
+- **Pruebas:**
+  - `deno test supabase/functions/asistente/` (6 pruebas).
+  - De punta a punta con `admin@kenex.test`.
+  - La cuenta de asesor recibe 403 y no ve el botón.
+  - Capturas de Playwright en escritorio y móvil.
+- **Límites conocidos:**
+  - Las consultas muy pesadas chocan con los 8 s; el agente lo sabe y las parte.
+  - No hay memoria entre conversaciones.
+  - Solo hay una cuenta admin de prueba, así que «sesión de otro admin» se probó con un id inexistente.
+
 ### 7-dic, noche: arreglos 2–7 del repaso de pendientes por asesor + espejo de Cashea (0464, en producción)
 Gabriel aprobó los arreglos 2 a 7 (el 1, no ofrecer persona dentro del plazo, NO; el 8 espera datos de Kenex). PROMPT_VERSION 2026-12-07.3.
 - **2 · Envío:**
