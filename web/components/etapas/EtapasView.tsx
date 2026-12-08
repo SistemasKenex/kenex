@@ -503,9 +503,9 @@ function CasheaChip({ k }: { k: CardCashea }) {
   const liveCashea = k.status === 'OPEN' || k.status === 'IN_PROGRESS';
   const mismatch = k.odoo_state
     ? cancelled && k.odoo_state !== 'cancel'
-      ? 'anulada en Cashea, activa en Odoo'
+      ? 'anulada · sigue activa en Odoo'
       : liveCashea && k.odoo_state === 'cancel'
-        ? 'cancelada en Odoo, activa en Cashea'
+        ? 'activa · cancelada en Odoo'
         : null
     : null;
   const label = cancelled

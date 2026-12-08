@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 7-dic-2026, 9 p. m. Caracas. Migraciones aplicadas hasta **0466** (0440–0466 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
+Corte: 7-dic-2026, 10 p. m. Caracas. Migraciones aplicadas hasta **0467** (0440–0467 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -68,6 +68,17 @@ Gabriel aprobó los arreglos 2 a 7 (el 1, no ofrecer persona dentro del plazo, N
   - Nova dice «la orden fue anulada en Cashea (la anuló el cliente / la tienda)», sin el motivo.
   - El asesor ve quién, cómo y el motivo en la tarjeta de Cashea de «Asignar orden» y en el resultado de la herramienta.
   - CHECKOUT queda sin «quién».
+
+### 7-dic, 10:30 p. m.: Cashea en las tarjetas de Etapas, pestañas nuevas y corrección a clientes (0467, 2264064)
+- **#1577 (María Gabriela):** se le envió la corrección como Nova (pedido S74579 salió el 7-dic, MRW 303100514000235) más una nota interna. Gabriel lo pidió.
+- **Revisión de las 418 conversaciones con pedido (30 días):** solo #1577 y #1247 estaban ligadas a un duplicado anulado. Se les ligó el pedido vivo (S74579 y S75603) en `conversation_orders` y `order_refs`. A #1247 se le dijo «en preparación», que sigue siendo cierto.
+- **Desacuerdos que hay que corregir en Odoo o Cashea** (nosotros no escribimos en ninguno de los dos): #1236 S72409 (anulado en Odoo, vivo en Cashea), #1568 S71410, #1184 S74681, #1249 S69522 y #1494 S70028 (anulados en Cashea por la tienda, vivos en Odoo).
+- **0467:**
+  - `order_cashea_map` guarda el cruce referencia de Odoo → orden de Cashea. Lo llenan el guardian (`cashea_map`, cron `kenex-cashea-map` cada 5 min, solo lectura en Odoo, 40 referencias por corrida) y commerce-lookup.
+  - `cards_cashea(ids)` devuelve una orden por conversación, la activa primero.
+  - Las tarjetas muestran el chip «Cashea · por entregar / entregada / anulada por X / cerrada», en rojo si Odoo y Cashea no coinciden; el `title` trae el detalle.
+- **Pestañas nuevas:** las tarjetas de Etapas tienen un enlace encima (`a.kopen`, `draggable=false`: arrastrar sigue funcionando) y las filas del Inbox son `<a class="cv">`. Clic derecho → «Abrir en pestaña nueva»; Ctrl o clic medio también.
+- **Prueba en producción:** `web/tests/tutoriales/out/tarjetas-cashea.mjs` y `tarjetas-pedidos.mjs` (18 chips en Pedidos; arrastre, menú y Ctrl+clic bien; 0 errores).
 
 ### 7-dic, 10 p. m.: Cashea en la ficha, duplicados y barrido Odoo↔Cashea (c5357bc, d2b7ddc, 546018a, e74bf9a, fdefd82)
 - Ficha del pedido: salida cancelada ya no dice «en preparación» (S72409); debajo de cada pedido de Cashea, la orden en Cashea con estado, quién anuló, edad del dato y aviso rojo si no coincide con Odoo (dato < 3 h). CLOSED = «cerrada (completada)».
