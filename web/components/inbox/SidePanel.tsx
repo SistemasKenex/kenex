@@ -175,6 +175,36 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
                 </dd>
               </dl>
             ) : null}
+            {o.cashea ? (
+              <div className={`ocashea ${o.cashea.mismatch ? 'bad' : ''}`} data-testid="order-cashea">
+                <div className="ocashea-h">
+                  <b>Cashea {o.cashea.order}</b>
+                  {o.cashea.found ? (
+                    <span className={`pill ${o.cashea.status === 'cancelada' ? 'bad' : 'ok'}`}>
+                      {[o.cashea.status, o.cashea.delivery].filter(Boolean).join(' · ')}
+                    </span>
+                  ) : (
+                    <span className="faint">no está en nuestra copia de Cashea</span>
+                  )}
+                </div>
+                {o.cashea.found ? (
+                  <div className="faint">
+                    {[
+                      o.cashea.cancelled_who ? `la anuló ${o.cashea.cancelled_who}` : null,
+                      o.cashea.channel,
+                      o.cashea.synced_min != null ? `dato de hace ${minTxt(o.cashea.synced_min)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                ) : null}
+                {o.cashea.mismatch ? (
+                  <div className="ocashea-warn">
+                    <Icon name="alert" size="xs" /> {o.cashea.mismatch}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <div className="srcrow">
               <Icon name="db" size="xs" />
               {o.source === 'odoo' ? 'Odoo' : 'Shopify'}
@@ -260,4 +290,11 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
       </div>
     </>
   );
+}
+
+/** «12 min», «3 h», «2 días» for the age of the Cashea copy. */
+function minTxt(m: number): string {
+  if (m < 60) return `${Math.max(1, m)} min`;
+  if (m < 48 * 60) return `${Math.round(m / 60)} h`;
+  return `${Math.round(m / 1440)} días`;
 }

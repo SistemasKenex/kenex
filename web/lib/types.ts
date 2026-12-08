@@ -588,6 +588,18 @@ export interface CommerceOrder {
   items?: string[] | null;
   invoice_status?: string | null;
   dispatch?: { agency?: string | null; tracking?: string | null; status?: string | null; date?: string | null } | null;
+  /** The same order in Cashea (copy refreshed from the Cashea API), when Odoo has the Cashea order number. */
+  cashea?: {
+    order?: string;
+    found: boolean;
+    status?: string | null;
+    delivery?: string | null;
+    channel?: string | null;
+    date?: string | null;
+    synced_min?: number | null;
+    cancelled_who?: string | null;
+    mismatch?: string | null;
+  } | null;
   url?: string | null;
   /** Assigned to the conversation by hand (0453): who and when. */
   /** source (0456): manual = an advisor assigned it; auto = detected after a purchase link; consulta = the customer asked

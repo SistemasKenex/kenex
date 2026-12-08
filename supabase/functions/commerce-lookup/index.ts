@@ -64,11 +64,16 @@ Deno.serve(async (req) => {
       if (l) linkedOf.set(o.ref, { ...l, ref: r });
     }
     const labels = new DispatchLabels(odoo, "VE");
+    const cashea = new DbCasheaPort("VE", "cubitt");
     const out = [];
     // assigned orders first, then the newest
     const sorted = [...orders.values()].sort((a, b) => Number(linkedOf.has(b.ref)) - Number(linkedOf.has(a.ref)));
     for (const o of sorted.slice(0, 10)) {
-      const [d, inv] = await Promise.all([odoo.dispatchForOrder(o), odoo.invoiceStatus(o)]);
+      const [d, inv, ch] = await Promise.all([
+        odoo.dispatchForOrder(o),
+        odoo.invoiceStatus(o),
+        o.casheaRef ? cashea.info(o.casheaRef).catch(() => null) : Promise.resolve(null),
+      ]);
       const dp = d.dispatches[0];
       // MRW CASHEA: Odoo keeps the Cashea code (CS-…); the MRW number is read from the label photo (0452, cached)
       const mrw = dp?.labelAtUtc && /^CS-/i.test(dp.trackingCode ?? "")
@@ -87,6 +92,8 @@ Deno.serve(async (req) => {
         dispatch: dp ? { agency: dp.agency, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: pickingStatusEs(d.pickings[0].state, o.state), date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
         url: null,
         linked: linkedOf.get(o.ref) ?? null,
+        // the same order in Cashea (Gabriel, msg 5069): status, who cancelled, data age and a mismatch flag
+        cashea: o.casheaRef ? casheaView(o, ch) : null,
       });
     }
     return json(req, { orders: out, matched_by: contact.odoo_partner_id ? "odoo_partner_id" : partnerIds.length ? "phone" : refs.length ? "order_refs" : "none" });
@@ -187,4 +194,27 @@ function pickingStatusEs(state: string, orderState?: string): string {
   if (state === "done") return "despachado del almacén";
   if (state === "cancel" || orderState === "cancel") return "salida anulada";
   return "en preparación";
+}
+
+/** Cashea card under an Odoo order. Mismatch: one side cancelled and the other not (S72409, 7-dic); a copy older than 3 h is
+ * shown with its age and not flagged, the mirror may simply be behind. */
+function casheaView(o: OrderRecord, c: Awaited<ReturnType<DbCasheaPort["info"]>>) {
+  if (!c) return { order: o.casheaRef, found: false };
+  const ageMin = c.syncedAt ? Math.round((Date.now() - Date.parse(c.syncedAt)) / 60_000) : null;
+  const fresh = ageMin != null && ageMin <= 180;
+  const odooCancelled = o.state === "cancel";
+  const casheaCancelled = c.status === "CANCELLED";
+  return {
+    order: o.casheaRef,
+    found: true,
+    status: CASHEA_STATUS_ES[c.status ?? ""] ?? c.status ?? null,
+    delivery: CASHEA_DELIVERY_ES[c.deliveryStatus ?? ""] ?? c.deliveryStatus ?? null,
+    channel: casheaChannelEs(c.channel),
+    date: c.createdAt,
+    synced_min: ageMin,
+    cancelled_who: casheaCancelled ? casheaCancelledByEs(c.cancellation) : null,
+    mismatch: fresh && odooCancelled !== casheaCancelled
+      ? (odooCancelled ? "Cancelado en Odoo pero activo en Cashea: hay que anularlo en el portal de Cashea" : "Anulado en Cashea pero activo en Odoo")
+      : null,
+  };
 }
