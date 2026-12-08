@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 7-dic-2026, 3:30 p. m. Caracas. Migraciones aplicadas hasta **0461** (0440–0461 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
+Corte: 7-dic-2026, 9 p. m. Caracas. Migraciones aplicadas hasta **0465** (0440–0465 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
