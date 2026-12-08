@@ -69,6 +69,12 @@ Gabriel aprobó los arreglos 2 a 7 (el 1, no ofrecer persona dentro del plazo, N
   - El asesor ve quién, cómo y el motivo en la tarjeta de Cashea de «Asignar orden» y en el resultado de la herramienta.
   - CHECKOUT queda sin «quién».
 
+### 7-dic, 10 p. m.: Cashea en la ficha, duplicados y barrido Odoo↔Cashea (c5357bc, d2b7ddc, 546018a, e74bf9a, fdefd82)
+- Ficha del pedido: salida cancelada ya no dice «en preparación» (S72409); debajo de cada pedido de Cashea, la orden en Cashea con estado, quién anuló, edad del dato y aviso rojo si no coincide con Odoo (dato < 3 h). CLOSED = «cerrada (completada)».
+- Duplicados: 77 órdenes de Cashea tienen 2+ pedidos en Odoo (53 con uno anulado y otro vivo). `findOrderByRef` (Cashea) prefiere el vivo; la ficha marca el anulado como duplicado. #1577: el pedido vivo S74579 salió el 7-dic con MRW 303100514000235 (al cliente se le dijo «cancelado»).
+- Asistente: pegar, adjuntar y arrastrar imágenes (hasta 4).
+- Barrido de solo lectura (Excel en el scratchpad de la sesión, enviado a Gabriel): 43 anulados en Odoo y vivos en Cashea (26 por entregar), 704 confirmados sin salir ≥5 días hábiles (compras 26–30-nov), 80 anulados en Cashea y vivos en Odoo (17 ya salieron), 312 otras (210 borradores viejos).
+
 ### 7-dic, 9 p. m.: «Reasignar sus conversaciones» en Reparto (0466, cbb8ed1)
 - `admin_release_user(country, user)`: admin o supervisor saca a alguien del reparto (marca de 0463 con minutes = 0) y sus abiertas vuelven al round robin; sin nadie disponible quedan en cola para `kenex-assign-queued`. Ensayado con Jesmir en transacción deshecha: 50 liberadas.
 - Panel Reparto: botón con confirmación en dos clics y «Devolver al reparto»; modales con altura máxima y cuerpo con scroll (la lista no bajaba).
