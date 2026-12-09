@@ -16,6 +16,8 @@ import {
   fetchWarehouseCounts,
   fetchWarehouseEvents,
   fetchWarehouseRequests,
+  warehouseTypes,
+  WH_TYPES,
   setWarehouseStatus,
   WH_KIND_LABEL,
   WH_STATUS_LABEL,
@@ -39,6 +41,7 @@ export function AlmacenView() {
   const [status, setStatus] = useState<WarehouseFilters['status']>('open');
   const [source, setSource] = useState<WarehouseFilters['source']>('all');
   const [q, setQ] = useState('');
+  const [type, setType] = useState<string | null>(null);
   const dq = useDebounced(q, 300);
   const [openId, setOpenId] = useState<string | null>(null);
   const brand = s.brand !== 'all' ? s.brand : null;
@@ -55,6 +58,9 @@ export function AlmacenView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stable reload handles
   }, []);
   const names = useNames((list.data ?? []).map((r) => r.created_by), s.country);
+  const typed = useMemo(() => (list.data ?? []).map((r) => ({ r, t: warehouseTypes(r) })), [list.data]);
+  const rows = type ? typed.filter((x) => x.t.has(type)).map((x) => x.r) : (list.data ?? []);
+  const typeCount = (k: string) => typed.filter((x) => x.t.has(k)).length;
   const open = (list.data ?? []).find((r) => r.id === openId) ?? null;
   const c = counts.data ?? {};
   const countFor = (k: WarehouseFilters['status']) => (k === 'open' ? (c.pending ?? 0) + (c.verified ?? 0) : k === 'all' ? Object.values(c).reduce((a, b) => a + b, 0) : (c[k] ?? 0));
@@ -103,14 +109,30 @@ export function AlmacenView() {
         </div>
         <input className="inp" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por pedido, n.º o texto…" style={{ maxWidth: 260 }} aria-label="Buscar" />
       </div>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 12 }} role="group" aria-label="Tipo de cambio">
+        <span className="faint" style={{ fontSize: 12 }}>Tipo:</span>
+        <button type="button" className={`chip ${type === null ? 'on' : ''}`} aria-pressed={type === null} onClick={() => setType(null)}>
+          Todos <span className="tnum faint">{fmt(list.data?.length ?? 0)}</span>
+        </button>
+        {WH_TYPES.map((t) => {
+          const n = typeCount(t.key);
+          if (!n && type !== t.key) return null;
+          return (
+            <button key={t.key} type="button" className={`chip ${type === t.key ? 'on' : ''}`} aria-pressed={type === t.key} onClick={() => setType(type === t.key ? null : t.key)}
+              title={t.key === 'sin_antes' ? 'Primera vez que se toca ese documento: solo se sabe cómo quedó, no qué cambió' : undefined}>
+              {t.label} <span className="tnum faint">{fmt(n)}</span>
+            </button>
+          );
+        })}
+      </div>
       {list.error ? <ErrorState error={`No se pudieron cargar las solicitudes: ${list.error}`} onRetry={list.reload} /> : null}
       {list.loading && !list.data?.length ? <Loading /> : null}
-      {!list.loading && !list.error && !list.data?.length ? (
+      {!list.loading && !list.error && !rows.length ? (
         <Empty icon="truck" title="No hay solicitudes en esta vista">
           Las de Odoo aparecen solas cuando esos usuarios tocan un pedido o un despacho; las de los asesores, cuando las crean desde la conversación.
         </Empty>
       ) : null}
-      {list.data?.length ? (
+      {rows.length ? (
         <div className="tbl-wrap card">
           <table className="t">
             <thead>
@@ -124,7 +146,7 @@ export function AlmacenView() {
               </tr>
             </thead>
             <tbody>
-              {list.data.map((r) => (
+              {rows.map((r) => (
                 <tr key={r.id} onClick={() => setOpenId(r.id)} style={{ cursor: 'pointer' }} className={openId === r.id ? 'on' : undefined}>
                   <td className="tnum">#{r.number}</td>
                   <td className="tnum" title={dateTime(r.created_at)}>

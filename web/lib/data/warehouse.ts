@@ -124,3 +124,40 @@ export async function commentWarehouse(id: string, body: string): Promise<void> 
   const { error } = await supabase().rpc('warehouse_request_comment', { p_id: id, p_body: body });
   if (error) throw error;
 }
+
+/** Filter by what changed (Gabriel, 9-dic): estado, dirección/envío, productos, monto. Computed from the request's kind and,
+ *  for Odoo changes, from the fields whose value really changed (a first touch has no «antes» to compare). */
+export const WH_TYPES: { key: string; label: string }[] = [
+  { key: 'nuevo', label: 'Pedido nuevo' },
+  { key: 'estado', label: 'Estado' },
+  { key: 'direccion', label: 'Dirección / envío' },
+  { key: 'productos', label: 'Productos' },
+  { key: 'monto', label: 'Monto' },
+  { key: 'pago', label: 'Pago registrado' },
+  { key: 'otros', label: 'Otros' },
+  { key: 'sin_antes', label: 'Sin el antes' },
+];
+const FIELD_TYPE: Record<string, string> = {
+  state: 'estado', status: 'estado', shipped: 'estado', paid: 'estado',
+  address: 'direccion', shipping: 'direccion', agency: 'direccion', category: 'direccion', phone: 'direccion', local: 'direccion', trip: 'direccion', tracking: 'direccion',
+  lines: 'productos',
+  amount: 'monto',
+};
+const MANUAL_TYPE: Record<string, string> = { cambio_producto: 'productos', cambio_direccion: 'direccion', cancelacion: 'estado' };
+export function warehouseTypes(r: Pick<WarehouseRequest, 'source' | 'kind' | 'changes' | 'notes'>): Set<string> {
+  const out = new Set<string>();
+  if (r.source !== 'odoo') {
+    out.add(MANUAL_TYPE[r.kind] ?? 'otros');
+    return out;
+  }
+  if (r.kind === 'odoo_creado') out.add('nuevo');
+  if (r.kind === 'cancelacion') out.add('estado');
+  const ch = Array.isArray(r.changes) ? (r.changes as { field?: string; before?: unknown; after?: unknown }[]) : [];
+  const real = ch.filter((c) => c.before != null && String(c.before) !== String(c.after ?? ''));
+  for (const c of real) out.add(FIELD_TYPE[c.field ?? ''] ?? 'otros');
+  // the payment notes Odoo users leave («precio total en bs…, proveedor bancario…, referencia…»)
+  const notes = Array.isArray(r.notes) ? (r.notes as { text?: string }[]) : [];
+  if (notes.some((n) => /proveedor bancario|tasa bcv|referencia(_c)?\s*:/i.test(n.text ?? ''))) out.add('pago');
+  if (r.kind === 'odoo_cambio' && !real.length && !out.size) out.add('sin_antes');
+  return out;
+}
