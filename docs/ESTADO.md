@@ -10,6 +10,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic, 5:30 a. m.: menú plegable, Reparto, BCV al pie, bandejas del asesor (3df9dbb)
+- Menú en `NAV_SECTIONS` (lib/nav.ts): Atención · WhatsApp y marketing · Agente IA y catálogo · Supervisión ·
+  Administración; plegado guardado en `localStorage['kenex.nav.closed']`. «Equipo» se llama **Reparto** en el menú.
+- Tasa BCV (`FxRateBadge drop="up"`) al pie del menú; salió del header.
+- Inbox del asesor: solo «Mías» (con «N por responder») y «Sin asignar»; admin/supervisor con IA y Esperan asesor.
+  Filtros en dos columnas, sin chip de país. Gabriel dejó el widget de tickets como está (a nombre de Rower).
+
 ### 9-dic, 5 a. m.: ventana de 24 h, plantillas con «/», Variables, fichas completadas, avisos ENCENDIDOS (0494)
 - **Aviso de envío MRW ENCENDIDO** (Gabriel: «sí, enciéndelo, a partir de hoy»): `start_at` = 9-dic 00:00 VET. En Pedidos
   cada pedido muestra «Aviso enviado / entregado / leído / falló» y si respondió; chip «Con aviso MRW» (`orders_queue` con
