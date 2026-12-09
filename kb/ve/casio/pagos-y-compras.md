@@ -64,7 +64,7 @@ Para compras hechas en la app de Cashea (sección «Tiendas Oficiales» → Casi
 
 - **Envío nacional:** el pedido sale del almacén en un estimado de **3 a 5 días hábiles** (puede variar según el volumen de pedidos). La guía se activa de 24 a 72 horas después de que el paquete llega a la agencia; la entrega tarda de 3 a 5 días hábiles según la distancia. Puedes rastrear en https://mrwve.com/ y ver el número de seguimiento en los detalles de tu compra en la app.
 - **Delivery en Caracas:** opera de **9:30 a. m. a 3:00 p. m.** El motorizado lo asigna la plataforma de Cashea, no nuestro almacén, así que la hora de llegada puede variar dentro de ese rango.
-- **Retiro:** si en la app elegiste retiro, escríbenos por aquí con tu número de orden y un asesor te confirma dónde y cuándo retirarlo (los pedidos de la web no tienen retiro).
+- **Retiro:** si en la app elegiste retiro o «acordar con la tienda», es en nuestra sede de Boleíta, Caracas (no en las tiendas): escríbenos por aquí con tu número de orden y un asesor te confirma cuándo retirarlo. También puedes pedir delivery gratis en Caracas o envío nacional gratis por MRW. Los pedidos de la web no tienen retiro.
 
 ## Cupones, impuestos, facturas y precios
 <!-- key: cupones-impuestos-facturas | tags: cupon, descuento, divisas, impuestos, iva, factura, cambio de precio -->
