@@ -235,9 +235,11 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
                       ? 'Nadie asignado a esta cola'
                       : !q.members_online
                         ? 'Nadie de esta cola está conectado'
-                        : onlineBlocked.length
-                          ? onlineBlocked.join(' · ')
-                          : 'Nadie disponible';
+                        : q.members_out_of_scope === q.members_online
+                          ? 'Los conectados de esta cola no atienden su marca o embudo: revisa su alcance en Usuarios'
+                          : onlineBlocked.length
+                            ? onlineBlocked.join(' · ')
+                            : 'Nadie disponible';
                   return (
                     <li key={q.queue_id ?? 'none'} className={blocked ? 'bad' : q.waiting ? 'warn' : ''}>
                       <span className="rr-qn">

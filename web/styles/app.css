@@ -1244,8 +1244,15 @@ table.t.an-t tbody tr{cursor:default}
 .an-dl-box.bad h4{color:var(--bad)}
 .an-dl-box ul{margin:0;padding-left:16px;font-size:12.5px;line-height:1.5}
 @media (max-width:1100px){.an-sem,.an-digest{grid-template-columns:minmax(0,1fr)}}
-/* Aviso emergente para el equipo (0462): asesor sin responder */
-.tpop-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:60vh;overflow:auto}
+/* Aviso discreto abajo a la derecha (Notice en ui.tsx), encima del botón del asistente */
+.notice{position:fixed;right:20px;bottom:84px;z-index:90;width:min(380px,calc(100vw - 24px));display:flex;flex-direction:column;max-height:min(420px,60vh);background:var(--surface);border:1px solid var(--warn-line);border-radius:var(--r-md);box-shadow:var(--sh-lg);animation:pop .26s var(--ease)}
+.notice-h{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 12px;font-size:13px;color:var(--text)}
+.notice-h>b{flex:1;min-width:0}
+.notice-h>.i{color:var(--warn);flex:none}
+.notice-b{padding:0 12px 12px;overflow:auto;font-size:13px}
+@media (prefers-reduced-motion:reduce){.notice{animation:none}}
+/* Aviso para el equipo (0462): asesor sin responder */
+.tpop-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .tpop-list li{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface-2)}
 .tpop-t{flex:1;min-width:0;font-size:13.5px;line-height:1.4}
 .tpop-t .faint{font-size:12px}

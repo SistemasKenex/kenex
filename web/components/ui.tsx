@@ -1,7 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
-import { avColor, initials } from '@/lib/format';
+import { avColor, fmt, initials } from '@/lib/format';
 import { brandLabel, CHANNEL_CLASS, CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL } from '@/lib/labels';
 import type { ChannelKind, Vertical } from '@/lib/types';
 
@@ -157,6 +157,32 @@ export function Modal({ title, onClose, children, width }: { title: string; onCl
         <div className="mb">{children}</div>
       </div>
     </div>
+  );
+}
+
+/** «12 / 50»: a count against its limit. */
+export function Ratio({ n, of }: { n: number; of: number }) {
+  return (
+    <>
+      <b className="tnum">{fmt(n)}</b>
+      <span className="faint"> / {fmt(of)}</span>
+    </>
+  );
+}
+
+// ---------- Notice: discreet notification in the bottom-right corner (does not block the screen) ----------
+export function Notice({ title, onClose, children, testId }: { title: string; onClose: () => void; children: ReactNode; testId?: string }) {
+  return (
+    <section className="notice" role="status" aria-live="polite" aria-label={title} data-testid={testId}>
+      <div className="notice-h">
+        <Icon name="alert" size="sm" />
+        <b>{title}</b>
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="Cerrar aviso">
+          <Icon name="x" size="sm" />
+        </button>
+      </div>
+      <div className="notice-b">{children}</div>
+    </section>
   );
 }
 

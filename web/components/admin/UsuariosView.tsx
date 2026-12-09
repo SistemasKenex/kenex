@@ -1,14 +1,14 @@
 'use client';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Icon } from '../Icon';
-import { Avatar, Empty, ErrorState, Modal, SkeletonRows, Toggle, useToast } from '../ui';
+import { Avatar, Empty, ErrorState, Modal, Ratio, SkeletonRows, Toggle, useToast } from '../ui';
 import { effectiveRole, useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
-import { fetchQueues, fetchTeam, ROLE_ORDER, setQueueMember, updateMembership, type TeamMember } from '@/lib/data/admin';
+import { capOf, fetchQueues, fetchTeam, queueNamesOf, ROLE_ORDER, setQueueMember, updateMembership, type TeamMember } from '@/lib/data/admin';
 import { dateTime, errMsg, fmt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL, brandLabel } from '@/lib/labels';
 import { supabase } from '@/lib/supabase/client';
-import { VERTICALS, type Membership, type Role } from '@/lib/types';
+import { VERTICALS, type Membership, type Queue, type Role } from '@/lib/types';
 import { VERTICAL_LABEL } from '@/lib/labels';
 import { fetchRoles, type LabelDef, type RoleRow } from '@/lib/data/roles';
 import { LabelChip, useLabelDefs } from '../LabelChip';
@@ -26,6 +26,13 @@ const BRANDS = [
 ] as const;
 function scopeOf(m: Membership): Scope {
   return { brands: m.brands ?? [], verticals: m.verticals ?? [], labels: m.labels ?? [] };
+}
+/** What of the queue falls outside the scope, or null when covered: same rule as kenex_meta.member_covers_queue (0527),
+ *  which keeps the round robin from handing that queue's conversations to the person. */
+function queueScopeGap(sc: Scope, q: Queue): string | null {
+  if (q.brand && sc.brands.length && !sc.brands.includes(q.brand)) return `la marca ${brandLabel(q.brand)}`;
+  if (q.vertical && sc.verticals.length && !sc.verticals.includes(q.vertical)) return `el embudo ${VERTICAL_LABEL[q.vertical]}`;
+  return null;
 }
 function ChipSet({ label, all, items, value, onChange, disabled }: { label: string; all: string; items: { key: string; node: React.ReactNode }[]; value: string[]; onChange: (v: string[]) => void; disabled?: boolean }) {
   return (
@@ -314,8 +321,10 @@ export function UsuariosView() {
                   <th>Rol</th>
                   <th>Alcance</th>
                   <th>País</th>
-                  <th style={{ textAlign: 'right' }}>Tope</th>
-                  <th>Colas</th>
+                  <th style={{ textAlign: 'right' }} title="Conversaciones abiertas asignadas ahora / tope de conversaciones simultáneas">
+                    Carga / tope
+                  </th>
+                  <th title="Cuántas colas de reparto tiene la persona (no son conversaciones en espera)">En colas</th>
                   <th>Estado</th>
                   <th aria-label="Acciones" />
                 </tr>
@@ -324,6 +333,7 @@ export function UsuariosView() {
                 {list.map((m) => {
                   const ms = m.memberships.slice().sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
                   const st = presenceOf(m, now);
+                  const qNames = queueNamesOf(m, queues.data ?? []);
                   return (
                     <tr key={m.profile.id}>
                       <td>
@@ -349,8 +359,12 @@ export function UsuariosView() {
                         {ms[0] ? <ScopeSummary m={ms[0]} byKey={byKey} /> : null}
                       </td>
                       <td data-label="País" style={{ fontSize: 12.5 }}>{ms.map((x) => x.country ?? 'Todos').join(', ')}</td>
-                      <td data-label="Tope" style={{ textAlign: 'right' }}>{fmt(Math.max(0, ...ms.map((x) => x.max_concurrent ?? 0)))}</td>
-                      <td data-label="Colas" style={{ fontSize: 12.5 }}>{fmt(m.queues.filter((x) => x.active).length)}</td>
+                      <td data-label="Carga / tope" style={{ textAlign: 'right' }}>
+                        <Ratio n={m.load} of={capOf(m)} />
+                      </td>
+                      <td data-label="En colas" style={{ fontSize: 12.5 }} title={qNames.join('\n')}>
+                        {fmt(qNames.length)}
+                      </td>
                       <td data-label="Estado">
                         {!m.profile.active ? <span className="pill bad">Desactivada</span> : isOff(m) ? <span className="pill bad" title="La cuenta existe pero no tiene acceso activo en este país">Sin acceso</span> : <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span>}
                       </td>
@@ -633,7 +647,7 @@ function InviteUser({ roles, onClose, onDone }: { roles: RoleRow[]; onClose: () 
   );
 }
 
-function EditUser({ member, queues, roles, onClose, onSaved, onShareLink }: { member: TeamMember; queues: { id: string; name: string }[]; roles: RoleRow[]; onClose: () => void; onSaved: () => void; onShareLink: (s: ShareState) => void }) {
+function EditUser({ member, queues, roles, onClose, onSaved, onShareLink }: { member: TeamMember; queues: Queue[]; roles: RoleRow[]; onClose: () => void; onSaved: () => void; onShareLink: (s: ShareState) => void }) {
   const s = useSession();
   const toast = useToast();
   const isSelf = member.profile.id === s.userId;
@@ -645,6 +659,8 @@ function EditUser({ member, queues, roles, onClose, onSaved, onShareLink }: { me
   const { defs: labelDefs } = useLabelDefs();
   const canEditUsers = s.can('usuarios', 'edit');
   const roleKey = (r: Membership) => roles.find((x) => x.id === r.role_id)?.key ?? null;
+  // the queues listed are this country's, so the scope that applies is this country's membership (or the global one)
+  const scopeRow = rows.find((r) => r.country === s.country) ?? rows.find((r) => !r.country);
 
   const resetAccess = async () => {
     setBusy(true);
@@ -799,9 +815,17 @@ function EditUser({ member, queues, roles, onClose, onSaved, onShareLink }: { me
       <div style={{ display: 'grid', gap: 6, marginBottom: 14 }}>
         {queues.map((q) => {
           const on = qm.some((x) => x.queue_id === q.id && x.active);
+          const gap = on && scopeRow && roleKey(scopeRow) !== 'admin' ? queueScopeGap(scopeOf(scopeRow), q) : null;
           return (
             <label key={q.id} className="between" style={{ fontSize: 13 }}>
-              <span>{q.name}</span>
+              <span>
+                {q.name}
+                {gap ? (
+                  <span className="hint" style={{ display: 'block', color: 'var(--warn)' }}>
+                    Su alcance no incluye {gap}: no le llegarán conversaciones de esta cola.
+                  </span>
+                ) : null}
+              </span>
               <Toggle checked={on} onChange={(v) => toggleQueue(q.id, v)} label={`Cola ${q.name}`} disabled={!canEditUsers} />
             </label>
           );

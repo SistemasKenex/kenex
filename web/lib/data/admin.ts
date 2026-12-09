@@ -218,6 +218,14 @@ export interface TeamMember {
   queues: QueueMember[];
   load: number;
 }
+/** Most simultaneous conversations the person may hold (highest cap among their memberships). */
+export function capOf(m: TeamMember): number {
+  return Math.max(0, ...m.memberships.map((x) => x.max_concurrent ?? 0));
+}
+/** Names of the queues the person is active in. */
+export function queueNamesOf(m: TeamMember, queues: Pick<Queue, 'id' | 'name'>[]): string[] {
+  return m.queues.filter((x) => x.active).map((x) => queues.find((q) => q.id === x.queue_id)?.name ?? '—');
+}
 /** Team of a country: memberships (country or global) + profiles + presence + queue membership + current load.
  *  includeInactive also brings people whose access was turned off (deactivated or cancelled invitation), for Usuarios. */
 export async function fetchTeam(country: string, includeInactive = false): Promise<TeamMember[]> {
@@ -327,6 +335,8 @@ export interface RoundRobinQueue {
   next_names: string[] | null;
   free_slots: number;
   member_ids: string[] | null;
+  /** Online members whose brand/funnel scope does not cover this queue (0527): they never get its conversations. */
+  members_out_of_scope: number;
 }
 export async function fetchRoundRobinQueues(country: string): Promise<RoundRobinQueue[]> {
   const { data, error } = await (supabase().rpc as any)('admin_round_robin_queues', { p_country: country });

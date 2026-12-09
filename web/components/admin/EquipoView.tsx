@@ -2,12 +2,12 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
-import { Avatar, BrandTag, Empty, ErrorState, Loading, SkeletonRows, SortTh, Vert, useToast } from '../ui';
+import { Avatar, BrandTag, Empty, ErrorState, Loading, Ratio, SkeletonRows, SortTh, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { LoadBreakdown } from '../shell/LoadBreakdown';
 import { useRealtime } from '@/lib/realtime';
-import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, fetchTeamBreakdown, fetchRebalancePreview, setRebalance, setTeamMinutes, type Rebalance, type TeamMember } from '@/lib/data/admin';
+import { capOf, fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, fetchTeamBreakdown, fetchRebalancePreview, setRebalance, setTeamMinutes, queueNamesOf, type Rebalance, type TeamMember } from '@/lib/data/admin';
 import { useNames } from '@/lib/data/profiles';
 import { errMsg, fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
@@ -60,7 +60,7 @@ export function EquipoView() {
   const queueName = useMemo(() => new Map((queues.data ?? []).map((q) => [q.id, q.name])), [queues.data]);
   const people = (team.data ?? []).filter((m) => m.memberships.some((x) => x.role !== 'campaigns'));
   const online = people.filter((m) => presenceOf(m, now) === 'online').length;
-  const qNames = (m: TeamMember) => m.queues.filter((x) => x.active).map((x) => queueName.get(x.queue_id) ?? '—');
+  const qNames = (m: TeamMember) => queueNamesOf(m, queues.data ?? []);
   const sorted = [...people].sort((a, b) => {
     const nameA = (a.profile.full_name ?? a.profile.email ?? '').toLocaleLowerCase('es');
     const nameB = (b.profile.full_name ?? b.profile.email ?? '').toLocaleLowerCase('es');
@@ -120,7 +120,6 @@ export function EquipoView() {
                 <tbody>
                   {sorted.map((m) => {
                     const st = presenceOf(m, now);
-                    const cap = Math.max(...m.memberships.map((x) => x.max_concurrent ?? 0), 0);
                     const role = m.memberships.map((x) => x.role).sort((a, b) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b))[0];
                     const qs = qNames(m);
                     const on = who === m.profile.id;
@@ -153,8 +152,7 @@ export function EquipoView() {
                           {m.presence?.last_seen_at && st !== 'online' ? <div className="faint" style={{ fontSize: 11 }}>visto {shortTime(m.presence.last_seen_at)}</div> : null}
                         </td>
                         <td data-label="Carga" style={{ textAlign: 'right' }}>
-                          <b>{fmt(m.load)}</b>
-                          <span className="faint"> / {fmt(cap)}</span>
+                          <Ratio n={m.load} of={capOf(m)} />
                           <div style={{ textAlign: 'left' }}>
                             <LoadBreakdown b={breakdown.data?.[m.profile.id]} compact />
                           </div>

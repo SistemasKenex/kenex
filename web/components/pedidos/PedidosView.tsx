@@ -70,8 +70,10 @@ export const CHANNEL_LABEL: Record<string, string> = {
   otro: 'Otro',
 };
 const PENDING: OrderStage[] = ['missing', 'draft', 'preparing', 'confirmed'];
+// «Pedidos» in the name: the number was read as conversations waiting for an advisor (cliente, 9-dic-2026)
+const PENDING_LABEL = 'Pedidos pendientes';
 const TABS: { key: OrderStageFilter; label: string }[] = [
-  { key: 'pending', label: 'Pendientes' },
+  { key: 'pending', label: PENDING_LABEL },
   { key: 'missing', label: STAGE_LABEL.missing },
   { key: 'draft', label: STAGE_LABEL.draft },
   { key: 'preparing', label: STAGE_LABEL.preparing },
@@ -199,7 +201,7 @@ export function PedidosView() {
       />
       <div className="oq-kpis grouped" role="group" aria-label="Etapas de la cola">
         <button className={`kpi ${stage === 'pending' ? 'on' : ''}`} onClick={() => setStage('pending')} aria-pressed={stage === 'pending'}>
-          <span className="k">Pendientes</span>
+          <span className="k">{PENDING_LABEL}</span>
           <span className="v">{fmt(pendingTotal)}</span>
           <span className={`oq-sub ${late ? 'bad' : ''}`}>{late ? `${fmt(late)} con más de 48 h` : 'Ninguno con más de 48 h'}</span>
           {counts.get('stale')?.n ? <span className="oq-sub">Últimos 7 días · {fmt(counts.get('stale')!.n)} más viejos aparte</span> : null}

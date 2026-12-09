@@ -10,6 +10,25 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic, tarde: rama `fix/reparto-y-aviso-sin-respuesta` (SIN publicar ni aplicar; espera el sí de Pedro)
+- **«916 leads por asignar»** (cliente): eran **pedidos** (Pedidos → Pendientes), no conversaciones. Conversaciones que
+  esperaban asesor: 8, todas en «VE · Información general», cuyos conectados (Sofía Cabrita, Kevin Bellingham) solo tienen
+  Ventas y Pedidos en su alcance. `assign_conversation` ya respetaba el alcance; lo engañoso era `eligible_members`
+  (solo miraba la marca): el header decía «Sigue Sofía» y había «cupos libres». En Usuarios, «Colas» era cuántas colas
+  tiene la persona, no leads en cola.
+- **0527** (`supabase/migrations/0527_reparto_alcance_de_cola.sql`, probada en una transacción deshecha):
+  `kenex_meta.member_covers_queue` (marca + embudo de la cola dentro del alcance) en `eligible_members`;
+  `admin_round_robin_queues` devuelve `members_out_of_scope` y el panel del Reparto lo explica. Al aplicarla,
+  «Información general» queda con 0 disponibles hasta que alguien con ese embudo esté en la cola.
+- **Web**: Usuarios con «Carga / tope» (abiertas / tope) y «En colas»; en Editar, aviso en cada cola que su alcance no
+  cubre. Pedidos: «Pedidos pendientes». Aviso «sin respuesta del asesor» en la esquina inferior derecha (`Notice` en
+  ui.tsx), como máximo cada `TEAM_POPUP_EVERY_MIN` (20) por usuario, compartido entre pestañas.
+- **Decisión pendiente de Gabriel**: quién atiende «Información general» (agregar el embudo Información a quienes están en
+  esa cola, o meter a otras personas). Además hay colas con miembros fuera de alcance (Gustavo Hernandez en Ventas e
+  Información, Sofía en Casio · Ventas y Garantías). Barbara Tovar tiene 61/50 abiertas (asignaciones manuales).
+- Capturas: `web/tests/tutoriales/out/capturas-0527/` (script `capturas_0527.mjs`: entra con admin@kenex.test por
+  enlace de un solo uso, solo lectura).
+
 ### Para retomar (cierre del 9-dic, 1:45 p. m.)
 Sesión por Telegram (5200–5314). Todo publicado en `main` y aplicado en Supabase. De más viejo a más nuevo:
 - **0507** una conversación con varios canales (85f1436). **0508** Reparto con desglose por asesor: alerta / al día,
