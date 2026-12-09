@@ -366,3 +366,33 @@ async function run(
   if (e4) throw new Error(e4.message);
   return { changed, order_pages: orderPages, dispatch_pages: dispatchPages, shop_pages: shopPages, cashea_missing_upserted: missing, ms: Date.now() - t0 };
 }
+
+/** 0519: Odoo stock of the products in pending orders: on hand / free / forecast in the ONLINE warehouse and on hand in
+ *  the whole company. Read only; product names as they appear in the order lines. */
+export async function syncProductStock(odoo: OdooReadOnlyClient, country = "VE") {
+  const t0 = Date.now();
+  const db = serviceClient();
+  const { data: names, error } = await db.rpc("product_stock_wanted", { p_country: country });
+  if (error) throw new Error(error.message);
+  const want = (names ?? []) as string[];
+  const rows: Record<string, unknown>[] = [];
+  for (let i = 0; i < want.length; i += PAGE) {
+    const chunk = want.slice(i, i + PAGE);
+    const fields = ["name", "qty_available", "free_qty", "virtual_available", "type"];
+    const [online, all] = await Promise.all([
+      odoo.call<Record<string, unknown>[]>("product.product", "search_read", [[["name", "in", chunk]]], { fields, limit: PAGE, context: { warehouse: ONLINE_WAREHOUSE_ID } }),
+      odoo.call<Record<string, unknown>[]>("product.product", "search_read", [[["name", "in", chunk]]], { fields: ["name", "qty_available"], limit: PAGE }),
+    ]);
+    const total = new Map(all.map((p) => [String(p.name), Number(p.qty_available ?? 0)]));
+    const seen = new Set<string>();
+    for (const p of online) {
+      const name = String(p.name);
+      if (seen.has(name)) continue; // same name on two variants: keep the first
+      seen.add(name);
+      rows.push({ name, product_id: p.id, on_hand: Number(p.qty_available ?? 0), free: Number(p.free_qty ?? 0), forecast: Number(p.virtual_available ?? 0), total: total.get(name) ?? null, ptype: p.type ? String(p.type) : null });
+    }
+  }
+  const { data: n, error: e2 } = await db.rpc("product_stock_set", { p_rows: rows });
+  if (e2) throw new Error(e2.message);
+  return { products: want.length, stored: n, ms: Date.now() - t0 };
+}

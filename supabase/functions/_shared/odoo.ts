@@ -26,6 +26,7 @@ export const ODOO_ALLOWED_MODELS = new Set([
   "pos.order.line",
   "account.move",
   "mail.message", // 0506: chatter of orders/dispatches (who did what), never tracking values (admin only)
+  "product.product", // 0519: stock of the products in pending orders (qty_available / free_qty)
 ]);
 export const ODOO_MAX_LIMIT = 50;
 

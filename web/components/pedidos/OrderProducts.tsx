@@ -6,7 +6,7 @@ import { Icon } from '../Icon';
 import { ErrorState, Loading } from '../ui';
 import { buildXlsx, downloadBlob } from '@/lib/xlsx';
 import { useAsync } from '@/lib/hooks';
-import { fmt, norm } from '@/lib/format';
+import { dateTime, fmt, norm } from '@/lib/format';
 import { fetchOrderProducts, type OrderQueueFilters } from '@/lib/data/orders';
 
 export function OrderProductsPanel({ country, filters, label }: { country: string; filters: OrderQueueFilters; label: string }) {
@@ -16,7 +16,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
   const total = items.reduce((a, i) => a + Number(i.q), 0);
   const missing = d.data ? d.data.orders - d.data.with_lines : 0;
   const exportXlsx = () => {
-    const blob = buildXlsx([{ name: 'Productos', rows: [['Producto', 'Cantidad', 'Pedidos'], ...items.map((i) => [i.p, Number(i.q), Number(i.n)])], widths: [60, 12, 10] }]);
+    const blob = buildXlsx([{ name: 'Productos', rows: [['Producto', 'Cantidad pedida', 'Pedidos', 'En ONLINE', 'Libre ONLINE', 'Total empresa', 'Queda (empresa − pedido)'], ...items.map((i) => [i.p, Number(i.q), Number(i.n), i.on_hand ?? '', i.free ?? '', i.total ?? '', i.total != null ? Number(i.total) - Number(i.q) : ''])], widths: [40, 14, 10, 12, 12, 14, 22] }]);
     downloadBlob(blob, `productos-${label.toLowerCase().replace(/\s+/g, '-')}.xlsx`);
   };
   return (
@@ -39,6 +39,11 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
       </div>
       {d.error ? <ErrorState error={`No se pudo cargar el resumen: ${d.error}`} onRetry={d.reload} /> : null}
       {d.loading && !d.data ? <Loading inline /> : null}
+      {d.data?.stock_at ? (
+        <p className="faint" style={{ fontSize: 11.5, margin: '0 16px 6px' }}>
+          Inventario de Odoo al {dateTime(d.data.stock_at)} (se actualiza cada 10 min). «Queda» = total de la empresa menos lo pedido aquí; en naranja, lo que no alcanza en ONLINE.
+        </p>
+      ) : null}
       {missing > 0 ? (
         <p className="faint" style={{ fontSize: 12, margin: '0 16px 8px' }}>
           {fmt(missing)} pedidos de este filtro todavía no tienen sus productos cargados desde Odoo (se completan solos en unos minutos).
@@ -52,6 +57,9 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
                 <th>Producto</th>
                 <th style={{ textAlign: 'right' }}>Cantidad</th>
                 <th style={{ textAlign: 'right' }}>Pedidos</th>
+                <th style={{ textAlign: 'right' }} title="A mano en el almacén (0114) ONLINE · entre paréntesis lo libre (no reservado)">En ONLINE</th>
+                <th style={{ textAlign: 'right' }} title="A mano en todos los almacenes de la empresa">Total empresa</th>
+                <th style={{ textAlign: 'right' }} title="Total empresa menos lo pedido en este filtro: negativo = quiebre">Queda</th>
               </tr>
             </thead>
             <tbody>
@@ -63,6 +71,22 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
                   </td>
                   <td className="tnum faint" style={{ textAlign: 'right' }}>
                     {fmt(Number(i.n))}
+                  </td>
+                  <td className="tnum" style={{ textAlign: 'right', color: i.on_hand != null && Number(i.on_hand) < Number(i.q) ? 'var(--warn, #b45309)' : undefined }}>
+                    {i.on_hand != null ? fmt(Number(i.on_hand)) : '—'}
+                    {i.free != null ? <span className="faint"> ({fmt(Number(i.free))})</span> : null}
+                  </td>
+                  <td className="tnum" style={{ textAlign: 'right' }}>
+                    {i.total != null ? fmt(Number(i.total)) : '—'}
+                  </td>
+                  <td className="tnum" style={{ textAlign: 'right' }}>
+                    {i.total != null ? (
+                      <b style={{ color: Number(i.total) - Number(i.q) < 0 ? 'var(--bad)' : Number(i.total) - Number(i.q) <= Math.max(2, Math.ceil(Number(i.q) * 0.2)) ? 'var(--warn, #b45309)' : 'var(--ok)' }}>
+                        {fmt(Number(i.total) - Number(i.q))}
+                      </b>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                 </tr>
               ))}

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { NewLeadModal } from '../inbox/NewLead';
 import { OrderProductsPanel } from './OrderProducts';
+import { StockAlert } from './StockAlert';
 import { OrderRequests } from '../almacen/OrderRequests';
 import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
@@ -188,6 +189,14 @@ export function PedidosView() {
       </div>
       {meta.data?.last_error ? <ErrorState compact error={`La última sincronización falló: ${meta.data.last_error}`} /> : null}
 
+      <StockAlert
+        country={s.country}
+        brand={brand}
+        onShowProducts={() => {
+          setStage('pending');
+          setShowProducts(true);
+        }}
+      />
       <div className="oq-kpis grouped" role="group" aria-label="Etapas de la cola">
         <button className={`kpi ${stage === 'pending' ? 'on' : ''}`} onClick={() => setStage('pending')} aria-pressed={stage === 'pending'}>
           <span className="k">Pendientes</span>

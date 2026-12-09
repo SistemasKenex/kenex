@@ -71,7 +71,7 @@ const agentConfig = {
       { texto: { type: "string" }, limite: { type: "integer" } }, ["texto"]),
     custom("odoo_leer",
       "search_read genérico de Odoo EN VIVO (solo lectura) para listas y conteos. Modelos: sale.order, sale.order.line, logistics.dispatch, " +
-        "logistics.tracking.status, logistics.agency, stock.picking, stock.warehouse, pos.order, pos.order.line, account.move, res.partner. " +
+        "logistics.tracking.status, logistics.agency, stock.picking, stock.warehouse, pos.order, pos.order.line, account.move, res.partner, product.product (inventario: qty_available, free_qty; context de almacén no disponible). " +
         "Hasta 50 filas; campos explícitos; sin documentos de identidad ni direcciones. Con contar=true devuelve solo la cantidad.",
       {
         modelo: { type: "string" },

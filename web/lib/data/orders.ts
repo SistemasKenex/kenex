@@ -226,7 +226,9 @@ export async function fetchOrderDetail(by: string | OrderLookup): Promise<OrderD
 export interface OrderProducts {
   orders: number;
   with_lines: number;
-  items: { p: string; q: number; n: number }[];
+  stock_at?: string | null;
+  /** on_hand/free/forecast: almacén ONLINE; total: toda la empresa (Odoo, cada 10 min) */
+  items: { p: string; q: number; n: number; on_hand?: number | null; free?: number | null; forecast?: number | null; total?: number | null }[];
 }
 export async function fetchOrderProducts(country: string, f: OrderQueueFilters): Promise<OrderProducts> {
   const q = f.q.trim();
@@ -239,4 +241,19 @@ export async function fetchOrderProducts(country: string, f: OrderQueueFilters):
   });
   if (error) throw error;
   return (data ?? { orders: 0, with_lines: 0, items: [] }) as OrderProducts;
+}
+
+/** 0519: products of the pending orders against Odoo stock (deficit: not enough in the whole company; near; restock:
+ *  enough in the company but not in ONLINE). */
+export interface StockAlerts {
+  stock_at: string | null;
+  deficit: number;
+  near: number;
+  restock: number;
+  items: { p: string; q: number; n: number; on_hand: number | null; total: number | null; left: number | null; level: 'deficit' | 'near' | 'restock' }[];
+}
+export async function fetchStockAlerts(country: string, brand: string | null): Promise<StockAlerts> {
+  const { data, error } = await rpc('orders_stock_alerts', { p_country: country, p_brand: brand });
+  if (error) throw error;
+  return data as StockAlerts;
 }
