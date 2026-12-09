@@ -8,7 +8,7 @@ status: published
 source_kind: web
 source_file:
   - https://casiostore.rower.com.ve/pages/tiendas
-  - Decisión de Gabriel (Telegram, 6-dic-2026) - retiro de pedidos online en la sede de Boleíta
+  - Kenex (Amanda, 9-dic-2026) - los pedidos de la web solo tienen delivery o envío nacional; no hay retiro en oficina ni en tiendas
 tags: [tiendas, sucursales, direccion, telefono, horario]
 extraido: 2026-12-05
 total: 7 tiendas minoristas + 1 punto de ventas al mayor
@@ -60,17 +60,9 @@ La página no publica horarios por tienda. Hasta que Kenex los confirme, el agen
 - Teléfono: 0424-5676061
 - Mapa: https://www.google.com/maps/search/?api=1&query=Casio+Store+Sambil+Barquisimeto+Nivel+planta+baja%2C+Local+10%2C+Barquisimeto
 
-## ¿Puedo retirar en una tienda mi pedido online o de Cashea?
+## ¿Puedo retirar mi pedido de la web en una tienda o en la oficina?
 <!-- key: retiro-pedido-online | tags: retirar, retiro, buscar el pedido, pasar a buscar, recoger, pick up, retiro en tienda, cashea, pedido web, pedido online, sede, boleita, oficina, direccion de retiro -->
-No. Los pedidos hechos en la tienda online (también los pagados con Cashea en la web) no se retiran en las tiendas: se despachan desde nuestra sede central en Boleíta, Caracas.
-
-Si prefieres no esperar el envío, puedes retirarlo directamente en la sede:
-
-- Dirección: Calle Miraima, final avenida Boleíta Norte, Edificio Jeszuryn, piso 1, oficina 1-A, urbanización Boleíta Norte, Caracas.
-- Referencia: una calle más arriba del Boleíta Center, frente al edificio Draza.
-- Ubicación en el mapa: https://maps.google.com/?q=10.499454,-66.820992
-
-Antes de ir, escríbenos por aquí con tu número de pedido para coordinar el retiro.
+No. Los pedidos de la tienda online (casiostore.rower.com.ve), también los pagados con Cashea en la web, **no se retiran** en la oficina ni en las tiendas: se entregan solo por **delivery** o por **envío nacional**. Si el cliente pregunta por retirar, ofrécele una de esas dos opciones.
 
 ## Ventas al mayor
 <!-- key: ventas-al-mayor -->
@@ -94,4 +86,4 @@ Antes de ir, escríbenos por aquí con tu número de pedido para coordinar el re
 - Recomendar la tienda más cercana según la ciudad o zona que diga el cliente; si no la dice, preguntar.
 - Si el cliente quiere saber si un modelo está en una tienda física, el agente no lo afirma: el stock que conoce es el de la tienda online. Ofrece traspasar o el contacto de la tienda.
 - Horarios de tiendas: da solo los publicados en la web, que son los de CCCT, Centro de Caracas y Sambil La Candelaria (sección «Horario de las tiendas de reparación»). Las demás tiendas no tienen horario publicado: no lo inventes y ofrece el contacto de la tienda (Gabriel, 7-dic-2026).
-- Retiro de pedidos web o de Cashea: responder con la sección pública «¿Puedo retirar en una tienda mi pedido online o de Cashea?» (búscala con kb_search; Gabriel, 6-dic-2026).
+- Retiro de pedidos web: responder con la sección pública «¿Puedo retirar mi pedido de la web en una tienda o en la oficina?» (no hay retiro; Kenex, 9-dic-2026).

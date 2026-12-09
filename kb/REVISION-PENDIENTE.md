@@ -91,7 +91,7 @@ El carrito de las dos tiendas tiene dos botones: **"Pago en bolívares"** abre l
 
 ## Huecos que siguen sin respuesta en la KB de Venezuela
 
-14. ~~Envíos: agencias y retiro~~ Resuelto 6-dic: TEALCA, MRW o DOMESA (tarifa de Shopify); retiro solo en la sede de Boleíta.
+14. ~~Envíos: agencias y retiro~~ Resuelto 6-dic: TEALCA, MRW o DOMESA (tarifa de Shopify); retiro solo en la sede de Boleíta. **Cambia el 9-dic (Kenex, Amanda):** los pedidos de la web no tienen retiro (solo delivery o envío nacional); el retiro en Boleíta queda solo para compras de la app de Cashea de Cubitt, por confirmar con Kenex.
 15. Cambio por talla o color y cancelación de pedido en la web (la web solo dice "escribir al correo"). Resuelto en parte el 6-dic: en Cashea no hay cambio por color elegido por error; factura fiscal por correo.
 16. Garantía de accesorios (cables, correas) y de termos; precio de un cable de repuesto.
 17. Compras hechas en otro país (Panamá, Colombia) que se reclaman en VE.

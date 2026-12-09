@@ -11,7 +11,7 @@ source_file:
   - https://cubitt.com.ve/policies/shipping-policy
   - https://cubitt.com.ve/pages/faq
   - https://cubitt.com.ve/policies/terms-of-service
-  - Decisión de Gabriel (Telegram, 6-dic-2026) - retiro de pedidos online en la sede de Boleíta
+  - Kenex (Amanda, 9-dic-2026) - los pedidos de la web solo tienen delivery o envío nacional; no hay retiro en oficina ni en tiendas
   - Documento de Kenex «VENTAS SHOPIFY IA» (6-dic-2026)
   - Documento de Kenex «CASHEA AI» (6-dic-2026)
   - Shopify Admin de cubitt.com.ve, tarifas de envío (consultadas el 6-dic-2026)
@@ -21,18 +21,11 @@ tags: [envio, entrega, delivery, despacho, cuanto tarda, rastreo]
 
 # Envíos, tiempos de entrega y rastreo Cubitt en Venezuela
 
-## ¿Puedo retirar en una tienda mi pedido online o de Cashea?
+## ¿Puedo retirar mi pedido de la web en una tienda o en la oficina?
 <!-- key: retiro-pedido-online | tags: retirar, retiro, buscar el pedido, pasar a buscar, recoger, pick up, retiro en tienda, cashea, pedido web, pedido online, sede, boleita, oficina, direccion de retiro, horario de retiro, otra persona, tercero -->
-No en las tiendas. Los pedidos de la tienda online y los de Cashea Online se retiran **únicamente en nuestra sede administrativa de Boleíta**, en Caracas:
+No. Los pedidos de la tienda online (cubitt.com.ve) **no se retiran** en la oficina ni en las tiendas: se entregan solo por **delivery en Caracas** o por **envío nacional**. Si el cliente pregunta por retirar, ofrécele una de esas dos opciones.
 
-- Dirección: Calle Miraima, final avenida Boleíta Norte, Edificio Jezuryn, piso 1, oficina 1-A, urbanización Boleíta Norte, Caracas.
-- Referencia: una calle más arriba del C.C. Boleíta Center, frente al edificio Draza. Se entra por el estacionamiento.
-- Horario: lunes a viernes de 9:00 a. m. a 12:00 p. m. y de 1:00 p. m. a 4:00 p. m.
-- Ubicación en el mapa: https://maps.google.com/?q=10.499454,-66.820992
-
-Trae tu **número de orden** y una **identificación**. Si no puedes ir, otra persona puede retirarlo con el número de orden y el nombre y la cédula del titular de la compra; sin esos datos no se entrega, para proteger tu pedido.
-
-Si prefieres no trasladarte, tenemos delivery en Caracas y envíos al resto del país.
+Las compras hechas en la app de Cashea tienen sus propias opciones de entrega (ver «Envíos y delivery de compras en la app de Cashea»).
 
 ## ¿Cuánto tarda en llegar el envío? Tiempos de entrega en Caracas y el interior
 <!-- key: tiempo-entrega | tags: cuanto tarda el envio, en cuantos dias llega, maracaibo, valencia, barquisimeto, merida, puerto la cruz, cuanto tarda, cuando llega, tiempo de entrega, despacho, dias habiles, caracas, interior, delivery, mismo dia, hoy mismo -->
@@ -70,7 +63,7 @@ Para compras hechas en la app de Cashea (sección «Tiendas Oficiales» → Cubi
 
 - **Envío nacional gratis:** eliges la agencia de tu preferencia. El pedido sale del almacén en un estimado de **3 a 5 días hábiles** (puede variar según el volumen de pedidos). La guía se activa de 24 a 72 horas después de que el paquete llega a la agencia; la entrega tarda de 3 a 5 días hábiles según la distancia. Puedes rastrear en https://mrwve.com/ y ver el número de seguimiento en los detalles de tu compra en la app.
 - **Delivery gratis, solo en Caracas:** opera de **9:30 a. m. a 3:00 p. m.** El motorizado lo asigna la plataforma de Cashea, no nuestro almacén, así que la hora de llegada puede variar dentro de ese rango.
-- **Retiro:** solo en la sede de Boleíta (ver «¿Puedo retirar en una tienda mi pedido online o de Cashea?»).
+- **Retiro:** si en la app elegiste retiro, es en nuestra sede administrativa de Boleíta, Caracas (no en las tiendas): Calle Miraima, final avenida Boleíta Norte, Edificio Jezuryn, piso 1, oficina 1-A (una calle más arriba del C.C. Boleíta Center, frente al edificio Draza; se entra por el estacionamiento). Lunes a viernes de 9:00 a. m. a 12:00 p. m. y de 1:00 p. m. a 4:00 p. m. Trae tu número de orden y una identificación; otra persona puede retirarlo con el número de orden y el nombre y la cédula del titular. Ubicación: https://maps.google.com/?q=10.499454,-66.820992
 
 Si elegiste «Retiro en tienda» por error y quieres envío nacional, envíanos por aquí tu número de orden y tus datos de envío (nombre, cédula, teléfono, ciudad y agencia): lo procesamos **sin costo**.
 
