@@ -10,6 +10,17 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic, 6 a. m.: lupa con pedidos, Excel de Pedidos, header sin CO/PA, Reparto ordenable (72bd987, e52667e)
+- Migración 0495: `search_orders` (permiso pedidos.view; número Odoo/tienda, Cashea, guía MRW de la foto,
+  cédula, teléfono, correo, nombre con índice trigram) y `search()` con grupo `orders`, contactos por WhatsApp de
+  la identidad y por cédula, conversaciones por pedidos ligados. Patrón: candidatos por funciones definer
+  (`app.search_contact_cands`, `app.search_conv_cands`, `app.conversations_by_refs`) y RLS solo sobre ellos:
+  el asesor pasó de 16–30 s a <1 s. `orders_queue`: orden estable (`key` al final) y hasta 20.000 filas.
+- Pedidos: botón Excel (todo el filtro, paginado de a 1.000; probado 1.217 pendientes y 2.546 cancelados = base).
+  `/pedidos?q=` llena la caja (la lupa abre así el pedido).
+- Header: solo países activos. Reparto: columnas ordenables (Carga desc por defecto), clic en persona filtra
+  Asignaciones. Pruebas: `tests/tutoriales/out/buscador_excel.mjs`, `reparto.mjs`.
+
 ### 9-dic, 5:30 a. m.: menú plegable, Reparto, BCV al pie, bandejas del asesor (3df9dbb)
 - Menú en `NAV_SECTIONS` (lib/nav.ts): Atención · WhatsApp y marketing · Agente IA y catálogo · Supervisión ·
   Administración; plegado guardado en `localStorage['kenex.nav.closed']`. «Equipo» se llama **Reparto** en el menú.
