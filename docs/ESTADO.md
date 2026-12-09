@@ -10,6 +10,12 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic, 6:15 a. m.: alertas del asesor (fcc6266, 0496)
+- `admin_alerts`: sin `alertas.view` pero con `conversaciones.edit` → `scope='mine'` (solo sus asignadas). El chip sale
+  al asesor, sin columna Asesor ni «Marcar revisada». Marca única en header ya regía por `memberships.brands`;
+  Kevin Bellingham, Javier Bellingham y Génesis León no tienen marca puesta (ven las dos). Pregunta abierta a Gabriel:
+  ¿Kevin solo Casio?
+
 ### 9-dic, 6 a. m.: lupa con pedidos, Excel de Pedidos, header sin CO/PA, Reparto ordenable (72bd987, e52667e)
 - Migración 0495: `search_orders` (permiso pedidos.view; número Odoo/tienda, Cashea, guía MRW de la foto,
   cédula, teléfono, correo, nombre con índice trigram) y `search()` con grupo `orders`, contactos por WhatsApp de
