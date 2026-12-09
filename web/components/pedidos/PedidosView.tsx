@@ -41,8 +41,8 @@ export const STAGE_LABEL: Record<OrderStage, string> = {
 const STAGE_HINT: Record<string, string> = {
   missing: 'Cashea lo vendió y todavía no hay pedido en Odoo',
   draft: 'Pedido en borrador en Odoo',
-  confirmed: 'Confirmado en Odoo, sin despacho creado',
-  preparing: 'Despacho creado, todavía no sale del almacén',
+  confirmed: 'Embalado y listo para despachar en el WMS de Odoo, todavía no sale (o confirmado sin estado en el WMS)',
+  preparing: 'En preparación en el WMS de Odoo (recibido por bodega, preparación, revisión o lista de empaque)',
   shipped_today: 'Salieron hoy con guía',
   notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
   stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
@@ -67,13 +67,13 @@ export const CHANNEL_LABEL: Record<string, string> = {
   corporativo: 'Corporativo',
   otro: 'Otro',
 };
-const PENDING: OrderStage[] = ['missing', 'draft', 'confirmed', 'preparing'];
+const PENDING: OrderStage[] = ['missing', 'draft', 'preparing', 'confirmed'];
 const TABS: { key: OrderStageFilter; label: string }[] = [
   { key: 'pending', label: 'Pendientes' },
   { key: 'missing', label: STAGE_LABEL.missing },
   { key: 'draft', label: STAGE_LABEL.draft },
-  { key: 'confirmed', label: STAGE_LABEL.confirmed },
   { key: 'preparing', label: STAGE_LABEL.preparing },
+  { key: 'confirmed', label: STAGE_LABEL.confirmed },
   { key: 'shipped_today', label: 'Listos hoy' },
   { key: 'shipped', label: 'Enviados' },
   { key: 'notified', label: 'Con aviso MRW' },

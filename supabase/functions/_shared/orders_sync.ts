@@ -103,7 +103,7 @@ export async function nextChangedPage(
   return { rows, cursor: rows.length < PAGE ? { at: lastAt, id: 2_147_483_647 } : { at: lastAt, id: 0 } };
 }
 
-const ORDER_FIELDS = ["name", "client_order_ref", "partner_id", "state", "date_order", "amount_total", "currency_id", "source_id", "csh_order_id", "write_date", "order_line"];
+const ORDER_FIELDS = ["name", "client_order_ref", "partner_id", "state", "date_order", "amount_total", "currency_id", "source_id", "csh_order_id", "write_date", "order_line", "it_estado_en_wms"];
 const DISPATCH_FIELDS = [
   "name", "sale_order_id", "tracking_status_id", "shipped", "paid", "agency_id", "tracking_code", "urgent", "delivery_address", "date",
   "label_image_date", "followup_count", "brand", "trip_type", "write_date",
@@ -186,6 +186,8 @@ async function orderRows(odoo: OdooReadOnlyClient, rows: Record<string, unknown>
       ordered_at: odooUtcIso(r.date_order as string),
       odoo_state: str(r.state),
       odoo_write_at: odooUtcIso(r.write_date as string),
+      // 0515: «Estado en WMS» (Preparación, Listo para Despachar…) decides En preparación / Sin despacho
+      wms_state: m2oName(r.it_estado_en_wms as M2O),
     };
   });
 }
