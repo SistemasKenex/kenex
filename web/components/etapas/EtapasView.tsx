@@ -31,7 +31,8 @@ export function EtapasView() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- default filter once the role is known
     if (isAdvisor) setOwner((o) => (o === 'all' ? 'mine' : o));
   }, [isAdvisor]);
-  const advisors = useAsync(() => fetchAdvisors(s.country), [s.country], [], s.status === 'ready' && s.canSupervise);
+  const advBrands = s.brand !== 'all' ? [s.brand] : (s.allowedBrands ?? null);
+  const advisors = useAsync(() => fetchAdvisors(s.country, advBrands), [s.country, advBrands?.join(',')], [], s.status === 'ready' && s.canSupervise);
   const stages = useAsync(() => fetchStages(s.country), [s.country], []);
   const vstages = useMemo(() => (stages.data ?? []).filter((x) => x.pipeline.vertical === vertical).sort((a, b) => a.position - b.position), [stages.data, vertical]);
 

@@ -57,16 +57,22 @@ export interface Advisor {
 /** People who can hold conversations in a country (admin, supervisor, agent), A→Z, for the «Asesor» filter.
  *  Names from admin_directory; roles from memberships (readable by supervisors and admins, who are the only ones
  *  that see the per-advisor options). */
-export async function fetchAdvisors(country: string): Promise<Advisor[]> {
+/** People who attend conversations in the country. With `brands` (the brand on screen, or the viewer's brands), only those
+ *  who work one of them; people without a brand (both) always (Gabriel, 9-dic). */
+export async function fetchAdvisors(country: string, brands?: string[] | null): Promise<Advisor[]> {
   if (!SUPABASE_CONFIGURED) return [];
   const sb = supabase();
   const [dir, ms] = await Promise.all([
     sb.rpc('admin_directory', { p_country: country }),
-    sb.from('memberships').select('user_id, role').or(`country.eq.${country},country.is.null`).eq('active', true).in('role', ['admin', 'supervisor', 'agent']),
+    sb.from('memberships').select('user_id, role, brands').or(`country.eq.${country},country.is.null`).eq('active', true).in('role', ['admin', 'supervisor', 'agent']),
   ]);
   if (dir.error) throw dir.error;
   if (ms.error) throw ms.error;
-  const ok = new Set((ms.data ?? []).map((m) => m.user_id as string));
+  const ok = new Set(
+    ((ms.data ?? []) as { user_id: string; brands: string[] | null }[])
+      .filter((m) => !brands?.length || !m.brands?.length || m.brands.some((b) => brands.includes(b)))
+      .map((m) => m.user_id),
+  );
   return ((dir.data ?? []) as { user_id: string; full_name: string | null }[])
     .filter((p) => ok.has(p.user_id))
     .map((p) => ({ id: p.user_id, name: p.full_name || 'Sin nombre' }))

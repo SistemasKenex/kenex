@@ -8,6 +8,7 @@ import { Thread } from './Thread';
 import { SidePanel } from './SidePanel';
 import { DeleteLeadsDialog, type LeadToDelete } from './DeleteLeadsDialog';
 import { NewLeadModal } from './NewLead';
+import { BulkReassignModal } from './BulkReassign';
 import { useSession } from '@/lib/session';
 import { useListPanelPref, useSidePanelPref } from '@/lib/sidePanelPref';
 import { useAsync, useDebounced, useKeyset, useMediaQuery, useNow } from '@/lib/hooks';
@@ -95,6 +96,7 @@ export function InboxView() {
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [toDelete, setToDelete] = useState<LeadToDelete[] | null>(null);
   const [newLead, setNewLead] = useState(false);
+  const [bulkAssign, setBulkAssign] = useState(false);
   // Phones (≤767 px): master-detail, the list or the thread fills the screen. Tablets and phones (≤1024 px): the contact
   // card is a slide-over sheet opened from the thread header instead of a third column (Gabriel, 6-dic).
   const compact = useMediaQuery('(max-width: 1024px)');
@@ -170,7 +172,9 @@ export function InboxView() {
     ready,
   );
   const names = useNames(list.items.map((c) => c.assignee_user_id), s.country);
-  const advisors = useAsync(() => fetchAdvisors(s.country), [s.country], [], s.status === 'ready' && s.canSupervise);
+  // only people of the brand on screen (or of the viewer's brands when «both») (Gabriel, 9-dic)
+  const advBrands = s.brand !== 'all' ? [s.brand] : (s.allowedBrands ?? null);
+  const advisors = useAsync(() => fetchAdvisors(s.country, advBrands), [s.country, advBrands?.join(',')], [], s.status === 'ready' && s.canSupervise);
   // Counters reload at most every 3 s even under a burst of realtime events.
   const countsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reloadCounts = () => {
@@ -526,6 +530,13 @@ export function InboxView() {
               <b className="tnum">{fmt(picked.size)} seleccionadas</b>
             </label>
             <span className="row" style={{ gap: 6 }}>
+              {s.can('conversaciones', 'assign') ? (
+                <button type="button" className="btn sm" disabled={!picked.size} onClick={() => setBulkAssign(true)}>
+                  <Icon name="swap" size="xs" />
+                  Reasignar
+                </button>
+              ) : null}
+              {s.can('contactos', 'delete') ? (
               <button
                 type="button"
                 className="btn sm danger"
@@ -541,6 +552,7 @@ export function InboxView() {
                 <Icon name="trash" size="xs" />
                 Eliminar
               </button>
+              ) : null}
               <button type="button" className="btn sm ghost" onClick={() => (setPicking(false), setPicked(new Set()))}>
                 Cancelar
               </button>
@@ -551,7 +563,7 @@ export function InboxView() {
             <span className="tnum">
               {list.loading || searching ? 'Cargando…' : `${fmt(list.items.length)}${list.hasMore ? '+' : ''} en esta vista`}
             </span>
-            {s.can('contactos', 'delete') && list.items.length ? (
+            {(s.can('contactos', 'delete') || s.can('conversaciones', 'assign')) && list.items.length ? (
               <button type="button" className="lnk" onClick={() => setPicking(true)}>
                 Seleccionar
               </button>
@@ -675,6 +687,20 @@ export function InboxView() {
         )}
       </section>
       {newLead ? <NewLeadModal onClose={() => setNewLead(false)} /> : null}
+      {bulkAssign ? (
+        <BulkReassignModal
+          ids={[...picked]}
+          advisors={advisors.data ?? []}
+          onClose={() => setBulkAssign(false)}
+          onDone={() => {
+            setBulkAssign(false);
+            setPicking(false);
+            setPicked(new Set());
+            list.reload();
+            counts.reload();
+          }}
+        />
+      ) : null}
       {toDelete ? (
         <DeleteLeadsDialog
           leads={toDelete}
