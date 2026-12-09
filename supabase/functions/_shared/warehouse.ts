@@ -29,17 +29,24 @@ const DISPATCH_LABELS: Record<string, string> = {
 };
 const yesNo = (v: unknown) => (v ? "Sí" : "No");
 
-async function orderSnapshot(odoo: OdooReadOnlyClient, id: number): Promise<{ snap: Snap; ref: string; brand: string | null } | null> {
-  const [o] = await odoo.read<Record<string, any>>("sale.order", [id], [
-    "name", "state", "partner_id", "client_order_ref", "csh_order_id", "amount_total", "partner_shipping_id", "order_line",
-  ]);
-  if (!o) return null;
-  let lines = "";
-  const lineIds = (o.order_line ?? []).slice(0, 50) as number[];
-  if (lineIds.length) {
-    const ls = await odoo.read<Record<string, any>>("sale.order.line", lineIds, ["product_id", "product_uom_qty", "display_type"]);
-    lines = ls.filter((l) => !l.display_type && l.product_id).map((l) => `${name(l.product_id)} × ${Number(l.product_uom_qty)}`).sort().join("\n");
+const ORDER_FIELDS = ["name", "state", "partner_id", "client_order_ref", "csh_order_id", "amount_total", "partner_shipping_id", "order_line"];
+const DISPATCH_FIELDS = [
+  "name", "sale_order_id", "agency_id", "category_id", "tracking_code", "tracking_status_id", "shipped", "paid", "delivery_address", "phone",
+  "customer_name", "customer_vat", "note", "packaging_instructions", "priority_note", "urgent", "trip_type", "followup_reason_id", "change_note",
+  "is_local", "brand",
+];
+
+// line text per line id, reading in chunks of 50 (the read-only client's cap)
+async function readLines(odoo: OdooReadOnlyClient, ids: number[]): Promise<Map<number, string>> {
+  const out = new Map<number, string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const ls = await odoo.read<Record<string, any>>("sale.order.line", ids.slice(i, i + 50), ["product_id", "product_uom_qty", "display_type"]);
+    for (const l of ls) if (!l.display_type && l.product_id) out.set(Number(l.id), `${name(l.product_id)} × ${Number(l.product_uom_qty)}`);
   }
+  return out;
+}
+function orderSnap(o: Record<string, any>, lineText: Map<number, string>): { snap: Snap; ref: string; brand: string | null } {
+  const lines = ((o.order_line ?? []) as number[]).slice(0, 50).map((id) => lineText.get(id)).filter(Boolean).sort().join("\n");
   return {
     ref: String(o.name),
     brand: null,
@@ -50,14 +57,7 @@ async function orderSnapshot(odoo: OdooReadOnlyClient, id: number): Promise<{ sn
     },
   };
 }
-
-async function dispatchSnapshot(odoo: OdooReadOnlyClient, id: number): Promise<{ snap: Snap; ref: string; orderRef: string | null; orderId: number | null; brand: string | null } | null> {
-  const [d] = await odoo.read<Record<string, any>>("logistics.dispatch", [id], [
-    "name", "sale_order_id", "agency_id", "category_id", "tracking_code", "tracking_status_id", "shipped", "paid", "delivery_address", "phone",
-    "customer_name", "customer_vat", "note", "packaging_instructions", "priority_note", "urgent", "trip_type", "followup_reason_id", "change_note",
-    "is_local", "brand",
-  ]);
-  if (!d) return null;
+function dispatchSnap(d: Record<string, any>, id: number): { snap: Snap; ref: string; orderRef: string | null; orderId: number | null; brand: string | null } {
   return {
     ref: String(d.name || id), orderRef: Array.isArray(d.sale_order_id) ? String(d.sale_order_id[1]) : null,
     orderId: Array.isArray(d.sale_order_id) ? Number(d.sale_order_id[0]) : null, brand: d.brand ? String(d.brand).toLowerCase() : null,
@@ -69,6 +69,38 @@ async function dispatchSnapshot(odoo: OdooReadOnlyClient, id: number): Promise<{
       change: d.change_note || "", local: yesNo(d.is_local), brand: d.brand ? String(d.brand) : "",
     },
   };
+}
+async function orderSnapshot(odoo: OdooReadOnlyClient, id: number) {
+  const [o] = await odoo.read<Record<string, any>>("sale.order", [id], ORDER_FIELDS);
+  if (!o) return null;
+  return orderSnap(o, await readLines(odoo, ((o.order_line ?? []) as number[]).slice(0, 50)));
+}
+async function dispatchSnapshot(odoo: OdooReadOnlyClient, id: number) {
+  const [d] = await odoo.read<Record<string, any>>("logistics.dispatch", [id], DISPATCH_FIELDS);
+  return d ? dispatchSnap(d, id) : null;
+}
+
+/** Seed (Gabriel, 9-dic): store a snapshot of every order and dispatch touched in the last `days` days that we have no
+ *  snapshot of yet, so the first change already shows «antes → después». Pages of 50 by id; resumable with `after`. */
+export async function seedWarehouseSnapshots(odoo: OdooReadOnlyClient, opts: { model: "sale.order" | "logistics.dispatch"; days?: number; after?: number; budgetMs?: number }) {
+  const t0 = Date.now();
+  const since = new Date(Date.now() - (opts.days ?? 15) * 86400_000).toISOString().slice(0, 19).replace("T", " ");
+  let after = opts.after ?? 0, read = 0, stored = 0, done = false;
+  while (Date.now() - t0 < (opts.budgetMs ?? 90_000)) {
+    const fields = opts.model === "sale.order" ? ORDER_FIELDS : DISPATCH_FIELDS;
+    const recs = await odoo.searchRead<Record<string, any>>(opts.model, [["write_date", ">=", since], ["id", ">", after]], ["id", ...fields], 50, "id asc");
+    if (!recs.length) { done = true; break; }
+    after = Math.max(...recs.map((r) => Number(r.id)));
+    read += recs.length;
+    let rows: { model: string; res_id: number; data: Snap }[];
+    if (opts.model === "sale.order") {
+      const lt = await readLines(odoo, recs.flatMap((o) => ((o.order_line ?? []) as number[]).slice(0, 50)));
+      rows = recs.map((o) => ({ model: opts.model, res_id: Number(o.id), data: orderSnap(o, lt).snap }));
+    } else rows = recs.map((d) => ({ model: opts.model, res_id: Number(d.id), data: dispatchSnap(d, Number(d.id)).snap }));
+    stored += Number(await rpc<number>("motor_warehouse_seed", { p_rows: rows }));
+    if (recs.length < 50) { done = true; break; }
+  }
+  return { model: opts.model, read, stored, after, done, ms: Date.now() - t0 };
 }
 
 function diff(before: Snap | null, after: Snap, labels: Record<string, string>) {
@@ -109,7 +141,7 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
     const k = `${m.model}:${m.res_id}`;
     groups.set(k, [...(groups.get(k) ?? []), m]);
   }
-  let created = 0, merged = 0, lastDone = Number(st.last_message_id);
+  let created = 0, merged = 0, skipped = 0, lastDone = Number(st.last_message_id);
   const preview: unknown[] = [];
   let broke = false;
   for (const [k, ms] of groups) {
@@ -134,23 +166,25 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
       const { data: q } = await db.from("order_queue").select("brand").eq("odoo_id", orderId).limit(1).maybeSingle();
       brand = q?.brand ?? null;
     }
-    const changes = diff(before, snap, labels);
+    // 0513 (Gabriel, 9-dic): no requests for documents just created; only real changes to an existing document. Orders:
+    // products, amount and cancellation; dispatches: any field. A document without a snapshot only gets one stored.
+    const all = diff(before, snap, labels);
+    const changes = model === "sale.order" ? all.filter((c) => c.field === "lines" || c.field === "amount" || (c.field === "state" && /cancel/i.test(c.after))) : all;
+    if (!before || !changes.length) {
+      if (!opts.dryRun) await rpc("motor_warehouse_snapshot_set", { p_model: model, p_res_id: resId, p_data: snap });
+      skipped++;
+      lastDone = Math.max(lastDone, ...ms.map((m) => m.id));
+      continue;
+    }
+    void createdHint;
     let kind = "odoo_cambio", what: string;
-    if (!before && createdHint) {
-      kind = "odoo_creado";
-      what = model === "sale.order" ? "pedido creado" : "despacho creado";
-    } else if (changes.some((c) => c.field === "state" && /cancel/i.test(c.after))) {
+    if (changes.some((c) => c.field === "state" && /cancel/i.test(c.after))) {
       kind = "cancelacion";
       what = "pedido cancelado";
-    } else if (changes.length) {
-      what = `cambió ${changes.map((c) => c.label.toLowerCase()).slice(0, 4).join(", ")}${changes.length > 4 ? "…" : ""}`;
-    } else if (!before) {
-      what = "movimiento (sin foto previa para comparar)";
     } else {
-      what = texts.length ? "nota o movimiento" : "movimiento sin cambios visibles";
+      what = `cambió ${changes.map((c) => c.label.toLowerCase()).slice(0, 4).join(", ")}${changes.length > 4 ? "…" : ""}`;
     }
-    // no «before»: show the document as it is now, so almacén has the full picture
-    const shown = changes.length ? changes : before ? [] : Object.keys(labels).filter((f) => snap[f]).map((f) => ({ field: f, label: labels[f], before: null, after: snap[f] }));
+    const shown = changes;
     const p = {
       country, model, res_id: resId, title: `${docLabel} · ${what}`, kind, brand, order_ref: orderRef, odoo_order_id: orderId, author,
       message_ids: ms.map((m) => m.id), changes: shown, notes: texts, snapshot: snap,
@@ -165,5 +199,5 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
   // a full pass (documents that no longer exist included) moves the cursor past everything read
   if (!broke && msgs.length) lastDone = Math.max(lastDone, ...msgs.map((m) => m.id));
   if (!opts.dryRun && lastDone > Number(st.last_message_id)) await rpc("motor_warehouse_cursor", { p_country: country, p_last: lastDone });
-  return { messages: msgs.length, documents: groups.size, created, merged, cursor: lastDone, ms: Date.now() - t0, ...(opts.dryRun ? { preview } : {}) };
+  return { messages: msgs.length, documents: groups.size, created, merged, skipped, cursor: lastDone, ms: Date.now() - t0, ...(opts.dryRun ? { preview } : {}) };
 }

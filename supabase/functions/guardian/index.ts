@@ -16,7 +16,7 @@ import { runCampaigns, syncTemplates } from "../_shared/campaigns.ts";
 import { runOrderNotify } from "../_shared/order_notify.ts";
 import { runOrderReceived } from "../_shared/order_received.ts";
 import { backfillWhatsAppMedia } from "../_shared/meta.ts";
-import { runWarehouseOdoo } from "../_shared/warehouse.ts";
+import { runWarehouseOdoo, seedWarehouseSnapshots } from "../_shared/warehouse.ts";
 import { hasInternalSecret, json } from "../_shared/http.ts";
 import { rpc, serviceClient } from "../_shared/supa.ts";
 import { auditConversation } from "../_shared/watchdog_audit.ts";
@@ -148,6 +148,12 @@ Deno.serve(async (req) => {
     }
     if (body.action === "warehouse_odoo") {
       return json(req, await runWarehouseOdoo(odooFromEnv().client, { dryRun: !!body.dry_run, budgetMs: Math.min(Number(body.budget_ms ?? 60_000), 100_000) }));
+    }
+    if (body.action === "warehouse_seed") {
+      return json(req, await seedWarehouseSnapshots(odooFromEnv().client, {
+        model: body.model === "logistics.dispatch" ? "logistics.dispatch" : "sale.order", days: Math.min(Math.max(Number(body.days ?? 15), 1), 30),
+        after: Number(body.after ?? 0), budgetMs: Math.min(Number(body.budget_ms ?? 90_000), 110_000),
+      }));
     }
     if (body.action === "media_backfill") {
       return json(req, await backfillWhatsAppMedia(Math.min(Math.max(Number(body.days ?? 25), 1), 30), Math.min(Math.max(Number(body.limit ?? 40), 1), 100)));
