@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
+import { NewLeadModal } from '../inbox/NewLead';
 import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { useSession } from '@/lib/session';
@@ -101,6 +102,9 @@ export function PedidosView() {
     if (urlQ) setQ(urlQ);
   }, [urlQ]);
   const [open, setOpen] = useState<OrderQueueRow | null>(null);
+  // 9-dic: customers of an order without a conversation → new lead with a template (Inbox «Nuevo lead» flow)
+  const [writeTo, setWriteTo] = useState<OrderQueueRow | null>(null);
+  const canWrite = s.can('conversaciones', 'create') && s.can('plantillas', 'send');
   const brand = s.brand === 'all' ? null : s.brand;
 
   const list = useAsync(() => fetchOrderQueue(s.country, { stage, brand, channel: channel || null, q: dq }), [s.country, stage, brand, channel, dq], []);
@@ -313,6 +317,11 @@ export function PedidosView() {
                           <Icon name="msg" size="xs" />#{r.conversation_number}
                           {r.assignee_name ? <span className="faint"> · {r.assignee_name.split(' ')[0]}</span> : null}
                         </Link>
+                      ) : canWrite && r.phone ? (
+                        <button type="button" className="btn xs" onClick={() => setWriteTo(r)} title="Crear el lead y escribirle por WhatsApp con una plantilla">
+                          <Icon name="wa" size="xs" />
+                          Escribir
+                        </button>
                       ) : (
                         <span className="faint">—</span>
                       )}
@@ -326,6 +335,18 @@ export function PedidosView() {
         </div>
       ) : null}
       {open ? <OrderDrawer row={open} onClose={() => setOpen(null)} /> : null}
+      {writeTo ? (
+        <NewLeadModal
+          onClose={() => setWriteTo(null)}
+          preset={{
+            name: writeTo.customer_name,
+            phone: writeTo.phone,
+            brand: writeTo.brand,
+            vertical: 'pedidos',
+            order: writeTo.odoo_name || writeTo.client_ref ? { ref: (writeTo.odoo_name || writeTo.client_ref) as string, odoo_order_id: writeTo.odoo_id } : null,
+          }}
+        />
+      ) : null}
     </div>
   );
 }

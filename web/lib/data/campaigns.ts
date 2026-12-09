@@ -170,6 +170,16 @@ export const testTemplate = (id: string, phone: string, variables: Record<string
 export const sendTemplateInConversation = (conversationId: string, id: string, variables: Record<string, string>, phone?: string | null) =>
   invoke<{ ok: true; conversation_id: string; moved: boolean }>({ action: 'send_conversation', conversation_id: conversationId, id, variables, ...(phone ? { phone } : {}) });
 
+/** New lead from scratch or from an order (9-dic): contact + WhatsApp conversation assigned to me, opened with a template. */
+export const sendTemplateNewLead = (a: {
+  id: string;
+  phone: string;
+  name: string;
+  vertical: string;
+  variables: Record<string, string>;
+  order?: { ref: string; odoo_order_id: number | null } | null;
+}) => invoke<{ ok: true; conversation_id: string; created: boolean; other_assignee: boolean }>({ action: 'send_new', ...a });
+
 /** Values of the template variables kept in the lead's card (Variables tab, 0494), by template id. */
 export async function fetchContactTemplateVars(contactId: string): Promise<Record<string, Record<string, string>>> {
   const { data, error } = await db().from('contact_template_vars').select('template_id,vars').eq('contact_id', contactId);

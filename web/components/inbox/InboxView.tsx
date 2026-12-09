@@ -7,6 +7,7 @@ import { Avatar, BrandTag, Chan, Empty, ErrorState, LoadMore, SkeletonRows } fro
 import { Thread } from './Thread';
 import { SidePanel } from './SidePanel';
 import { DeleteLeadsDialog, type LeadToDelete } from './DeleteLeadsDialog';
+import { NewLeadModal } from './NewLead';
 import { useSession } from '@/lib/session';
 import { useListPanelPref, useSidePanelPref } from '@/lib/sidePanelPref';
 import { useAsync, useDebounced, useKeyset, useMediaQuery, useNow } from '@/lib/hooks';
@@ -93,6 +94,7 @@ export function InboxView() {
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [toDelete, setToDelete] = useState<LeadToDelete[] | null>(null);
+  const [newLead, setNewLead] = useState(false);
   // Phones (≤767 px): master-detail, the list or the thread fills the screen. Tablets and phones (≤1024 px): the contact
   // card is a slide-over sheet opened from the thread header instead of a third column (Gabriel, 6-dic).
   const compact = useMediaQuery('(max-width: 1024px)');
@@ -332,6 +334,12 @@ export function InboxView() {
               <span className="d" />
               {live ? 'En vivo' : rtErr ? 'Sin conexión' : s.status === 'preview' ? 'Sin datos' : 'Conectando'}
             </span>
+            {s.can('conversaciones', 'create') && s.can('plantillas', 'send') ? (
+              <button type="button" className="btn sm pri" style={{ marginLeft: 'auto' }} onClick={() => setNewLead(true)} title="Crear un lead y escribirle con una plantilla">
+                <Icon name="plus" size="xs" />
+                Nuevo lead
+              </button>
+            ) : null}
           </div>
         </div>
         <div className="list-search">
@@ -622,6 +630,7 @@ export function InboxView() {
           </div>
         )}
       </section>
+      {newLead ? <NewLeadModal onClose={() => setNewLead(false)} /> : null}
       {toDelete ? (
         <DeleteLeadsDialog
           leads={toDelete}

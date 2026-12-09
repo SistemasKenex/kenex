@@ -5,6 +5,8 @@
 //   {action:"test", id, phone, variables}                      → plantillas.create or campanas.create: one test send to a number
 //   {action:"send_conversation", conversation_id, id, variables, phone?} → plantillas.send: template from any conversation to the
 //     lead's WhatsApp or another number; from web chat (or another number) it goes to / opens that number's WhatsApp conversation (0494)
+//   {action:"send_new", id, phone, name, vertical, order?:{ref, odoo_order_id}, variables} → plantillas.send + conversaciones.create:
+//     new lead from scratch or from an order, assigned to the advisor (9-dic)
 import { json, preflight } from "../_shared/http.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
 import { ensureWaConversation, waDigits } from "../_shared/wa_conversation.ts";
@@ -181,6 +183,69 @@ Deno.serve(async (req) => {
       const wamid = await sendTemplate(account!, phone, t as Tpl, vars);
       await svc.from("audit_log").insert({ actor_id: uid, action: "template.test", entity: "wa_template", entity_id: t.id, detail: { name: t.name, to: phone.slice(0, -4) + "****" } });
       return json(req, { ok: true, wamid });
+    }
+
+    // 9-dic: new lead from scratch (Inbox «Nuevo lead») or from an order without a conversation (Pedidos). Name + phone →
+    // contact + WhatsApp conversation assigned to the advisor, opened with an approved template (WhatsApp only lets a
+    // business write first with a template).
+    if (body.action === "send_new") {
+      if (!UUID.test(String(body.id ?? ""))) throw new HttpError(400, "Elige una plantilla");
+      const { data: t } = await svc.from("wa_templates").select(TPL_COLS).eq("id", body.id).maybeSingle();
+      if (!t) throw new HttpError(404, "Esa plantilla ya no existe");
+      await need(db, t.country, "plantillas", ["send"]);
+      await need(db, t.country, "conversaciones", ["create"]);
+      if (t.status !== "approved") throw new HttpError(400, "La plantilla no está aprobada por Meta");
+      const waId = waDigits(body.phone);
+      if (!waId) throw new HttpError(400, "Ese número no es válido (+58 412 1234567)");
+      const name = s(body.name, 120) || null;
+      const vertical = ["ventas", "pedidos", "garantias", "info"].includes(body.vertical) ? body.vertical : "ventas";
+      const order = body.order && typeof body.order === "object" && s(body.order.ref, 60)
+        ? { ref: s(body.order.ref, 60), odoo_order_id: Number.isInteger(body.order.odoo_order_id) ? body.order.odoo_order_id : null }
+        : null;
+      const vars = cleanVars(body.variables);
+      const miss = missingVars(t as Tpl, vars);
+      if (miss.length) throw new HttpError(400, `Falta: ${miss.join(", ")}`);
+      const [{ data: account }, { data: inbox }] = await Promise.all([
+        svc.from("channel_accounts").select("id,external_id,token_secret_name,status").eq("id", t.channel_account_id).single(),
+        svc.from("inboxes").select("id,country,brand").eq("channel_account_id", t.channel_account_id).eq("active", true).limit(1).single(),
+      ]);
+      if (!account || account.status !== "active" || !inbox) throw new HttpError(409, "El número de WhatsApp de la marca no está activo");
+      const r = await ensureWaConversation(account.id, inbox, waId, {
+        vertical, assignee: uid, contactName: name,
+        summary: order ? `Lead creado desde el pedido ${order.ref}` : "Lead creado por el asesor",
+      });
+      // an existing contact without a name takes the one typed here
+      if (name) await svc.from("contacts").update({ name }).eq("id", r.contactId).is("name", null);
+      // an open conversation of that number nobody has: it becomes the advisor's (someone else's stays theirs)
+      if (!r.created) {
+        await svc.from("conversations").update({ assignee_user_id: uid, handled_by: "human", assigned_at: new Date().toISOString() })
+          .eq("id", r.conversationId).is("assignee_user_id", null);
+      }
+      const { data: optout } = await svc.from("consents").select("status").eq("contact_id", r.contactId).eq("purpose", "marketing")
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (t.category === "marketing" && optout?.status === "opted_out") throw new HttpError(409, "El cliente se dio de baja de las promociones: usa una plantilla de servicio");
+      const wamid = await sendTemplate(account, waId, t as Tpl, vars);
+      const text = [t.header_text ? `*${render(t.header_text, vars)}*` : null, render(t.body_text, vars).replace(/\r\n/g, "\n")].filter(Boolean).join("\n");
+      const { data: msg, error } = await svc.from("messages").insert({
+        conversation_id: r.conversationId, country: t.country, direction: "out", author_type: "user", author_id: uid, kind: "template",
+        body: text, payload: { template: t.name, language: t.language, template_id: t.id, variables: vars, new_lead: true, ...(order ? { order: order.ref } : {}) },
+        external_id: wamid, delivery_status: "sent",
+      }).select("id").single();
+      if (error) throw new Error(error.message);
+      const { error: ve } = await svc.from("contact_template_vars").upsert({ contact_id: r.contactId, template_id: t.id, vars, updated_by: uid, updated_at: new Date().toISOString() });
+      if (ve) console.error("template vars:", ve.message);
+      if (order) {
+        // looked up by the advisor, not a sale: same source as an order the customer asked about
+        const { error: le } = await svc.from("conversation_orders").upsert(
+          { conversation_id: r.conversationId, ref: order.ref, odoo_order_id: order.odoo_order_id, summary: { from: "pedidos" }, linked_by: uid, source: "consulta" },
+          { onConflict: "conversation_id,ref", ignoreDuplicates: true },
+        );
+        if (le) console.error("link order:", le.message);
+      }
+      await svc.from("audit_log").insert({ actor_id: uid, action: "lead.create_template", entity: "conversation", entity_id: r.conversationId,
+        detail: { template: t.name, created: r.created, order: order?.ref ?? null, to: `+${waId.slice(0, -4)}****` } });
+      const { data: cv } = await svc.from("conversations").select("assignee_user_id").eq("id", r.conversationId).single();
+      return json(req, { ok: true, message_id: msg.id, conversation_id: r.conversationId, created: r.created, other_assignee: !!cv?.assignee_user_id && cv.assignee_user_id !== uid });
     }
 
     if (body.action === "send_conversation") {
