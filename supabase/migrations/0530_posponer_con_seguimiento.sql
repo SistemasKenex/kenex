@@ -1,19 +1,20 @@
--- 0530: «Posponer» a WhatsApp conversation with automatic follow-ups (Kenex, 9-dic-2026: «posponer y hacer seguimiento
--- automático cada 24h, 42h y 72h»; 42 read as 48, the step used everywhere else, configurable here).
+-- 0530: «Posponer» a WhatsApp conversation with an automatic follow-up (Kenex, 9-dic-2026): inside the conversation the
+-- advisor chooses HOW OFTEN the follow-up goes out (the client's options: every 24, 42 or 72 h) and the approved template.
 --
--- The advisor picks an approved template of the brand; the conversation goes to status 'snoozed' (out of the active
--- inbox and of the advisor's cap) and one follow-up per configured hour is queued. guardian {action:"followups"} sends
--- the due ones (_shared/followups.ts). They are cancelled as soon as the conversation stops being snoozed: the customer
--- writes (motor_ingest reopens it), someone reactivates or closes it. After the last follow-up it wakes up (open) for its
--- advisor. Hours: settings.followup_hours (Configuración → Alertas y SLA), default [24,48,72].
+-- Nothing is fixed in code: the interval options and how many follow-ups at most live per country in
+-- public.followup_settings (Configuración → Alertas y SLA); the text is the template the advisor picks. The conversation
+-- goes to status 'snoozed' (out of the active inbox and of the advisor's cap) and one follow-up per repetition is queued
+-- (every N hours). guardian {action:"followups"} sends the due ones (_shared/followups.ts). They are cancelled as soon as
+-- the conversation stops being snoozed: the customer writes (motor_ingest reopens it), someone reactivates or closes it.
+-- After the last one it wakes up (open) for its advisor.
 begin;
 
 create table if not exists public.conversation_followups (
   id uuid primary key default gen_random_uuid(),
   conversation_id uuid not null references public.conversations(id) on delete cascade,
   country text not null,
-  step smallint not null check (step between 1 and 5),
-  total smallint not null check (total between 1 and 5),
+  step smallint not null check (step between 1 and 10),
+  total smallint not null check (total between 1 and 10),
   hours smallint not null check (hours between 1 and 168),
   due_at timestamptz not null,
   template_id uuid not null references public.wa_templates(id),
@@ -39,28 +40,39 @@ create policy conversation_followups_read on public.conversation_followups for s
 revoke all on public.conversation_followups from anon, authenticated;
 grant select on public.conversation_followups to authenticated;
 
--- The configured hours, ascending (one place: the snooze RPC, the screen and Alertas y SLA read it from here).
-create or replace function public.followup_hours()
-returns int[]
+-- Per country: the interval options the advisor can choose and how many follow-ups at most.
+create table if not exists public.followup_settings (
+  country text primary key,
+  interval_hours int[] not null check (cardinality(interval_hours) between 1 and 6 and 1 <= all(interval_hours) and 168 >= all(interval_hours)),
+  max_followups smallint not null check (max_followups between 1 and 10),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users(id) on delete set null
+);
+alter table public.followup_settings enable row level security;
+revoke all on public.followup_settings from anon, authenticated;
+
+-- What «Posponer» offers in this country (null = not configured).
+create or replace function public.followup_options(p_country text)
+returns jsonb
 language sql stable security definer set search_path to ''
 as $$
-  select coalesce((select array_agg(h::int order by h::int) from public.settings s, jsonb_array_elements_text(s.value) h
-                    where s.key = 'followup_hours' and jsonb_typeof(s.value) = 'array'), array[24, 48, 72])
+  select jsonb_build_object('interval_hours', to_jsonb(f.interval_hours), 'max_followups', f.max_followups)
+    from public.followup_settings f where f.country = p_country and auth.uid() is not null
 $$;
-revoke all on function public.followup_hours() from public, anon;
-grant execute on function public.followup_hours() to authenticated, service_role;
+revoke all on function public.followup_options(text) from public, anon;
+grant execute on function public.followup_options(text) to authenticated;
 
--- Posponer: validates the template (approved, same WhatsApp number as the conversation), replaces pending follow-ups,
--- snoozes until the last one and leaves a private note with the plan.
-create or replace function public.snooze_conversation(p_conversation_id uuid, p_template_id uuid, p_variables jsonb default '{}'::jsonb)
+-- Posponer: validates the interval (one of the country's options) and the template (approved, same WhatsApp number as
+-- the conversation), replaces pending follow-ups, snoozes until the last one and leaves a private note with the plan.
+create or replace function public.snooze_conversation(p_conversation_id uuid, p_template_id uuid, p_interval_hours int, p_variables jsonb default '{}'::jsonb)
 returns jsonb
 language plpgsql security definer set search_path to ''
 as $$
 declare
   c public.conversations%rowtype;
   t record;
+  cfg public.followup_settings%rowtype;
   v_account uuid;
-  v_hours int[] := public.followup_hours();
   v_until timestamptz;
   i int;
 begin
@@ -69,6 +81,11 @@ begin
   if not found then raise exception 'conversation not found' using errcode = 'no_data_found'; end if;
   if not app.can_update_conversation(c.id) or not app.can(c.country, 'plantillas', 'send') then
     raise exception 'Tu rol no puede posponer con seguimiento' using errcode = 'insufficient_privilege';
+  end if;
+  select * into cfg from public.followup_settings where country = c.country;
+  if not found then raise exception 'El seguimiento automático no está configurado en este país' using errcode = '22023'; end if;
+  if p_interval_hours is null or not (p_interval_hours = any(cfg.interval_hours)) then
+    raise exception 'Ese intervalo no está entre las opciones configuradas' using errcode = '22023';
   end if;
   if c.channel_kind <> 'whatsapp' then raise exception 'El seguimiento automático es solo por WhatsApp' using errcode = '22023'; end if;
   if c.status not in ('open', 'pending', 'snoozed') then raise exception 'La conversación está cerrada' using errcode = '22023'; end if;
@@ -85,21 +102,22 @@ begin
 
   update public.conversation_followups set status = 'cancelled', cancel_reason = 'reprogramada'
    where conversation_id = c.id and status = 'pending';
-  for i in 1 .. cardinality(v_hours) loop
+  for i in 1 .. cfg.max_followups loop
     insert into public.conversation_followups (conversation_id, country, step, total, hours, due_at, template_id, variables, created_by)
-    values (c.id, c.country, i, cardinality(v_hours), v_hours[i], now() + make_interval(hours => v_hours[i]), t.id, coalesce(p_variables, '{}'::jsonb), auth.uid());
+    values (c.id, c.country, i, cfg.max_followups, p_interval_hours, now() + make_interval(hours => i * p_interval_hours), t.id,
+            coalesce(p_variables, '{}'::jsonb), auth.uid());
   end loop;
-  v_until := now() + make_interval(hours => v_hours[cardinality(v_hours)]);
+  v_until := now() + make_interval(hours => cfg.max_followups * p_interval_hours);
   update public.conversations set status = 'snoozed', snoozed_until = v_until where id = c.id;
   insert into public.messages (conversation_id, country, direction, author_type, author_id, kind, is_private, body, payload)
   values (c.id, c.country, 'out', 'user', auth.uid(), 'note', true,
-          format('Pospuesta con seguimiento automático a las %s h con la plantilla «%s». Si el cliente responde, se cancela.',
-                 array_to_string(v_hours, ' h, '), t.name),
-          jsonb_build_object('snooze', jsonb_build_object('hours', to_jsonb(v_hours), 'template', t.name, 'until', v_until)));
-  return jsonb_build_object('ok', true, 'hours', to_jsonb(v_hours), 'until', v_until);
+          format('Pospuesta con seguimiento automático cada %s h (hasta %s veces) con la plantilla «%s». Si el cliente responde, se cancela.',
+                 p_interval_hours, cfg.max_followups, t.name),
+          jsonb_build_object('snooze', jsonb_build_object('interval_hours', p_interval_hours, 'times', cfg.max_followups, 'template', t.name, 'until', v_until)));
+  return jsonb_build_object('ok', true, 'interval_hours', p_interval_hours, 'times', cfg.max_followups, 'until', v_until);
 end $$;
-revoke all on function public.snooze_conversation(uuid, uuid, jsonb) from public, anon;
-grant execute on function public.snooze_conversation(uuid, uuid, jsonb) to authenticated;
+revoke all on function public.snooze_conversation(uuid, uuid, int, jsonb) from public, anon;
+grant execute on function public.snooze_conversation(uuid, uuid, int, jsonb) to authenticated;
 
 -- Leaving 'snoozed' by any path (customer reply, «Reactivar», close) clears the date and cancels what is pending.
 create or replace function kenex_meta.followups_on_unsnooze()
@@ -177,7 +195,7 @@ begin
 end $$;
 revoke all on function kenex_meta.followups_wake_sweep() from public, anon, authenticated;
 
--- Alertas y SLA: the follow-up hours next to the other times.
+-- Alertas y SLA: the follow-up options of the country next to the other times.
 create or replace function public.admin_alert_settings(p_country text)
 returns jsonb
 language plpgsql stable security definer set search_path to ''
@@ -194,7 +212,8 @@ begin
     'watchdog_minutes', coalesce((select (value #>> '{}')::int from public.settings where key = 'watchdog_minutes'), 3),
     'advisor_idle_minutes', coalesce((select (value #>> '{}')::int from public.settings where key = 'advisor_idle_minutes'), 30),
     'advisor_inactive_release_minutes', coalesce((select (value #>> '{}')::int from public.settings where key = 'advisor_inactive_release_minutes'), 60),
-    'followup_hours', to_jsonb(public.followup_hours()),
+    'followup', (select jsonb_build_object('interval_hours', to_jsonb(f.interval_hours), 'max_followups', f.max_followups)
+                   from public.followup_settings f where f.country = p_country),
     'default_sla', 15,
     'queues', coalesce((select jsonb_agg(jsonb_build_object('id', q.id, 'name', q.name, 'brand', q.brand, 'sla_first_reply_min', q.sla_first_reply_min) order by q.name)
                           from public.queues q where q.country = p_country), '[]'::jsonb)
@@ -240,15 +259,19 @@ begin
     insert into public.settings (key, value, updated_at) values ('advisor_inactive_release_minutes', to_jsonb(v_n), now())
     on conflict (key) do update set value = excluded.value, updated_at = now();
   end if;
-  if p_values ? 'followup_hours' then
-    if jsonb_typeof(p_values -> 'followup_hours') <> 'array' then raise exception 'Seguimiento: lista de horas' using errcode = '22023'; end if;
-    select array_agg(h::int order by ord) into v_hours from jsonb_array_elements_text(p_values -> 'followup_hours') with ordinality as x(h, ord);
-    if coalesce(cardinality(v_hours), 0) not between 1 and 5
+  if p_values ? 'followup' then
+    select array_agg(h::int order by ord) into v_hours
+      from jsonb_array_elements_text(p_values #> '{followup,interval_hours}') with ordinality as x(h, ord);
+    v_n := (p_values #>> '{followup,max_followups}')::int;
+    if coalesce(cardinality(v_hours), 0) not between 1 and 6
        or exists (select 1 from unnest(v_hours) with ordinality u(h, k) where h < 1 or h > 168 or (k > 1 and h <= v_hours[k - 1])) then
-      raise exception 'Seguimiento: de 1 a 5 horarios, de menor a mayor, entre 1 y 168 horas' using errcode = '22023';
+      raise exception 'Seguimiento: de 1 a 6 intervalos, de menor a mayor, entre 1 y 168 horas' using errcode = '22023';
     end if;
-    insert into public.settings (key, value, updated_at) values ('followup_hours', to_jsonb(v_hours), now())
-    on conflict (key) do update set value = excluded.value, updated_at = now();
+    if v_n is null or v_n < 1 or v_n > 10 then raise exception 'Seguimiento: entre 1 y 10 envíos' using errcode = '22023'; end if;
+    insert into public.followup_settings (country, interval_hours, max_followups, updated_at, updated_by)
+    values (p_country, v_hours, v_n, now(), auth.uid())
+    on conflict (country) do update set interval_hours = excluded.interval_hours, max_followups = excluded.max_followups,
+                                       updated_at = now(), updated_by = auth.uid();
   end if;
   for q in select * from jsonb_array_elements(coalesce(p_values -> 'queues', '[]'::jsonb)) loop
     v_n := nullif(q ->> 'sla_first_reply_min', '')::int;
@@ -261,7 +284,8 @@ revoke all on function public.admin_alert_settings_set(text, jsonb) from public,
 grant execute on function public.admin_alert_settings(text) to authenticated;
 grant execute on function public.admin_alert_settings_set(text, jsonb) to authenticated;
 
-insert into public.settings (key, value, updated_at) values ('followup_hours', '[24,48,72]'::jsonb, now()) on conflict (key) do nothing;
+-- Venezuela: the options the client asked for (every 24, 42 or 72 h); 3 follow-ups at most. Editable in Alertas y SLA.
+insert into public.followup_settings (country, interval_hours, max_followups) values ('VE', array[24, 42, 72], 3) on conflict (country) do nothing;
 
 -- Every minute: wake the finished ones and, only when something is due, call guardian.
 select cron.unschedule('kenex-followups') where exists (select 1 from cron.job where jobname = 'kenex-followups');

@@ -318,9 +318,49 @@ export async function closeConversation(id: string, stageKey?: string | null, re
   if (error) throw error;
   return (data as { error?: string } | null)?.error === 'choose_stage' ? 'choose_stage' : 'ok';
 }
-/** «Reabrir» (0451): open again, back to the open stage it was in before closing. */
+/** «Reabrir» (0451): open again, back to the open stage it was in before closing. Also «Reactivar» a postponed one
+ *  (0530: its pending follow-ups are cancelled). */
 export async function reopenConversation(id: string): Promise<void> {
   const { error } = await supabase().rpc('reopen_conversation', { p_conversation_id: id });
+  if (error) throw error;
+}
+// ---------- «Posponer» with automatic follow-ups (0530) ----------
+export interface ConversationFollowup {
+  id: string;
+  step: number;
+  total: number;
+  hours: number;
+  due_at: string;
+  status: 'pending' | 'sending' | 'sent' | 'cancelled' | 'failed';
+  error: string | null;
+  created_at: string;
+}
+/** What «Posponer» offers in a country (Configuración → Alertas y SLA); null = not configured there. */
+export interface FollowupOptions {
+  interval_hours: number[];
+  max_followups: number;
+}
+export async function fetchFollowupOptions(country: string): Promise<FollowupOptions | null> {
+  const { data, error } = await supabase().rpc('followup_options' as never, { p_country: country } as never);
+  if (error) throw error;
+  return (data as unknown as FollowupOptions | null) ?? null;
+}
+/** The latest plan of follow-ups of a conversation (one row per step). */
+export async function fetchFollowups(conversationId: string): Promise<ConversationFollowup[]> {
+  const { data, error } = await supabase()
+    .from('conversation_followups' as never)
+    .select('id,step,total,hours,due_at,status,error,created_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: false })
+    .order('step')
+    .limit(5);
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as ConversationFollowup[];
+  return rows.filter((r) => r.created_at === rows[0]?.created_at);
+}
+/** Snoozes the conversation and queues the follow-ups every `intervalHours` with this template; replaces a previous plan. */
+export async function snoozeConversation(id: string, templateId: string, intervalHours: number, variables: Record<string, string>): Promise<void> {
+  const { error } = await supabase().rpc('snooze_conversation' as never, { p_conversation_id: id, p_template_id: templateId, p_interval_hours: intervalHours, p_variables: variables } as never);
   if (error) throw error;
 }
 /** RPC move_stage: people use stage `key`; the UI shows `name`. */

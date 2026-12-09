@@ -364,9 +364,10 @@ export function InboxView() {
   // Funnel first, then its stages (Gabriel, 8-dic). The stage is the conversation's state: open stages = active,
   // closed stages (won, lost, closed) = resolved, so there is no separate «Estado» filter.
   const vStages = vertical ? stageList.filter((x) => x.pipeline.vertical === vertical).sort((a, b) => a.position - b.position) : [];
-  const stageValue = stageId ?? (status === 'resolved' ? '__closed' : '');
+  const stageValue = stageId ?? (status === 'resolved' ? '__closed' : status === 'snoozed' ? '__snoozed' : '');
   const pickStage = (v: string) => {
     if (v === '__closed') return (setStageId(null), setStatusF('resolved'));
+    if (v === '__snoozed') return (setStageId(null), setStatusF('snoozed'));
     if (!v) return (setStageId(null), setStatusF('active'));
     setStageId(v);
     setStatusF('any');
@@ -467,6 +468,7 @@ export function InboxView() {
           <select className={`sel chip ${stageValue ? 'on' : ''}`} value={stageValue} onChange={(e) => pickStage(e.target.value)} aria-label="Etapa">
             <option value="">Etapa: abiertas</option>
             <option value="__closed">Etapa: cerradas</option>
+            <option value="__snoozed">Pospuestas</option>
             {vertical ? (
               <>
                 <optgroup label={`${VERTICAL_LABEL[vertical]} · abiertas`}>

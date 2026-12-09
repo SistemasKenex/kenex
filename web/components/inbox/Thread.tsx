@@ -21,6 +21,7 @@ import {
   sendImageReply,
   sendReply,
   fetchConversationChannels,
+  fetchFollowups,
   type PendingImage,
   type ReplyFileKind,
   closeConversation,
@@ -31,6 +32,7 @@ import {
 import type { StageWithPipeline } from '@/lib/data/stages';
 import { StagePicker } from './StagePicker';
 import { SendTemplateModal } from './SendTemplate';
+import { SnoozeModal, followupStatus } from './Snooze';
 import { AssigneePicker } from './AssigneePicker';
 import { useQuickReplies } from './QuickReplies';
 import { DictationButton } from './Dictation';
@@ -302,13 +304,16 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       { status: 'resolved' },
       stage ? `Conversación cerrada · «${stage.name}»` : 'Conversación cerrada',
     );
-  const closeOrReopen = () => {
-    if (conv.status === 'resolved') return act(() => reopenConversation(conv.id), { status: 'open' }, 'Conversación reabierta');
+  const close = () => {
     // already in a closing stage, or a single one: close right away; several: ask
     if (cur && cur.kind !== 'open') return closeWith(null);
     if (closingStages.length > 1) return setCloseAsk('pick');
     return closeWith(null);
   };
+  const closeOrReopen = () => (conv.status === 'resolved' ? act(() => reopenConversation(conv.id), { status: 'open' }, 'Conversación reabierta') : close());
+  // 0530: back to the open ones; the database cancels the pending follow-ups
+  const reactivate = () => act(() => reopenConversation(conv.id), { status: 'open', snoozed_until: null }, 'Conversación reactivada · seguimientos cancelados');
+
 
   // ---------- image replies ----------
   const clearImg = useCallback(() => {
@@ -413,6 +418,10 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const canWrite = !(mode === 'reply' && !windowOpen);
   const canTemplate = s.can('plantillas', 'send') && s.can('conversaciones', 'edit') && conv.channel_kind !== 'instagram';
   const [tplPick, setTplPick] = useState<string | null>(null);
+  // 0530: «Posponer» with automatic follow-ups (WhatsApp, templates only)
+  const canSnooze = canTemplate && conv.channel_kind === 'whatsapp' && (conv.status === 'open' || conv.status === 'pending');
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const followups = useAsync(() => fetchFollowups(conv.id), [conv.id, conv.status, conv.snoozed_until], [], conv.status === 'snoozed');
   const qr = useQuickReplies({ conv, text, setText, taRef: ta, enabled: canWrite && !dictating, onTemplate: canTemplate && mode === 'reply' ? (id) => (setTplPick(id), setTplOpen(true)) : undefined });
 
   // Day separators
@@ -511,6 +520,18 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           {conv.vertical && vstages.length ? (
             <StagePicker stages={canClose ? vstages : vstages.filter((x) => x.kind === 'open' || x.id === cur?.id)} others={otherStages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
           ) : null}
+          {canSnooze ? (
+            <button className="btn sm" onClick={() => setSnoozeOpen(true)} disabled={busy} title="Posponer: sale de las abiertas y WhatsApp hace el seguimiento solo">
+              <Icon name="snooze" size="sm" />
+              Posponer
+            </button>
+          ) : null}
+          {conv.status === 'snoozed' ? (
+            <button className="btn sm" onClick={reactivate} disabled={busy} title="Reactivar: vuelve a las abiertas y cancela los seguimientos pendientes">
+              <Icon name="undo" size="sm" />
+              Reactivar
+            </button>
+          ) : null}
           {conv.status === 'resolved' || canClose ? (
           <button
             className="btn sm"
@@ -531,6 +552,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         </div>
       </div>
 
+      {conv.status === 'snoozed' ? (
+        <div className="banner thin" role="status" data-testid="snooze-banner">
+          <Icon name="snooze" />
+          <span className="txt">
+            <b>Pospuesta.</b> {followups.data?.length ? followupStatus(followups.data) : 'Sin seguimiento automático.'}
+          </span>
+        </div>
+      ) : null}
       {aiHandling ? (
         <div className="banner ai thin" role="status">
           <span className="ico">
@@ -601,6 +630,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         </div>
       ) : null}
 
+      {snoozeOpen ? <SnoozeModal conv={conv} onClose={() => setSnoozeOpen(false)} onDone={() => (setSnoozeOpen(false), act(async () => {}, { status: 'snoozed' }, 'Pospuesta · seguimiento automático programado'))} /> : null}
       {tplOpen ? (
         <SendTemplateModal
           key={tplPick ?? 'none'}

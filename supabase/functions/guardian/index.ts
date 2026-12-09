@@ -16,6 +16,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { runCampaigns, syncTemplates } from "../_shared/campaigns.ts";
 import { runOrderNotify } from "../_shared/order_notify.ts";
 import { runOrderReceived } from "../_shared/order_received.ts";
+import { runFollowups } from "../_shared/followups.ts";
 import { backfillWhatsAppMedia } from "../_shared/meta.ts";
 import { runWarehouseOdoo, seedWarehouseSnapshots } from "../_shared/warehouse.ts";
 import { hasInternalSecret, json } from "../_shared/http.ts";
@@ -152,6 +153,7 @@ serve(async (req) => {
     if (body.action === "order_received") {
       return json(req, await runOrderReceived({ dryRun: !!body.dry_run, limit: Math.min(Math.max(Number(body.limit ?? 30), 1), 200), budgetMs: Math.min(Number(body.budget_ms ?? 70_000), 110_000), testPhone: typeof body.test_phone === "string" ? body.test_phone : undefined }));
     }
+    if (body.action === "followups") return json(req, await runFollowups({ limit: Math.min(Math.max(Number(body.limit ?? 30), 1), 100) }));
     if (body.action === "warehouse_odoo") {
       return json(req, await runWarehouseOdoo(odooFromEnv().client, { dryRun: !!body.dry_run, budgetMs: Math.min(Number(body.budget_ms ?? 60_000), 100_000) }));
     }

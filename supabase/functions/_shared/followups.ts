@@ -1,6 +1,6 @@
-// «Posponer» with automatic follow-ups (0530). guardian {action:"followups"} sends the due ones: the template the advisor
-// chose, to the conversation's WhatsApp, recorded in the thread as a system template. The cron only calls it when
-// something is due; replies, «Reactivar» and closing cancel the pending ones in the database.
+// «Posponer» with automatic follow-ups (0530). guardian {action:"followups"} sends the due ones (the template and the
+// interval the advisor chose) to the conversation's WhatsApp, recorded in the thread as a system template. The cron only
+// calls it when something is due; replies, «Reactivar» and closing cancel the pending ones in the database.
 import { rpc, serviceClient } from "./supa.ts";
 import { approvedTemplateSender, sendTemplate, templateText, type TemplateSender } from "./campaigns.ts";
 
@@ -33,9 +33,12 @@ export async function runFollowups(opts: { limit?: number; budgetMs?: number } =
       if (s.account.status !== "active") throw new Error("El número de WhatsApp no está activo");
       if (s.t.channel_account_id !== f.channel_account_id) throw new Error("La plantilla es de otro número de WhatsApp");
       if (s.t.category === "marketing") {
-        const { data: c } = await db.from("conversations").select("contact_id").eq("id", f.conversation_id).single();
-        const { data: optout } = await db.from("consents").select("status").eq("contact_id", c?.contact_id).eq("purpose", "marketing")
+        // fail closed: a marketing follow-up only goes out once we know the customer did not opt out
+        const { data: c, error: ce } = await db.from("conversations").select("contact_id").eq("id", f.conversation_id).single();
+        if (ce || !c?.contact_id) throw new Error("No se pudo comprobar si el cliente se dio de baja de las promociones");
+        const { data: optout, error: oe } = await db.from("consents").select("status").eq("contact_id", c.contact_id).eq("purpose", "marketing")
           .order("created_at", { ascending: false }).limit(1).maybeSingle();
+        if (oe) throw new Error("No se pudo comprobar si el cliente se dio de baja de las promociones");
         if (optout?.status === "opted_out") throw new Error("El cliente se dio de baja de las promociones");
       }
       const vars = f.variables ?? {};

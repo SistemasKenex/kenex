@@ -1,6 +1,7 @@
 // WhatsApp templates and campaigns (0487–0488, PLAN §6b): sync templates from Meta, build the send payload of a template,
 // submit a new template for review, and the campaign runner (cron through guardian {action:"campaigns"}).
 import { serviceClient, rpc } from "./supa.ts";
+import type { WaInbox } from "./wa_conversation.ts";
 
 export const GRAPH = "https://graph.facebook.com/v23.0";
 
@@ -140,6 +141,26 @@ export function placeholders(text: string | null | undefined): string[] {
 
 export function render(text: string | null | undefined, vars: Record<string, string>): string {
   return String(text ?? "").replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, k) => vars[k] ?? `{{${k}}}`);
+}
+
+/** How a sent template reads in the thread: the header in bold, then the body, with the variables filled in. */
+export function templateText(t: Pick<Tpl, "header_text" | "body_text">, vars: Record<string, string>): string {
+  return [t.header_text ? `*${render(t.header_text, vars)}*` : null, render(t.body_text, vars).replace(/\r\n/g, "\n")].filter(Boolean).join("\n");
+}
+
+type SenderAccount = { id: string; external_id: string; token_secret_name: string | null; status: string };
+export type TemplateSender = { t: Tpl & { status: string; category: string }; account: SenderAccount; inbox: WaInbox };
+
+/** An approved template with the WhatsApp number that sends it and that number's inbox (automatic notices and
+ *  follow-ups send without a person). Throws `notApproved` when Meta has not approved it. */
+export async function approvedTemplateSender(db: ReturnType<typeof serviceClient>, templateId: string, notApproved: string): Promise<TemplateSender> {
+  const { data: t } = await db.from("wa_templates").select(`${TPL_SELECT},status,category`).eq("id", templateId).single();
+  if (!t || t.status !== "approved") throw new Error(notApproved);
+  const [{ data: account }, { data: inbox }] = await Promise.all([
+    db.from("channel_accounts").select("id,external_id,token_secret_name,status").eq("id", t.channel_account_id).single(),
+    db.from("inboxes").select("id,country,brand").eq("channel_account_id", t.channel_account_id).eq("active", true).limit(1).single(),
+  ]);
+  return { t: t as TemplateSender["t"], account: account as SenderAccount, inbox: inbox as WaInbox };
 }
 
 export type VarSpec = { key: string; label: string; kind: "text" | "media" | "coupon" | "datetime" | "number"; optional?: boolean };
