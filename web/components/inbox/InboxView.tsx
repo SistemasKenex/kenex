@@ -341,12 +341,14 @@ export function InboxView() {
     counts.reload();
   };
 
-  // Advisors (Gabriel, 9-dic): only «Mías» and «Sin asignar» (their queue). «IA» and «Esperan asesor» are for
+  // Advisors (Gabriel, 9-dic): «Mías», «Por responder» and «Sin asignar» (their queue). «IA» and «Esperan asesor» are for
   // supervisors and admins; for an advisor «Esperan asesor» is the same as «Mías».
   const advisorView = s.status === 'ready' && !s.canSupervise;
   const tabs: [InboxTab, string, number][] = advisorView
     ? [
         ['mine', 'Mías', counts.data?.mine ?? 0],
+        // Gabriel, 9-dic: mine still waiting for the advisor's answer
+        ['todo', 'Por responder', counts.data?.todo ?? 0],
         ['unassigned', 'Sin asignar', counts.data?.unassigned ?? 0],
       ]
     : [
