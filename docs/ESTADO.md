@@ -10,6 +10,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic, madrugada: Configuración → Conexiones (0476, 39ecf24, publicado)
+- /configuracion, solo admin: WhatsApp (estado en Meta, calidad, nombre visible, apps suscritas, actividad 24 h),
+  otros canales y webhook, Odoo/Shopify/Cashea/cola de pedidos/BCV/IA. RPC `integrations_overview` + Edge Function
+  `integrations-check` (JWT, prueba en vivo, solo lectura). Verificado con Playwright: todo responde; el asesor no ve el menú.
+- Prueba en el WhatsApp de Gabriel (conversación #2043, Cubitt): saludo + 3 fichas de producto (botón «Agregar al carrito»)
+  + foto de guía MRW, todos entregados y leídos.
+
 ### 8-dic, medianoche: pedido de la ficha → detalle completo; Etapas con cerradas juntas (0475, 123b8a2, publicado)
 - Inbox: clic en el pedido de la ficha abre el panel de /pedidos (OrderDrawer reutilizado; commerce-lookup order_detail
   acepta `ref` + `conversation_id`; fuera de la cola se lee en vivo verificando la conversación por RLS).
