@@ -10,6 +10,12 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 8-dic, medianoche: pedido de la ficha → detalle completo; Etapas con cerradas juntas (0475, 123b8a2, publicado)
+- Inbox: clic en el pedido de la ficha abre el panel de /pedidos (OrderDrawer reutilizado; commerce-lookup order_detail
+  acepta `ref` + `conversation_id`; fuera de la cola se lee en vivo verificando la conversación por RLS).
+- Pedidos y postventa: Escalada (3) → Respondida (4) → Resuelta (5). El tablero siempre pone las cerradas al final, con
+  línea divisoria, borde punteado y etiqueta «Cerrada».
+
 ### 8-dic, 11:30 p. m.: WhatsApp de Cubitt VE y Casio VE ACTIVO en Kenex (0474) + Pedidos publicado
 - **Pedido de Gabriel:** Mercately detuvo sus flujos; activar WhatsApp de Cubitt VE y Casio VE, que Nova responda, revisar
   la entrada de mensajes y leads, y publicar todo en `main`.
