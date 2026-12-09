@@ -39,6 +39,7 @@ const STAGE_HINT: Record<string, string> = {
   confirmed: 'Confirmado en Odoo, sin despacho creado',
   preparing: 'Despacho creado, todavía no sale del almacén',
   shipped_today: 'Salieron hoy con guía',
+  notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
   stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
 };
 const STAGE_PILL: Record<OrderStage, string> = {
@@ -70,6 +71,7 @@ const TABS: { key: OrderStageFilter; label: string }[] = [
   { key: 'preparing', label: STAGE_LABEL.preparing },
   { key: 'shipped_today', label: 'Listos hoy' },
   { key: 'shipped', label: 'Enviados' },
+  { key: 'notified', label: 'Con aviso MRW' },
   { key: 'cancelled', label: 'Cancelados' },
   { key: 'stale', label: 'Más de 7 días' },
 ];
@@ -267,6 +269,7 @@ export function PedidosView() {
                         <>
                           <div>{r.agency ?? '—'}</div>
                           <div className="faint oq-small">{[r.tracking_code, r.tracking_status].filter(Boolean).join(' · ')}</div>
+                          <NoticePill r={r} />
                         </>
                       ) : r.dispatch_name ? (
                         <span className="faint">{r.tracking_status ?? 'Pendiente'} · sin agencia</span>
@@ -510,6 +513,29 @@ export function OrderDrawer({
           ) : null}
         </div>
       </aside>
+    </div>
+  );
+}
+
+const NOTICE_PILL: Record<string, { label: string; cls: string }> = {
+  pending: { label: 'Aviso: esperando guía', cls: 'warn' },
+  sent: { label: 'Aviso enviado', cls: 'info' },
+  delivered: { label: 'Aviso entregado', cls: 'info' },
+  read: { label: 'Aviso leído', cls: 'ok' },
+  failed: { label: 'Aviso falló', cls: 'bad' },
+  skipped: { label: 'Aviso no enviado', cls: 'line' },
+};
+/** Shipping notice of the order (0492): sent / delivered / read / failed, and whether the customer answered. */
+function NoticePill({ r }: { r: OrderQueueRow }) {
+  if (!r.notice_status) return null;
+  const p = NOTICE_PILL[r.notice_status] ?? { label: r.notice_status, cls: 'line' };
+  return (
+    <div className="oq-small" style={{ marginTop: 2 }} title={`Aviso de envío por WhatsApp${r.notice_guide ? ` con la guía ${r.notice_guide}` : ''} · ${dateTime(r.notice_at)}`}>
+      <span className={`pill ${p.cls}`}>
+        <Icon name="wa" size="xs" />
+        {p.label}
+      </span>
+      {r.notice_replied ? <span className="pill ok" style={{ marginLeft: 4 }}>Respondió</span> : null}
     </div>
   );
 }

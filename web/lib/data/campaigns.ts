@@ -166,8 +166,27 @@ export const submitTemplate = (country: string, channelAccountId: string, templa
   invoke<{ id: string; status: string }>({ action: 'submit', country, channel_account_id: channelAccountId, template });
 export const deleteTemplate = (id: string) => invoke<{ ok: true }>({ action: 'delete', id });
 export const testTemplate = (id: string, phone: string, variables: Record<string, string>) => invoke<{ ok: true }>({ action: 'test', id, phone, variables });
-export const sendTemplateInConversation = (conversationId: string, id: string, variables: Record<string, string>) =>
-  invoke<{ ok: true }>({ action: 'send_conversation', conversation_id: conversationId, id, variables });
+/** Template from a conversation (0494): to the lead's WhatsApp, or to `phone`; from web chat it opens / continues that number's WhatsApp. */
+export const sendTemplateInConversation = (conversationId: string, id: string, variables: Record<string, string>, phone?: string | null) =>
+  invoke<{ ok: true; conversation_id: string; moved: boolean }>({ action: 'send_conversation', conversation_id: conversationId, id, variables, ...(phone ? { phone } : {}) });
+
+/** Values of the template variables kept in the lead's card (Variables tab, 0494), by template id. */
+export async function fetchContactTemplateVars(contactId: string): Promise<Record<string, Record<string, string>>> {
+  const { data, error } = await db().from('contact_template_vars').select('template_id,vars').eq('contact_id', contactId);
+  if (error) throw error;
+  return Object.fromEntries(((data ?? []) as { template_id: string; vars: Record<string, string> }[]).map((r) => [r.template_id, r.vars ?? {}]));
+}
+export async function saveContactTemplateVars(contactId: string, templateId: string, vars: Record<string, string>, userId: string | null): Promise<void> {
+  const { error } = await db()
+    .from('contact_template_vars')
+    .upsert({ contact_id: contactId, template_id: templateId, vars, updated_by: userId, updated_at: new Date().toISOString() });
+  if (error) throw error;
+}
+/** First values for a template with nothing saved: the customer's first name in a greeting {{1}}. */
+export function defaultVars(t: WaTemplate, contactName: string | null | undefined): Record<string, string> {
+  const first = (contactName ?? '').trim().split(/\s+/)[0] ?? '';
+  return Object.fromEntries(placeholders(t.body_text).map((k, i) => [k, i === 0 && /^\s*(hola|buen[oa]s?|estimad|saludos|hey)\b[^{]{0,12}\{\{1\}\}/i.test(t.body_text) ? first : '']));
+}
 
 /** Placeholders in order: {{1}}, {{2}}… (or the names of a named template). */
 export function placeholders(text: string | null | undefined): string[] {

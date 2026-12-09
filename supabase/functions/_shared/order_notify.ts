@@ -6,6 +6,7 @@ import { DispatchLabels } from "./dispatch_label.ts";
 import type { OdooCommerce } from "./odoo.ts";
 import { rpc, serviceClient } from "./supa.ts";
 import { render, sendTemplate, TPL_SELECT, type Tpl } from "./campaigns.ts";
+import { ensureWaConversation } from "./wa_conversation.ts";
 
 type Cand = {
   key: string; country: string; brand: string; odoo_id: number | null; odoo_name: string | null; channel: string | null;
@@ -29,40 +30,6 @@ export function guideNumber(ocr: string | null, trackingCode: string | null): st
   const odooMrw = MRW_NUMBER.test(t) ? t : null;
   if (ocr && MRW_NUMBER.test(ocr)) return !odooMrw || odooMrw === ocr ? ocr : null; // photo and Odoo disagree: hold it
   return odooMrw;
-}
-
-async function ensureConversation(c: Cand, accountId: string, inbox: { id: string; country: string; brand: string }, waId: string) {
-  const db = serviceClient();
-  let contactId: string;
-  const { data: ident } = await db.from("contact_identities").select("contact_id").eq("channel_account_id", accountId).eq("external_id", waId).maybeSingle();
-  if (ident) contactId = ident.contact_id;
-  else {
-    const { data: same } = await db.from("contacts").select("id").eq("country", inbox.country).eq("phone_e164", c.phone_e164).is("merged_into", null)
-      .order("created_at", { ascending: true }).limit(1).maybeSingle();
-    if (same) contactId = same.id;
-    else {
-      const { data: ct, error } = await db.from("contacts").insert({ country: inbox.country, name: c.customer_name, phone_e164: c.phone_e164, attrs: { source: "order_notice" } })
-        .select("id").single();
-      if (error) throw new Error(`contact: ${error.message}`);
-      contactId = ct.id;
-    }
-    const { error: e2 } = await db.from("contact_identities").insert({ contact_id: contactId, channel_account_id: accountId, external_id: waId, verified_level: 1 });
-    if (e2 && !/duplicate/.test(e2.message)) throw new Error(`identity: ${e2.message}`);
-  }
-  // an open conversation of the customer: the notice goes there and it stays as it is
-  const { data: open } = await db.from("conversations").select("id").eq("contact_id", contactId).eq("inbox_id", inbox.id).neq("status", "resolved")
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (open) return { contactId, conversationId: open.id as string, created: false };
-  const { data: stage } = await db.from("pipeline_stages").select("id, pipeline:pipelines!inner(country,vertical)").eq("key", "answered")
-    .eq("pipeline.country", inbox.country).eq("pipeline.vertical", "info").limit(1).maybeSingle();
-  const now = new Date().toISOString();
-  const { data: conv, error } = await db.from("conversations").insert({
-    country: inbox.country, brand: inbox.brand, inbox_id: inbox.id, contact_id: contactId, channel_kind: "whatsapp", handled_by: "ai",
-    vertical: "info", stage_id: stage?.id ?? null, stage_entered_at: now, stage_actor: "rule", status: "resolved", resolved_at: now,
-    summary: `Aviso de envío por MRW del pedido ${c.odoo_name ?? ""}`.trim(), labels: c.key.startsWith("test:") ? ["test"] : [],
-  }).select("id").single();
-  if (error) throw new Error(`conversation: ${error.message}`);
-  return { contactId, conversationId: conv.id as string, created: true };
 }
 
 export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolean; limit?: number; budgetMs?: number; testPhone?: string } = {}) {
@@ -127,14 +94,17 @@ export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolea
       let conv: { contactId: string; conversationId: string } | null = null;
       let messageId: string | null = null;
       try {
-        conv = await ensureConversation(c, entry.account.id, entry.inbox, waId);
+        conv = await ensureWaConversation(entry.account.id, entry.inbox, waId, {
+          closed: true, contactName: c.customer_name, summary: `Aviso de envío por MRW del pedido ${c.odoo_name ?? ""}`.trim(),
+          labels: c.key.startsWith("test:") ? ["test"] : [],
+        });
         const body = [entry.t.header_text ? `*${render(entry.t.header_text, vars)}*` : null, render(entry.t.body_text, vars).replace(/\r\n/g, "\n")].filter(Boolean).join("\n");
         const { data: msg } = await db.from("messages").insert({
           conversation_id: conv.conversationId, country: c.country, direction: "out", author_type: "system", kind: "template", body,
           payload: { template: entry.t.name, template_id: entry.t.id, variables: vars, notice: "shipped_mrw", order: c.odoo_name }, external_id: wamid, delivery_status: "sent",
         }).select("id").single();
         messageId = msg?.id ?? null;
-        if (c.odoo_name) await rpc("motor_link_order_auto", { p_conversation_id: conv.conversationId, p_ref: c.odoo_name, p_odoo_order_id: c.odoo_id, p_summary: { notice: "shipped_mrw" } }).catch(() => {});
+        if (c.odoo_name && !test) await rpc("motor_link_order_auto", { p_conversation_id: conv.conversationId, p_ref: c.odoo_name, p_odoo_order_id: c.odoo_id, p_summary: { notice: "shipped_mrw" } }).catch(() => {});
       } catch (e) {
         console.error("order_notify conversation:", c.key, (e as Error).message);
       }

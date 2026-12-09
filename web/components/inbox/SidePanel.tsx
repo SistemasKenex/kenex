@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Chan, ErrorState, Loading, useToast } from '../ui';
 import { CartBlock } from './CartBlock';
 import { OrderLinker } from './OrderLinker';
+import { TemplateVarsTab } from './TemplateVarsTab';
 import { OrderDrawer } from '../pedidos/PedidosView';
 import { ContactCard, ConversationLabelsEditor, ConversationMetaEditor, MemoryBlock, removeProduct } from './ContactCard';
 import { LabelChip, useLabelDefs } from '../LabelChip';
@@ -54,10 +55,10 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
   // Pedidos tab first when the conversation is about an order or the contact has orders; the choice resets per conversation
   const [tabSel, setTabSel] = useState<{
     id: string;
-    tab: 'pedidos' | 'info';
+    tab: 'pedidos' | 'info' | 'vars';
   } | null>(null);
   const tab = tabSel?.id === conv.id ? tabSel.tab : conv.vertical === 'pedidos' || (orders.data?.length ?? 0) > 0 ? 'pedidos' : 'info';
-  const setTab = (t: 'pedidos' | 'info') => setTabSel({ id: conv.id, tab: t });
+  const setTab = (t: 'pedidos' | 'info' | 'vars') => setTabSel({ id: conv.id, tab: t });
 
   if (!contactId) return <div className="sb faint">Conversación sin contacto asociado.</div>;
   const c = panel.data?.contact;
@@ -87,7 +88,13 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
           <Icon name="user" size="sm" />
           Info
         </button>
+        <button aria-pressed={tab === 'vars'} onClick={() => setTab('vars')}>
+          <Icon name="key" size="sm" />
+          Variables
+        </button>
       </div>
+
+      {tab === 'vars' ? <TemplateVarsTab conv={conv} /> : null}
 
       {tab === 'pedidos' ? (
         <>
@@ -220,7 +227,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
             ) : null}
           </div>
         </>
-      ) : (
+      ) : tab === 'info' ? (
         <>
           <div className="sb">
             <div className="sb-h">
@@ -366,7 +373,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
             )}
           </div>
         </>
-      )}
+      ) : null}
       {openOrder?.conv === conv.id ? (
         <OrderDrawer
           lookup={{ ref: openOrder.o.ref, conversationId: conv.id, cashea: openOrder.o.cashea?.order ?? null }}

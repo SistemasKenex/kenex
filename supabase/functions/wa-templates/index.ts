@@ -3,9 +3,11 @@
 //   {action:"submit", country?, channel_account_id, template}  → plantillas.create: new template to Meta for review
 //   {action:"delete", id}                                      → plantillas.delete: delete it in Meta (and here)
 //   {action:"test", id, phone, variables}                      → plantillas.create or campanas.create: one test send to a number
-//   {action:"send_conversation", conversation_id, id, variables} → plantillas.send: template in a conversation whose 24 h window closed
+//   {action:"send_conversation", conversation_id, id, variables, phone?} → plantillas.send: template from any conversation to the
+//     lead's WhatsApp or another number; from web chat (or another number) it goes to / opens that number's WhatsApp conversation (0494)
 import { json, preflight } from "../_shared/http.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
+import { ensureWaConversation, waDigits } from "../_shared/wa_conversation.ts";
 import { deleteTemplate, missingVars, type NewButton, type NewTemplate, placeholders, render, sendTemplate, submitTemplate, syncTemplates, TPL_SELECT, type Tpl } from "../_shared/campaigns.ts";
 
 class HttpError extends Error {
@@ -184,34 +186,77 @@ Deno.serve(async (req) => {
     if (body.action === "send_conversation") {
       if (!UUID.test(String(body.conversation_id ?? "")) || !UUID.test(String(body.id ?? ""))) throw new HttpError(400, "Datos incompletos");
       // visibility of the conversation through RLS (the caller's own client)
-      const { data: conv } = await db.from("conversations").select("id,country,brand,contact_id,inbox_id,channel_kind").eq("id", body.conversation_id).maybeSingle();
+      const { data: conv } = await db.from("conversations").select("id,country,brand,contact_id,inbox_id,channel_kind,vertical,stage_id").eq("id", body.conversation_id).maybeSingle();
       if (!conv) throw new HttpError(404, "No ves esa conversación");
-      if (conv.channel_kind !== "whatsapp") throw new HttpError(400, "Las plantillas son solo de WhatsApp");
       await need(db, conv.country, "plantillas", ["send"]);
       await need(db, conv.country, "conversaciones", ["edit"]);
-      const { data: inbox } = await svc.from("inboxes").select("channel_account_id").eq("id", conv.inbox_id).single();
       const { data: t } = await svc.from("wa_templates").select(TPL_COLS).eq("id", body.id).maybeSingle();
-      if (!t || t.channel_account_id !== inbox!.channel_account_id) throw new HttpError(400, "Esa plantilla es de otro número");
+      if (!t || t.country !== conv.country || (conv.brand && t.brand !== conv.brand)) throw new HttpError(400, "Esa plantilla es de otra marca");
       if (t.status !== "approved") throw new HttpError(400, "La plantilla no está aprobada por Meta");
-      const { data: optout } = await svc.from("consents").select("status").eq("contact_id", conv.contact_id).eq("purpose", "marketing")
-        .order("created_at", { ascending: false }).limit(1).maybeSingle();
-      if (t.category === "marketing" && optout?.status === "opted_out") throw new HttpError(409, "El cliente se dio de baja de las promociones: usa una plantilla de servicio");
       const vars = cleanVars(body.variables);
       const miss = missingVars(t as Tpl, vars);
       if (miss.length) throw new HttpError(400, `Falta: ${miss.join(", ")}`);
-      const [{ data: account }, { data: ident }] = await Promise.all([
+      const [{ data: account }, { data: inbox }, { data: srcInbox }, { data: contact }] = await Promise.all([
         svc.from("channel_accounts").select("id,external_id,token_secret_name,status").eq("id", t.channel_account_id).single(),
-        svc.from("contact_identities").select("external_id").eq("contact_id", conv.contact_id).eq("channel_account_id", t.channel_account_id).maybeSingle(),
+        svc.from("inboxes").select("id,country,brand").eq("channel_account_id", t.channel_account_id).eq("active", true).limit(1).single(),
+        svc.from("inboxes").select("channel_account_id").eq("id", conv.inbox_id).single(),
+        svc.from("contacts").select("phone_e164,name").eq("id", conv.contact_id).maybeSingle(),
       ]);
-      if (!ident) throw new HttpError(400, "El cliente no tiene WhatsApp en ese número");
-      const wamid = await sendTemplate(account!, ident.external_id, t as Tpl, vars);
-      const text = [t.header_text ? `*${render(t.header_text, vars)}*` : null, render(t.body_text, vars)].filter(Boolean).join("\n");
+      if (!account || account.status !== "active" || !inbox) throw new HttpError(409, "El número de WhatsApp de la marca no está activo");
+      let ident: { external_id: string } | null = null;
+      if (conv.channel_kind === "whatsapp" && srcInbox?.channel_account_id === t.channel_account_id) {
+        const { data } = await svc.from("contact_identities").select("external_id").eq("contact_id", conv.contact_id).eq("channel_account_id", t.channel_account_id).maybeSingle();
+        ident = data;
+      }
+      const waId = body.phone ? waDigits(body.phone) : (ident?.external_id ?? waDigits(contact?.phone_e164));
+      if (!waId) throw new HttpError(400, body.phone ? "Ese número no es válido (+58 412 1234567)" : "El lead no tiene número de WhatsApp: escríbelo");
+      // same conversation when it is this lead's WhatsApp in this number; otherwise the conversation of that number
+      let targetId = conv.id as string;
+      let contactId = conv.contact_id as string;
+      if (!(ident && ident.external_id === waId)) {
+        let stageId: string | null = null;
+        if (conv.stage_id) {
+          const { data: st } = await svc.from("pipeline_stages").select("id,kind").eq("id", conv.stage_id).maybeSingle();
+          if (st?.kind === "open") stageId = st.id;
+        }
+        const r = await ensureWaConversation(account.id, inbox, waId, {
+          vertical: conv.vertical, stageId, assignee: uid, contactName: contact?.name ?? null,
+          summary: conv.channel_kind === "webchat" ? "Sigue por WhatsApp desde el chat web" : null,
+        });
+        targetId = r.conversationId;
+        contactId = r.contactId;
+      }
+      const { data: optout } = await svc.from("consents").select("status").eq("contact_id", contactId).eq("purpose", "marketing")
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (t.category === "marketing" && optout?.status === "opted_out") throw new HttpError(409, "El cliente se dio de baja de las promociones: usa una plantilla de servicio");
+      const wamid = await sendTemplate(account, waId, t as Tpl, vars);
+      const text = [t.header_text ? `*${render(t.header_text, vars)}*` : null, render(t.body_text, vars).replace(/\r\n/g, "\n")].filter(Boolean).join("\n");
       const { data: msg, error } = await svc.from("messages").insert({
-        conversation_id: conv.id, country: conv.country, direction: "out", author_type: "user", author_id: uid, kind: "template",
-        body: text, payload: { template: t.name, language: t.language, template_id: t.id, variables: vars }, external_id: wamid, delivery_status: "sent",
+        conversation_id: targetId, country: conv.country, direction: "out", author_type: "user", author_id: uid, kind: "template",
+        body: text, payload: { template: t.name, language: t.language, template_id: t.id, variables: vars, ...(targetId !== conv.id ? { from_conversation: conv.id } : {}) },
+        external_id: wamid, delivery_status: "sent",
       }).select("id").single();
       if (error) throw new Error(error.message);
-      return json(req, { ok: true, message_id: msg.id });
+      // the values stay in the lead's card (Variables tab), for this lead and for the one who received it
+      const now = new Date().toISOString();
+      const rows = [...new Set([conv.contact_id as string, contactId])].map((c) => ({ contact_id: c, template_id: t.id, vars, updated_by: uid, updated_at: now }));
+      const { error: ve } = await svc.from("contact_template_vars").upsert(rows);
+      if (ve) console.error("template vars:", ve.message);
+      if (targetId !== conv.id) {
+        // orders of the origin follow the lead to WhatsApp; a note in the origin says where it went
+        const { data: links } = await svc.from("conversation_orders").select("ref,odoo_order_id,summary").eq("conversation_id", conv.id);
+        if (links?.length) {
+          const { error: le } = await svc.from("conversation_orders")
+            .upsert(links.map((l) => ({ ...l, conversation_id: targetId, linked_by: uid, source: "manual" })), { onConflict: "conversation_id,ref", ignoreDuplicates: true });
+          if (le) console.error("copy orders:", le.message);
+        }
+        const { error: ne } = await svc.from("messages").insert({
+          conversation_id: conv.id, country: conv.country, direction: "out", author_type: "user", author_id: uid, kind: "note", is_private: true,
+          body: `Plantilla «${t.name}» enviada por WhatsApp al +${waId}. La conversación sigue allí.`, payload: { moved_to: targetId },
+        });
+        if (ne) console.error("origin note:", ne.message);
+      }
+      return json(req, { ok: true, message_id: msg.id, conversation_id: targetId, moved: targetId !== conv.id });
     }
 
     return json(req, { error: "acción desconocida" }, 400);

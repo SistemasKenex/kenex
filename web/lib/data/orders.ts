@@ -5,7 +5,7 @@
 import { supabase } from '../supabase/client';
 
 export type OrderStage = 'missing' | 'draft' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
-export type OrderStageFilter = 'pending' | 'stale' | 'shipped_today' | 'all' | OrderStage;
+export type OrderStageFilter = 'pending' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
 
 export interface OrderQueueRow {
   key: string;
@@ -43,6 +43,12 @@ export interface OrderQueueRow {
   conversation_status: string | null;
   assignee_name: string | null;
   synced_at: string;
+  /** shipping notice with the MRW guide (0492–0494) */
+  notice_status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed' | 'skipped' | null;
+  notice_at: string | null;
+  notice_guide: string | null;
+  notice_conversation_id: string | null;
+  notice_replied: boolean | null;
 }
 
 export interface OrderStageCount {

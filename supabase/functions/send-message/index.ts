@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
   if (!convId) return json(req, { error: "Falta la conversación" }, 400);
 
   // RLS: if the user cannot see it, this returns nothing.
-  const { data: conv } = await db.from("conversations").select("id,country,channel_kind,inbox_id").eq("id", convId).maybeSingle();
+  const { data: conv } = await db.from("conversations").select("id,country,channel_kind,inbox_id,window_expires_at").eq("id", convId).maybeSingle();
   if (!conv) return json(req, { error: "No tienes acceso a esta conversación" }, 403);
 
   if (body.action === "upload_url") {
@@ -69,6 +69,12 @@ Deno.serve(async (req) => {
     if (info.bytes <= 0) return json(req, { error: "La imagen está vacía." }, 400);
     if (info.bytes > MEDIA_LIMITS.image.maxBytes) return json(req, { error: "La imagen pesa más de 8 MB." }, 413);
     image = { path, ...info };
+  }
+
+  // 0494: outside the 24 h window WhatsApp and Instagram only take an approved template (wa-templates); it opens again when the
+  // customer writes (window_expires_at = last message of the customer + 24 h, trigger in the database)
+  if (conv.channel_kind !== "webchat" && !(conv.window_expires_at && Date.parse(conv.window_expires_at) > Date.now())) {
+    return json(req, { error: "La ventana de 24 h está cerrada: solo se puede enviar una plantilla aprobada. Se abre otra vez cuando el cliente escriba." }, 409);
   }
 
   if (conv.channel_kind !== "webchat") {

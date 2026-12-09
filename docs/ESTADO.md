@@ -10,6 +10,28 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic, 5 a. m.: ventana de 24 h, plantillas con «/», Variables, fichas completadas, avisos ENCENDIDOS (0494)
+- **Aviso de envío MRW ENCENDIDO** (Gabriel: «sí, enciéndelo, a partir de hoy»): `start_at` = 9-dic 00:00 VET. En Pedidos
+  cada pedido muestra «Aviso enviado / entregado / leído / falló» y si respondió; chip «Con aviso MRW» (`orders_queue` con
+  `notice_*` y `p_stage='notified'`).
+- **Ventana de 24 h**: `window_expires_at` nunca se llenaba (la web la daba por abierta). Ahora lo pone un trigger
+  (`last_inbound_at + 24 h`, WhatsApp e Instagram); sin mensaje del cliente = cerrada. Bloqueo en tres capas: web (compositor
+  solo notas + botón «Enviar plantilla»), `send-message` (409) y `motor_outbox_enqueue` (excepción si no es plantilla). Si
+  el cliente escribe se abre sola. Una conversación cerrada donde se mandó una plantilla en los últimos 15 días se reabre
+  cuando el cliente responde (`motor_notice_conversation`).
+- **Fichas completadas con el pedido**: `kenex_meta.fill_contact_from_orders` llena solo lo vacío (teléfono, nombre, correo,
+  cédula) desde el pedido ligado; trigger en `conversation_orders` (excepto conversaciones `test`). Relleno inicial: 748 fichas;
+  736 leads de chat web con pedido ya tienen teléfono. Se revirtieron 26 contactos de conversaciones de prueba.
+- **Variables** (pestaña nueva de la ficha, `TemplateVarsTab`): campos de cada plantilla aprobada de la marca, guardados en
+  `contact_template_vars`; el aviso de envío y cada plantilla enviada dejan ahí sus valores.
+- **«/» en el compositor**: debajo de las respuestas rápidas salen las plantillas aprobadas de WhatsApp; al elegir una se abre
+  `SendTemplateModal` con las variables de la ficha y el número de destino. Desde chat web (u otro número) `wa-templates
+  send_conversation` (con `phone`) abre o sigue la conversación de WhatsApp de ese número (`_shared/wa_conversation.ts`), se
+  la asigna al asesor, copia los pedidos ligados y deja una nota en el origen. Probado a +14075332480.
+- **403 de widget-listar-tickets**: el widget de BoostyDesk solo autoriza `kenex.vercel.app`; en local respondía 403. Kenex ya
+  no lo carga fuera de producción. **Pendiente con Gabriel**: esa llave del widget está a nombre del cliente Grupo Rower en
+  BoostyDesk (los tickets de Kenex quedan como de Rower).
+
 ### 9-dic, mañana: plantillas de todos los tipos + aviso de envío MRW (0491–0493, publicado, aviso APAGADO)
 - **Plantillas de todos los tipos** (Gabriel: «todas las disponibles en Meta se pueden crear en la plataforma»). El editor de
   /plantillas tiene tres tipos: *Estándar* (encabezado texto, imagen, video, documento o ubicación; botones respuesta, enlace

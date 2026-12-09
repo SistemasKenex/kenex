@@ -12,6 +12,8 @@ export const BOOSTY_SLOT_ID = 'boosty-ticket-slot';
 
 export function BoostySupport({ name, email, ready }: { name: string | null; email: string | null; ready: boolean }) {
   useEffect(() => {
+    // the widget only authorizes kenex.vercel.app: elsewhere (local, previews) it answers 403 on every page
+    if (location.hostname !== 'kenex.vercel.app') return;
     if (!ready || !email || document.querySelector(`script[src="${SRC}"]`)) return;
     const s = document.createElement('script');
     s.src = SRC;
