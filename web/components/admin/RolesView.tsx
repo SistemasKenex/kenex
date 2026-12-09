@@ -264,7 +264,7 @@ function Etiquetas() {
         <div style={{ flex: 1 }}>
           <h3 style={{ margin: 0, fontSize: 14 }}>Etiquetas de conversación</h3>
           <p className="faint" style={{ margin: '2px 0 0', fontSize: 12.5 }}>
-            Dividen un mismo embudo (p. ej. Postventa: Cashea, Web / WhatsApp, Al mayor). Si a una persona le pones etiquetas en Usuarios, solo ve las conversaciones con esas
+            Dividen un mismo embudo (p. ej. por canal de venta: Cashea, Shopify, Odoo; o Al mayor). Si a una persona le pones etiquetas en Usuarios, solo ve las conversaciones con esas
             etiquetas.
           </p>
         </div>

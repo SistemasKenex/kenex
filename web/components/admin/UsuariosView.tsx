@@ -58,7 +58,7 @@ export function ScopeEditor({ scope, onChange, disabled, labelDefs, isAdminRole 
       <ChipSet label="Embudos" all="Todos los embudos" items={VERTICALS.map((v) => ({ key: v, node: VERTICAL_LABEL[v] }))} value={scope.verticals} onChange={(v) => onChange({ ...scope, verticals: v.length === VERTICALS.length ? [] : v })} disabled={disabled} />
       {labelDefs.filter((d) => d.active).length ? (
         <ChipSet
-          label="Etiquetas"
+          label="Canal de venta y etiquetas"
           all="Todas"
           items={labelDefs.filter((d) => d.active).map((d) => ({ key: d.key, node: <LabelChip def={d} /> }))}
           value={scope.labels}
@@ -67,7 +67,7 @@ export function ScopeEditor({ scope, onChange, disabled, labelDefs, isAdminRole 
         />
       ) : null}
       <p className="faint" style={{ fontSize: 12, margin: '-2px 0 10px' }}>
-        Ve y recibe solo las conversaciones de esas marcas, embudos y etiquetas (más las que tenga asignadas). Con etiquetas, solo las que llevan alguna de ellas.
+        Ve y recibe solo las conversaciones de esas marcas, embudos y etiquetas (más las que tenga asignadas). Con canal de venta (Shopify, Odoo, Cashea) o etiquetas, el reparto solo le asigna las que llevan alguna de ellas o las que aún no tienen pedido ligado.
       </p>
     </>
   );

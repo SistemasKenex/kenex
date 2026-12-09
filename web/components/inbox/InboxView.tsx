@@ -288,7 +288,10 @@ export function InboxView() {
   }, [sheet]);
   const patchSelected = (patch: Partial<ConversationListItem>) => {
     if (!selected) return;
-    list.setItems((items) => items.map((x) => (x.id === selected.id ? { ...x, ...patch } : x)));
+    list.setItems((items) => {
+      const next = items.map((x) => (x.id === selected.id ? { ...x, ...patch } : x));
+      return patch.last_message_at ? next.sort(byRecent) : next;
+    });
     setSelConv((c) => (c && c.id === selected.id ? { ...c, ...patch } : c));
     counts.reload();
   };

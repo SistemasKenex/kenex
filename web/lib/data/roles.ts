@@ -40,7 +40,8 @@ export const LABEL_COLOR_NAME: Record<LabelColor, string> = {
 };
 export const AUTO_RULE_LABEL: Record<string, string> = {
   cashea: 'Automática: pedido pagado con Cashea',
-  web: 'Automática: pedido de la tienda web o WhatsApp',
+  web: 'Automática: pedido de la tienda Shopify (SCU/SCA)',
+  odoo: 'Automática: pedido creado en Odoo por un asesor (WhatsApp, corporativo, Mercado Libre)',
   mayor: 'Automática: compra al mayor (más de 20 unidades por producto)',
 };
 

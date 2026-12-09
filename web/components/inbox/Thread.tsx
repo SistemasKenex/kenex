@@ -338,7 +338,11 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       if (mode === 'note') {
         if (!s.userId) throw new Error('Sin sesión');
         await addNote(conv, s.userId, t);
-      } else await sendReply(conv.id, t);
+      } else {
+        await sendReply(conv.id, t);
+        // the conversation goes to the top of the list right away (Gabriel, 9-dic); realtime confirms it after
+        onChanged({ last_message_at: new Date().toISOString(), last_message_preview: t.slice(0, 140), last_message_author_type: 'user', last_message_direction: 'out' });
+      }
       setText('');
       stickBottom.current = true;
       catchUp();
