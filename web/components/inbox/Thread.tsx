@@ -690,7 +690,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             </button>
             <span className="sp" />
             <span className="hints">
-              <kbd>/</kbd> respuestas rápidas · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> enviar
+              <kbd>/</kbd> respuestas rápidas · <kbd>Enter</kbd> enviar · <kbd>Shift</kbd>+<kbd>Enter</kbd> nueva línea
             </span>
           </div>
           {qr.menu}
@@ -765,7 +765,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (qr.onKeyDown(e)) return;
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                // Enter sends, Shift+Enter is a new line (Gabriel, 9-dic); not while composing an accent/IME character
+                if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
                   if (dictating) return;
                   e.preventDefault();
                   send();
@@ -937,9 +938,9 @@ function NoteBox({ text, setText, onSend, sending }: { text: string; setText: (t
         placeholder="Nota interna: solo la ve el equipo."
         aria-label="Nota interna"
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+          if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            onSend();
+            if (!sending && text.trim()) onSend();
           }
         }}
       />
