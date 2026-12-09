@@ -56,6 +56,8 @@ export async function runOrderReceived(opts: { dryRun?: boolean; limit?: number;
       out.skipped++;
       continue;
     }
+    // 0505: reserve it (another run may be on the same order); test sends are recorded under their own key
+    if (!(await rpc<boolean>("motor_order_notify_claim", { p_key: c.key, p_kind: "order_received", p_country: c.country, p_brand: c.brand }))) continue;
     try {
       let entry = tpls.get(c.template_id);
       if (!entry) {
