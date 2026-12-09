@@ -1,14 +1,55 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 7-dic-2026, 10:45 p. m. Caracas. Migraciones aplicadas hasta **0467** (0440–0467 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Ver la sección «7-dic» abajo.
+Corte: 9-dic-2026, 6:30 a. m. Caracas. Migraciones aplicadas hasta **0497** (0440–0497 con `supa_sql.py` por stdin, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` 1327b18 (verificado en `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
 
-1. Leer primero «Para retomar (cierre del 7-dic, 10:45 p. m.)» justo debajo; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+1. Leer primero «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### Para retomar (cierre del 9-dic, 6:30 a. m.)
+Sesión larga por Telegram (5157–5195). Todo está publicado en `main` y aplicado en Supabase; no queda nada a medias.
+Lo hecho, de más nuevo a más viejo, está en las secciones «9-dic» de abajo. En resumen:
+- **Campañas y plantillas de WhatsApp** (0487–0493): todos los tipos de plantilla creables desde Kenex; ninguna
+  campaña a clientes enviada.
+- **Aviso de envío MRW ENCENDIDO** desde el 9-dic 00:00 (cron `kenex-order-notify` cada 2 min): manda la guía
+  leída de la foto (nunca el CS- de Cashea), solo MRW y MRW CASHEA. Crea la conversación en Información,
+  cerrada, y se reabre si el cliente responde. **Al corte no había salido ninguno real** (solo la prueba
+  `test:o:81186` a +14075332480): revisar los primeros envíos reales en Pedidos → «Con aviso MRW» y en
+  Campañas → Avisos de envío.
+- **Ventana de 24 h** real (0494), «/» con plantillas aprobadas, pestaña Variables en la ficha, fichas de chat
+  web completadas desde los pedidos.
+- **Interfaz**: menú en 5 secciones plegables, Equipo → «Reparto», BCV al pie del menú, header sin CO/PA,
+  bandejas del asesor (Mías/Sin asignar), alertas del asesor (solo sus asignadas).
+- **Lupa** con pedidos (0495, RLS por candidatos: el asesor pasó de 16–30 s a <1 s). **Excel** de Pedidos
+  por filtro. **Reparto** ordenable con filtro por persona.
+- **Configuración** → pestañas Conexiones / Alertas y SLA (0497). Popup de alertas grande y ordenable.
+
+**Abierto con Gabriel:**
+1. 242 alertas con SLA de 15 min en todas las colas; muchas de más de 1 día (chat web Casio con Elillis,
+   Cubitt con Zulay). ¿Subir el SLA de alguna cola, o cerrar/reasignar las viejas? (Se edita en Configuración →
+   Alertas y SLA.)
+2. Javier Bellingham y Génesis León no tienen marca puesta: ven las dos marcas. Kevin Bellingham ya está solo en Casio.
+3. Mercately sigue suscrito a las dos WABA: no desuscribir sin su OK. Instagram espera App Review; el nombre
+   visible de los dos números de WhatsApp sigue DECLINED en Meta.
+4. El widget de tickets de BoostyDesk queda a nombre de Grupo Rower (decisión de Gabriel: dejarlo así).
+
+**Pruebas Playwright de esta sesión** (gitignored, en `web/tests/tutoriales/out/`): `plantillas_tipos.mjs`,
+`plantillas_inbox.mjs`, `menu_inbox.mjs`, `buscador_excel.mjs`, `reparto.mjs`, `asesor_marca_alertas.mjs`,
+`alertas_config.mjs`. Se corren con `node <script> ../.env.local <carpeta-salida> [base]` contra `next dev` en
+:3108. Ocultan el overlay de Next con `nextjs-portal{display:none}`. Usan `KENEX_ADMIN_*` y `KENEX_AGENT_*`, nunca la
+cuenta de Gabriel.
+
+**Lecciones técnicas nuevas:**
+- En `search()` y otras consultas sobre muchas filas, la RLS por fila (`app.conv_ok`, `can_see_contact`) es cara
+  para el asesor. El patrón que funciona: candidatos con una función `security definer` y RLS solo sobre esos.
+- `contacts.doc_number` es una columna oculta para los roles normales: tocarla en SQL con rol `authenticated`
+  da error 42501.
+- `orders_queue` devuelve filas (setof): PostgREST corta en 1.000, así que hay que paginar con `.range()`, con
+  orden estable (`key` al final).
 
 ### 9-dic, 6:30 a. m.: Configuración con pestañas y popup de alertas ordenable (77b8b1a, 0497)
 - `admin_alert_settings(_set)`: SLA por cola (`queues.sla_first_reply_min`, vacío = 15), `watchdog_enabled/minutes`,
