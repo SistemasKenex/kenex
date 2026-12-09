@@ -10,6 +10,7 @@
 //   gaps         (admin/supervisor with the JWT: { country, brand, from, to }) → admin_kb_gaps with the caller's
 //                client (role and brand checks in the RPC) → AI grouping into topics for the knowledge base →
 //                kb_gap_insights.
+import { asyncIfAsked } from "../_shared/async_call.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { hasInternalSecret, json, preflight } from "../_shared/http.ts";
 import { rpc, serviceClient, userClient } from "../_shared/supa.ts";
@@ -21,7 +22,11 @@ const MODEL = "claude-haiku-5-5";
 const ATTRIBUTION_WINDOW_DAYS = 7;
 const MAX_CANDIDATES = 80;
 
-Deno.serve(async (req) => {
+// 0526: calls from the database answer at once and run in the background (see _shared/async_call.ts)
+const serve = (h: (req: Request) => Promise<Response>) =>
+  Deno.serve(async (req) => (await asyncIfAsked(req, h, (b) => `analytics:${String(b.action ?? b.job ?? "")}`, 400)) ?? h(req));
+
+serve(async (req) => {
   const pre = preflight(req);
   if (pre) return pre;
   if (req.method !== "POST") return json(req, { error: "Método no permitido" }, 405);

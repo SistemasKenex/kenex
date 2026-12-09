@@ -2,6 +2,7 @@
 // Auth: internal secret (nightly cron) or a user JWT with admin/supervisor role in the connection's country.
 // Body: {connection_id} | {all: true}; optional since_minutes = incremental (only products Shopify updated in that
 // window, no removal pass): cron every 5 min, plus the full pass every 30 min that also drops what left the store.
+import { asyncIfAsked } from "../_shared/async_call.ts";
 import { hasInternalSecret, json, preflight } from "../_shared/http.ts";
 import { itemToRow } from "../_shared/catalog_db.ts";
 import { fetchCatalog, ShopifyReadOnlyClient, shopifyCredentialsFromEnv, STORES } from "../_shared/shopify.ts";
@@ -54,7 +55,11 @@ async function syncConnection(conn: any, sinceMinutes: number | null) {
   return { connection_id: conn.id, brand: conn.brand, country: conn.country, fetched: seen.length, shopify_calls: client.calls, ms: Math.round(performance.now() - t0), ...fin };
 }
 
-Deno.serve(async (req) => {
+// 0526: calls from the database answer at once and run in the background (see _shared/async_call.ts)
+const serve = (h: (req: Request) => Promise<Response>) =>
+  Deno.serve(async (req) => (await asyncIfAsked(req, h, (b) => `catalog-sync:${JSON.stringify(b).slice(0, 80)}`, 400)) ?? h(req));
+
+serve(async (req) => {
   const pre = preflight(req);
   if (pre) return pre;
   if (req.method !== "POST") return json(req, { error: "Método no permitido" }, 405);

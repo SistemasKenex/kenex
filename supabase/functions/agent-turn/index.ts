@@ -1,6 +1,7 @@
 // Internal (x-kenex-secret): claims due conversations and runs one agent turn each. Called by the
 // webchat after the debounce window and by pg_cron (motor_sweep) every 10 s. Also flushes the Meta
 // outbox and pending webhook events on sweeps. Deployed with --no-verify-jwt (own secret check).
+import { asyncIfAsked } from "../_shared/async_call.ts";
 import { hasInternalSecret, json } from "../_shared/http.ts";
 import { processPendingWebhooks } from "../_shared/meta.ts";
 import { rpc } from "../_shared/supa.ts";
@@ -20,7 +21,11 @@ async function safeTurn(id: string, due: string | null): Promise<TurnSummary> {
   }
 }
 
-Deno.serve(async (req) => {
+// 0526: calls from the database answer at once and run in the background (see _shared/async_call.ts)
+const serve = (h: (req: Request) => Promise<Response>) =>
+  Deno.serve(async (req) => (await asyncIfAsked(req, h, (b) => (b.sweep ? "agent-turn:sweep" : null), 170)) ?? h(req));
+
+serve(async (req) => {
   if (req.method !== "POST") return json(req, { error: "method not allowed" }, 405);
   if (!hasInternalSecret(req)) return json(req, { error: "unauthorized" }, 401);
   const body = await req.json().catch(() => ({}));

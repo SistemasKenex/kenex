@@ -10,6 +10,7 @@
 //  · image:      {conversation_id, client_msg_id, kind:'image', storage_path, text?} (text = optional caption)
 //  · document/video (9-dic): upload_url with kind:'document'|'video'; then {conversation_id, client_msg_id, kind, storage_path,
 //                file_name?, text?}. WhatsApp only.
+import { asyncIfAsked } from "../_shared/async_call.ts";
 import { background, hasInternalSecret, json, preflight } from "../_shared/http.ts";
 import { flushOutbox } from "../_shared/meta.ts";
 import { checkInboxFile, checkUpload, INBOX_FILE_LIMITS, inboxMediaPath, isInboxMediaPath, MEDIA_LIMITS, signedUpload, storedObjectInfo } from "../_shared/media.ts";
@@ -18,7 +19,11 @@ import { serviceClient, userClient } from "../_shared/supa.ts";
 const MAX_TEXT = 4000;
 const MAX_CAPTION = 1000; // WhatsApp caption limit is 1,024
 
-Deno.serve(async (req) => {
+// 0526: calls from the database answer at once and run in the background (see _shared/async_call.ts)
+const serve = (h: (req: Request) => Promise<Response>) =>
+  Deno.serve(async (req) => (await asyncIfAsked(req, h, undefined, 60)) ?? h(req));
+
+serve(async (req) => {
   const pre = preflight(req);
   if (pre) return pre;
   if (req.method !== "POST") return json(req, { error: "Método no permitido" }, 405);

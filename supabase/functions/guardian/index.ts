@@ -11,6 +11,7 @@
 //   {action:"orders_sync", budget_ms?} → order queue (0473): online orders and dispatches of Odoo changed since the cursor,
 //                                     plus Cashea online orders not yet in Odoo. Odoo read only.
 // The mechanical checks (no answer, blocked turn, closed without answering) run in SQL: public.watchdog_sweep().
+import { asyncIfAsked } from "../_shared/async_call.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { runCampaigns, syncTemplates } from "../_shared/campaigns.ts";
 import { runOrderNotify } from "../_shared/order_notify.ts";
@@ -128,7 +129,11 @@ async function casheaSync(pages: number, days = 0, budgetMs = 110_000) {
   return report;
 }
 
-Deno.serve(async (req) => {
+// 0526: calls from the database answer at once and run in the background (see _shared/async_call.ts)
+const serve = (h: (req: Request) => Promise<Response>) =>
+  Deno.serve(async (req) => (await asyncIfAsked(req, h, (b) => `guardian:${String(b.action ?? "")}`, 400)) ?? h(req));
+
+serve(async (req) => {
   if (req.method !== "POST") return json(req, { error: "method not allowed" }, 405);
   if (!hasInternalSecret(req)) return json(req, { error: "unauthorized" }, 401);
   const body = await req.json().catch(() => ({}));
