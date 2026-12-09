@@ -16,6 +16,7 @@ import {
   fetchNewerMessages,
   moveStage,
   reassignConversation,
+  changeConversationBrand,
   releaseToAi,
   sendImageReply,
   sendReply,
@@ -43,7 +44,7 @@ interface ComposerImage {
   progress: number | null;
   failed: boolean;
 }
-import { brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel, handoffReasonLabel } from '@/lib/labels';
+import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel, handoffReasonLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
 interface Props {
@@ -265,6 +266,9 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       { assignee_user_id: userId, handled_by: 'human' },
       userId ? (userId === s.userId ? 'Ahora la atiendes tú' : `Reasignada a ${name ?? 'otro asesor'}`) : 'Devuelta a la cola',
     );
+  // 0502: a conversation of the other brand goes to that brand's round robin
+  const toBrand = (brand: string) =>
+    act(() => changeConversationBrand(conv.id, brand), { brand, assignee_user_id: null, handled_by: 'human' }, `Pasada a ${BRAND_LABEL[brand] ?? brand}: el reparto la asigna`);
   const giveBack = () => act(() => releaseToAi(conv.id), { handled_by: 'ai', ai_paused: false }, 'Devuelta a la IA');
   // «Cerrar conversación» (Gabriel, 6-dic; 0451): to the funnel's closing stage + resolved. «Reabrir» goes back.
   const closeWith = (stage: StageWithPipeline | null) =>
@@ -450,6 +454,12 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             canChange={s.can('conversaciones', 'assign') || mine}
             busy={busy}
             onPick={reassign}
+            otherBrand={
+              (s.can('conversaciones', 'assign') || mine) && conv.brand
+                ? (Object.entries(BRAND_LABEL).filter(([k]) => k !== conv.brand).map(([key, name]) => ({ key, name }))[0] ?? null)
+                : null
+            }
+            onBrand={toBrand}
           />
           {conv.vertical && vstages.length ? (
             <StagePicker stages={canClose ? vstages : vstages.filter((x) => x.kind === 'open' || x.id === cur?.id)} others={otherStages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />

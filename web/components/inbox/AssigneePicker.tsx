@@ -18,9 +18,12 @@ interface Props {
   canChange: boolean;
   busy: boolean;
   onPick: (userId: string | null, name: string | null) => void;
+  /** 0502: «Pasar a <otra marca>» (the advisor who holds it or a supervisor) */
+  otherBrand?: { key: string; name: string } | null;
+  onBrand?: (brand: string) => void;
 }
 
-export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine, canChange, busy, onPick }: Props) {
+export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine, canChange, busy, onPick, otherBrand, onBrand }: Props) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<TransferTarget[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -139,6 +142,20 @@ export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine,
               <button type="button" role="menuitem" onClick={() => pick(null, null)} title="Queda sin asesor; el reparto automático la asigna a quien siga">
                 <Icon name="inbox" size="xs" />
                 <span className="lb">Devolver a la cola</span>
+              </button>
+            </>
+          ) : null}
+          {otherBrand && onBrand ? (
+            <>
+              <div className="sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => (setOpen(false), onBrand(otherBrand.key))}
+                title={`Es de ${otherBrand.name}: sale de tus conversaciones y el reparto de ${otherBrand.name} la asigna`}
+              >
+                <Icon name="swap" size="xs" />
+                <span className="lb">Pasar a {otherBrand.name}</span>
               </button>
             </>
           ) : null}

@@ -275,6 +275,12 @@ export async function reassignConversation(id: string, userId: string | null): P
   const { error } = await supabase().rpc('reassign_conversation', { p_conversation_id: id, p_user_id: userId as string /* null = back to the queue */ });
   if (error) throw error;
 }
+/** «Pasar a la otra marca» (0502): leaves the advisor and goes to the round robin of that brand. */
+export async function changeConversationBrand(id: string, brand: string): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- function newer than the generated types
+  const { error } = await (supabase() as any).rpc('conversation_change_brand', { p_conversation_id: id, p_brand: brand });
+  if (error) throw error;
+}
 /** "Devolver a la IA". */
 export async function releaseToAi(id: string): Promise<void> {
   const { error } = await supabase().from('conversations').update({ handled_by: 'ai', ai_paused: false }).eq('id', id);
