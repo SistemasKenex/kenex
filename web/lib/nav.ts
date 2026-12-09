@@ -1,6 +1,6 @@
 import type { IconName } from '@/components/Icon';
 
-export type RouteKey = 'inbox' | 'etapas' | 'pedidos' | 'conocimiento' | 'novedades' | 'respuestas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios' | 'roles' | 'configuracion';
+export type RouteKey = 'inbox' | 'etapas' | 'pedidos' | 'conocimiento' | 'novedades' | 'respuestas' | 'plantillas' | 'campanas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios' | 'roles' | 'configuracion';
 
 export interface RouteDef {
   key: RouteKey;
@@ -23,6 +23,8 @@ export const ROUTES: RouteDef[] = [
   { key: 'respuestas', href: '/respuestas', label: 'Respuestas rápidas', title: 'Respuestas rápidas', crumb: 'Atención', icon: 'bolt', section: 'config', module: 'respuestas' },
   { key: 'agente', href: '/agente', label: 'Agente IA', title: 'Agente IA', crumb: 'Configuración', icon: 'spark', section: 'config', module: 'agente' },
   { key: 'catalogo', href: '/catalogo', label: 'Catálogo', title: 'Catálogo Shopify', crumb: 'Comercio', icon: 'bag', section: 'config', module: 'catalogo' },
+  { key: 'plantillas', href: '/plantillas', label: 'Plantillas WhatsApp', title: 'Plantillas de WhatsApp', crumb: 'Marketing', icon: 'msg', section: 'config', module: 'plantillas' },
+  { key: 'campanas', href: '/campanas', label: 'Campañas', title: 'Campañas de WhatsApp', crumb: 'Marketing', icon: 'send', section: 'config', module: 'campanas' },
   { key: 'chat-links', href: '/chat-links', label: 'Chat links', title: 'Chat links', crumb: 'Captación', icon: 'link', section: 'config', module: 'chat_links' },
   { key: 'equipo', href: '/equipo', label: 'Equipo', title: 'Equipo y round robin', crumb: 'Supervisión', icon: 'users', section: 'admin', module: 'equipo' },
   { key: 'analitica', href: '/analitica', label: 'Analítica', title: 'Analítica', crumb: 'Supervisión', icon: 'chart', section: 'admin', module: 'analitica' },

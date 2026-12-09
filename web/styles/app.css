@@ -1480,3 +1480,44 @@ a.cv{color:inherit;text-decoration:none}
 .scope-chips button{height:28px;padding:0 10px;border-radius:99px;border:1px solid var(--line);background:transparent;color:var(--text-2);font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .scope-chips button[aria-pressed="true"]{background:var(--p50);border-color:var(--p600);color:var(--p600);font-weight:600}
 .scope-chips button:disabled{opacity:.55;cursor:not-allowed}
+
+/* ── Plantillas y campañas de WhatsApp (0487) ── */
+.modal-f{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap}
+.tpl-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+@media (max-width:767px){.tpl-grid{grid-template-columns:1fr}}
+.wa-prev{background:#efeae2;border-radius:var(--r-lg);padding:16px 14px;min-height:160px;display:flex;flex-direction:column;gap:4px}
+[data-theme="dark"] .wa-prev{background:#0b141a}
+.wa-prev.empty{align-items:center;justify-content:center;color:#667781;font-size:13px;text-align:center}
+.wa-bub{background:#fff;color:#111b21;border-radius:8px;border-top-left-radius:0;padding:7px 9px 5px;font-size:13.5px;line-height:1.4;box-shadow:0 1px .5px rgba(11,20,26,.13);max-width:100%;position:relative}
+[data-theme="dark"] .wa-bub{background:#202c33;color:#e9edef}
+.wa-h{font-weight:700;margin-bottom:3px}
+.wa-b{white-space:pre-wrap;word-break:break-word}
+.wa-f{color:#667781;font-size:12px;margin-top:4px}
+.wa-t{color:#667781;font-size:11px;text-align:right;margin-top:2px}
+.wa-btns{display:flex;flex-direction:column;gap:3px}
+.wa-btn{background:#fff;color:#027eb5;border-radius:8px;text-align:center;font-size:13.5px;font-weight:500;padding:8px;display:flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 1px .5px rgba(11,20,26,.13)}
+[data-theme="dark"] .wa-btn{background:#202c33;color:#53bdeb}
+.tpl-problems{margin:10px 0 0;padding-left:18px;color:var(--bad);font-size:12.5px;display:flex;flex-direction:column;gap:3px}
+.wiz-steps{display:flex;gap:6px;list-style:none;margin:0 0 16px;padding:0;flex-wrap:wrap}
+.wiz-steps button{border:0;background:transparent;display:inline-flex;align-items:center;gap:7px;font:inherit;font-size:13px;font-weight:600;color:var(--text-3);padding:4px 10px 4px 4px;border-radius:99px}
+.wiz-steps button span{width:22px;height:22px;border-radius:99px;display:inline-grid;place-items:center;background:var(--sunk);font-size:12px}
+.wiz-steps li.on button{color:var(--p600)} .wiz-steps li.on button span{background:var(--p600);color:#fff}
+.wiz-steps li.done button{color:var(--text-2);cursor:pointer} .wiz-steps li.done button span{background:var(--ok-bg);color:var(--ok)}
+.aud-filters{display:flex;flex-direction:column;gap:12px}
+.aud-filters .chip.on{border-color:var(--p600);color:var(--p600);background:var(--p50)}
+.aud-prev{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.aud-big{font-size:14px}.aud-big .tnum{font-size:26px;font-weight:700;letter-spacing:-.03em;margin-right:4px}
+.aud-ex{list-style:none;margin:0;padding:0;font-size:12.5px;display:flex;flex-direction:column;gap:3px}
+.aud-ex li{display:flex;justify-content:space-between;gap:10px;color:var(--text-2)}
+.camp-kpis{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:10px}
+.camp-kpis .kpi{padding:10px 12px}.camp-kpis .kpi .v{font-size:20px}
+@media (max-width:767px){.camp-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.camp-why{display:flex;flex-wrap:wrap;gap:6px}
+.note{padding:8px 12px;border-radius:var(--r-sm);background:var(--sunk);font-size:13px;margin-bottom:10px}
+.note.warn{background:var(--warn-bg);color:var(--warn)}
+.tpl-pick{display:flex;flex-direction:column;gap:4px;max-height:300px;overflow:auto}
+.tpl-pick button{display:grid;grid-template-columns:1fr auto;gap:2px 8px;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:var(--r-sm);padding:7px 9px;font:inherit;color:var(--text);cursor:pointer}
+.tpl-pick button small{grid-column:1/-1;color:var(--text-3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tpl-pick button.on{border-color:var(--p600);box-shadow:0 0 0 1px var(--p600) inset}
+.banner.win.closed .btn{margin-left:auto}
+.fld label.row input[type="checkbox"],.aud-filters input[type="checkbox"]{width:16px;height:16px;flex:none;margin:0}

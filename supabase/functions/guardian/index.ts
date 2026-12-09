@@ -1,4 +1,6 @@
 // Internal (x-kenex-secret, pg_cron): the conversation vigilante's AI audit and the local copy of Cashea orders (0459).
+//   {action:"campaigns", budget_ms?} → campaign runner (0488): sends queued recipients of campaigns that are sending
+//   {action:"templates_sync", country?} → WhatsApp templates of every number from Meta into wa_templates
 //   {action:"audit", limit?}        → conversations with risk signals, 3 min after their last message (watchdog_audit_candidates)
 //   {action:"cashea_sync", pages?, days?, budget_ms?} → newest Cashea orders of each brand into cashea_orders (default 3 pages = 300
 //                                     per brand); with days, every order of the last `days` days (hourly deep job: 15)
@@ -8,6 +10,7 @@
 //                                     plus Cashea online orders not yet in Odoo. Odoo read only.
 // The mechanical checks (no answer, blocked turn, closed without answering) run in SQL: public.watchdog_sweep().
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
+import { runCampaigns, syncTemplates } from "../_shared/campaigns.ts";
 import { hasInternalSecret, json } from "../_shared/http.ts";
 import { rpc, serviceClient } from "../_shared/supa.ts";
 import { auditConversation } from "../_shared/watchdog_audit.ts";
@@ -131,6 +134,8 @@ Deno.serve(async (req) => {
       const budget = Math.min(Math.max(Number(body.budget_ms ?? 110_000), 10_000), 120_000);
       return json(req, { synced: await casheaSync(Math.min(Number(body.pages ?? 3), 40), days, budget), ms: Math.round(performance.now() - t0) });
     }
+    if (body.action === "campaigns") return json(req, { ...(await runCampaigns(Math.min(Math.max(Number(body.budget_ms ?? 50_000), 5_000), 60_000))), ms: Math.round(performance.now() - t0) });
+    if (body.action === "templates_sync") return json(req, { synced: await syncTemplates(body.country ?? null), ms: Math.round(performance.now() - t0) });
     if (body.action === "orders_sync") {
       const budget = Math.min(Math.max(Number(body.budget_ms ?? 45_000), 10_000), 100_000);
       return json(req, await syncOrderQueue(odooFromEnv().client, "VE", budget));

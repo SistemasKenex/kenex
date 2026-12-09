@@ -1,0 +1,305 @@
+'use client';
+// WhatsApp templates and campaigns (0487–0488). Writes go through RPCs (campaign_*) and the wa-templates Edge Function.
+import { supabase } from '../supabase/client';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const db = () => supabase() as any;
+
+export interface WaButton {
+  type: string;
+  text: string;
+  url?: string;
+  phone_number?: string;
+}
+export interface WaTemplate {
+  id: string;
+  country: string;
+  brand: string | null;
+  channel_account_id: string;
+  account_name: string;
+  name: string;
+  language: string;
+  category: 'marketing' | 'utility' | 'authentication';
+  category_current: string | null;
+  parameter_format: 'positional' | 'named';
+  header_format: string;
+  header_text: string | null;
+  header_media_path: string | null;
+  body_text: string;
+  body_examples: { body_text?: string[][] } | string[] | null;
+  footer_text: string | null;
+  buttons: WaButton[];
+  status: string;
+  quality_rating: string | null;
+  rejected_reason: string | null;
+  submitted_at: string | null;
+  last_synced_at: string | null;
+  campaigns: number;
+}
+export interface WaAccount {
+  id: string;
+  brand: string | null;
+  name: string;
+}
+export interface AudienceDef {
+  brand_only?: boolean;
+  verticals?: string[];
+  stages?: string[];
+  labels?: string[];
+  last_contact_days?: number | null;
+  inactive_days?: number | null;
+  has_order?: boolean | null;
+  phones?: string[];
+}
+export interface AudiencePreview {
+  total: number;
+  eligible: number;
+  excluded: Record<string, number>;
+  cost_per_msg: number | null;
+  est_cost_usd: number;
+  sample: { name: string | null; phone: string }[];
+}
+export interface VarBinding {
+  source: 'contact.first_name' | 'contact.name' | 'fixed';
+  value?: string;
+  fallback?: string;
+}
+export interface Campaign {
+  id: string;
+  country: string;
+  brand: string | null;
+  channel_account_id: string;
+  audience_id: string | null;
+  template_id: string | null;
+  name: string;
+  objective: string | null;
+  status: 'draft' | 'pending_approval' | 'approved' | 'scheduled' | 'sending' | 'paused' | 'done' | 'cancelled' | 'failed';
+  send_mode: 'now' | 'scheduled' | 'recurring';
+  scheduled_at: string | null;
+  max_recipients: number | null;
+  est_cost_usd: number | null;
+  actual_cost_usd: number | null;
+  var_bindings: Record<string, VarBinding | { value: string }>;
+  created_by: string;
+  approved_by: string | null;
+  submitted_at: string | null;
+  approved_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  rejection_reason: string | null;
+  paused_reason: string | null;
+  created_at: string;
+  audience?: { definition: AudienceDef; estimated_count: number | null } | null;
+  template?: { name: string; category: string; status: string } | null;
+}
+export interface CampaignStats {
+  total: number;
+  skipped: number;
+  skipped_by: Record<string, number>;
+  queued: number;
+  sent: number;
+  delivered: number;
+  read: number;
+  replied: number;
+  failed: number;
+  opted_out: number;
+  failed_by: Record<string, number>;
+  cost_usd: number;
+}
+export interface Recipient {
+  id: string;
+  phone_e164: string | null;
+  status: string;
+  skip_reason: string | null;
+  error_es: string | null;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+  replied_at: string | null;
+  conversation_id: string | null;
+  contact: { name: string | null } | null;
+}
+export interface CampaignSettings {
+  country: string;
+  consent_rule: 'inbound' | 'explicit';
+  quiet_from: string;
+  quiet_to: string;
+  frequency_days: number;
+  marketing_cost_usd: number | null;
+}
+
+async function invoke<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().functions.invoke('wa-templates', { body });
+  if (error) {
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      const j = (await ctx.json().catch(() => null)) as { error?: string } | null;
+      if (j?.error) throw new Error(j.error);
+    }
+    throw error;
+  }
+  return data as T;
+}
+
+export async function fetchTemplates(country: string): Promise<WaTemplate[]> {
+  const { data, error } = await db().rpc('wa_templates_list', { p_country: country });
+  if (error) throw error;
+  return (data ?? []) as WaTemplate[];
+}
+export async function fetchWaAccounts(country: string): Promise<WaAccount[]> {
+  const { data, error } = await supabase().from('channel_accounts').select('id,brand,name').eq('country', country).eq('kind', 'whatsapp').order('brand');
+  if (error) throw error;
+  return (data ?? []) as WaAccount[];
+}
+export const syncTemplates = (country: string) => invoke<{ synced: Record<string, unknown> }>({ action: 'sync', country });
+export const submitTemplate = (country: string, channelAccountId: string, template: Record<string, unknown>) =>
+  invoke<{ id: string; status: string }>({ action: 'submit', country, channel_account_id: channelAccountId, template });
+export const deleteTemplate = (id: string) => invoke<{ ok: true }>({ action: 'delete', id });
+export const testTemplate = (id: string, phone: string, variables: Record<string, string>) => invoke<{ ok: true }>({ action: 'test', id, phone, variables });
+export const sendTemplateInConversation = (conversationId: string, id: string, variables: Record<string, string>) =>
+  invoke<{ ok: true }>({ action: 'send_conversation', conversation_id: conversationId, id, variables });
+
+/** Placeholders in order: {{1}}, {{2}}… (or the names of a named template). */
+export function placeholders(text: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const m of String(text ?? '').matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)) if (!out.includes(m[1])) out.push(m[1]);
+  return out.every((x) => /^\d+$/.test(x)) ? out.sort((a, b) => Number(a) - Number(b)) : out;
+}
+export function renderTpl(text: string | null | undefined, vars: Record<string, string>): string {
+  return String(text ?? '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, k) => (vars[k] ? vars[k] : `{{${k}}}`));
+}
+/** Example values Meta keeps for a template (body_text[0]). */
+export function exampleVars(t: WaTemplate): Record<string, string> {
+  const ex = t.body_examples && !Array.isArray(t.body_examples) ? t.body_examples.body_text?.[0] ?? [] : [];
+  const out: Record<string, string> = {};
+  placeholders(t.body_text).forEach((k, i) => {
+    out[k] = ex[i] ?? '';
+  });
+  return out;
+}
+
+export async function fetchCampaigns(country: string): Promise<Campaign[]> {
+  const { data, error } = await db()
+    .from('campaigns')
+    .select('*, audience:audiences(definition,estimated_count), template:wa_templates(name,category,status)')
+    .eq('country', country)
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return (data ?? []) as Campaign[];
+}
+export async function previewAudience(country: string, brand: string | null, def: AudienceDef): Promise<AudiencePreview> {
+  const { data, error } = await db().rpc('audience_preview', { p_country: country, p_brand: brand, p_definition: def });
+  if (error) throw error;
+  return data as AudiencePreview;
+}
+export async function saveCampaign(p: Record<string, unknown>): Promise<string> {
+  const { data, error } = await db().rpc('campaign_save', { p });
+  if (error) throw error;
+  return data as string;
+}
+export async function submitCampaign(id: string): Promise<void> {
+  const { error } = await db().rpc('campaign_submit', { p_id: id });
+  if (error) throw error;
+}
+export async function approveCampaign(id: string): Promise<{ recipients: number; skipped: number }> {
+  const { data, error } = await db().rpc('campaign_approve', { p_id: id });
+  if (error) throw error;
+  return data;
+}
+export async function campaignAction(id: string, action: 'reject' | 'back_to_draft' | 'pause' | 'resume' | 'cancel' | 'delete', reason?: string): Promise<void> {
+  const { error } = await db().rpc('campaign_set_status', { p_id: id, p_action: action, p_reason: reason ?? null });
+  if (error) throw error;
+}
+export async function fetchCampaignStats(id: string): Promise<CampaignStats | null> {
+  const { data, error } = await db().rpc('campaign_stats', { p_id: id });
+  if (error) throw error;
+  return data as CampaignStats | null;
+}
+export async function fetchRecipients(id: string, filter: string): Promise<Recipient[]> {
+  let q = db()
+    .from('campaign_recipients')
+    .select('id,phone_e164,status,skip_reason,error_es,sent_at,delivered_at,read_at,replied_at,conversation_id,contact:contacts(name)')
+    .eq('campaign_id', id)
+    .order('sent_at', { ascending: false, nullsFirst: false })
+    .limit(300);
+  if (filter === 'replied') q = q.not('replied_at', 'is', null);
+  else if (filter === 'failed') q = q.eq('status', 'failed');
+  else if (filter === 'skipped') q = q.eq('status', 'skipped');
+  else if (filter === 'read') q = q.not('read_at', 'is', null);
+  const { data, error } = await q;
+  if (error) throw error;
+  return (data ?? []) as Recipient[];
+}
+export async function fetchCampaignSettings(country: string): Promise<CampaignSettings | null> {
+  const { data, error } = await db().from('campaign_settings').select('*').eq('country', country).maybeSingle();
+  if (error) throw error;
+  return data as CampaignSettings | null;
+}
+export async function saveCampaignSettings(s: CampaignSettings): Promise<void> {
+  const { error } = await db()
+    .from('campaign_settings')
+    .update({ consent_rule: s.consent_rule, quiet_from: s.quiet_from, quiet_to: s.quiet_to, frequency_days: s.frequency_days, marketing_cost_usd: s.marketing_cost_usd, updated_at: new Date().toISOString() })
+    .eq('country', s.country);
+  if (error) throw error;
+}
+export async function fetchProfileNames(ids: string[]): Promise<Record<string, string>> {
+  if (!ids.length) return {};
+  const { data } = await supabase().from('profiles').select('id,full_name,email').in('id', ids);
+  const out: Record<string, string> = {};
+  for (const p of (data ?? []) as { id: string; full_name: string | null; email: string | null }[]) out[p.id] = p.full_name || (p.email ?? '').split('@')[0];
+  return out;
+}
+
+export const SKIP_LABEL: Record<string, string> = {
+  opted_out: 'Se dieron de baja',
+  no_marketing_consent: 'Sin consentimiento',
+  us_numbers: 'Números de EE. UU. (+1)',
+  sanctioned_countries: 'Países sancionados',
+  unreachable: 'Sin WhatsApp o número inválido',
+  meta_per_user_limit_24h: 'Límite de marketing de Meta (24 h)',
+  frequency_cap: 'Ya recibieron una campaña hace poco',
+  open_human_conversation: 'Están conversando con un asesor',
+  max_recipients: 'Fuera del tope de envíos',
+  cancelled: 'Campaña cancelada',
+};
+export const CAMPAIGN_STATUS: Record<Campaign['status'], { label: string; cls: string }> = {
+  draft: { label: 'Borrador', cls: '' },
+  pending_approval: { label: 'Por aprobar', cls: 'warn' },
+  approved: { label: 'Aprobada', cls: 'info' },
+  scheduled: { label: 'Programada', cls: 'info' },
+  sending: { label: 'Enviando', cls: 'pri' },
+  paused: { label: 'Pausada', cls: 'warn' },
+  done: { label: 'Terminada', cls: 'ok' },
+  cancelled: { label: 'Cancelada', cls: 'line' },
+  failed: { label: 'Falló', cls: 'bad' },
+};
+export const TPL_STATUS: Record<string, { label: string; cls: string }> = {
+  approved: { label: 'Aprobada', cls: 'ok' },
+  pending: { label: 'En revisión', cls: 'warn' },
+  rejected: { label: 'Rechazada', cls: 'bad' },
+  paused: { label: 'Pausada', cls: 'warn' },
+  disabled: { label: 'Deshabilitada', cls: 'bad' },
+  in_appeal: { label: 'En apelación', cls: 'warn' },
+  draft: { label: 'Borrador', cls: '' },
+  limit_exceeded: { label: 'Límite excedido', cls: 'bad' },
+  archived: { label: 'Archivada', cls: 'line' },
+  pending_deletion: { label: 'Eliminándose', cls: 'line' },
+};
+export const CATEGORY_LABEL: Record<string, string> = { marketing: 'Marketing', utility: 'Servicio', authentication: 'Autenticación' };
+export const RECIPIENT_STATUS: Record<string, string> = {
+  queued: 'En cola',
+  sending: 'Enviando',
+  accepted: 'Enviado',
+  sent: 'Enviado',
+  delivered: 'Entregado',
+  read: 'Leído',
+  replied: 'Respondió',
+  failed: 'Falló',
+  skipped: 'Excluido',
+  opted_out: 'Se dio de baja',
+  clicked: 'Hizo clic',
+  converted: 'Compró',
+  held: 'Retenido',
+  holdout: 'Grupo de control',
+};

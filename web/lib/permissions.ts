@@ -1,6 +1,6 @@
 // Roles y permisos (0477): the matrix module × action of the user's role in the selected country, plus their scope
 // (brands, funnels, labels). The database enforces it (RLS + functions); the UI only hides what the role cannot do.
-export type PermAction = 'view' | 'create' | 'edit' | 'delete' | 'see_others' | 'assign' | 'close';
+export type PermAction = 'view' | 'create' | 'edit' | 'delete' | 'see_others' | 'assign' | 'close' | 'send' | 'approve';
 export type Perms = Record<string, Partial<Record<PermAction, boolean>>>;
 
 export interface PermModule {
@@ -22,6 +22,8 @@ export const PERM_CATALOG: PermModule[] = [
   { key: 'conocimiento', name: 'Base de conocimiento', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'novedades', name: 'Novedades', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'respuestas', name: 'Respuestas rápidas', actions: ['view', 'create', 'edit', 'delete'] },
+  { key: 'plantillas', name: 'Plantillas de WhatsApp', actions: ['view', 'create', 'edit', 'delete'], extra: { send: 'Enviar plantillas desde el Inbox (ventana de 24 h cerrada)' } },
+  { key: 'campanas', name: 'Campañas de WhatsApp', actions: ['view', 'create', 'edit', 'delete'], extra: { approve: 'Aprobar campañas de otras personas' } },
   { key: 'agente', name: 'Agente IA', actions: ['view', 'edit'] },
   { key: 'catalogo', name: 'Catálogo', actions: ['view'] },
   { key: 'chat_links', name: 'Chat links', actions: ['view', 'create', 'edit', 'delete'] },

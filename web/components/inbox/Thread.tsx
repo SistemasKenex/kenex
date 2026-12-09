@@ -27,6 +27,7 @@ import {
 } from '@/lib/data/conversations';
 import type { StageWithPipeline } from '@/lib/data/stages';
 import { StagePicker } from './StagePicker';
+import { SendTemplateModal } from './SendTemplate';
 import { AssigneePicker } from './AssigneePicker';
 import { useQuickReplies } from './QuickReplies';
 import { DictationButton } from './Dictation';
@@ -347,6 +348,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const mine = conv.assignee_user_id === s.userId;
   const now = useNow(30000);
   const waitMin = now ? minutesSince(conv.last_inbound_at, now) : 0;
+  const [tplOpen, setTplOpen] = useState(false);
   const windowOpen = conv.channel_kind === 'webchat' || !conv.window_expires_at || new Date(conv.window_expires_at).getTime() > now;
   const winLeftMin = conv.window_expires_at && now ? Math.max(0, Math.round((new Date(conv.window_expires_at).getTime() - now) / 60000)) : null;
   const name = contactLabel(conv);
@@ -519,11 +521,18 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         <div className="banner win closed thin">
           <Icon name="alert" size="sm" />
           <span>
-            Ventana de 24 h de {CHANNEL_LABEL[conv.channel_kind]} <b>cerrada</b>. Solo se puede enviar una <b>plantilla aprobada</b> (módulo de campañas).
+            Ventana de 24 h de {CHANNEL_LABEL[conv.channel_kind]} <b>cerrada</b>. Solo se puede enviar una <b>plantilla aprobada</b>.
           </span>
+          {conv.channel_kind === 'whatsapp' && s.can('plantillas', 'send') && s.can('conversaciones', 'edit') ? (
+            <button className="btn xs" onClick={() => setTplOpen(true)}>
+              <Icon name="send" size="xs" />
+              Enviar plantilla
+            </button>
+          ) : null}
         </div>
       ) : null}
 
+      {tplOpen ? <SendTemplateModal conv={conv} onClose={() => setTplOpen(false)} onSent={() => setTplOpen(false)} /> : null}
       <div
         className="msgs"
         ref={scroller}

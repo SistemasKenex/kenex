@@ -99,6 +99,11 @@ export async function processMetaBody(body: any): Promise<number> {
     // WhatsApp
     for (const change of entry.changes ?? []) {
       const v = change.value ?? {};
+      // template review / quality / category changes (0488)
+      if (["message_template_status_update", "message_template_quality_update", "template_category_update"].includes(change.field) && v.message_template_id) {
+        await rpc("motor_template_event", { p_meta_id: String(v.message_template_id), p_field: change.field, p_value: v }).catch((e) => console.error("template event:", (e as Error).message));
+        continue;
+      }
       const phoneNumberId = v.metadata?.phone_number_id;
       if (phoneNumberId && Array.isArray(v.messages)) {
         const { data: account } = await db.from("channel_accounts").select("id,kind,token_secret_name").eq("kind", "whatsapp").eq("external_id", phoneNumberId).maybeSingle();
@@ -142,6 +147,13 @@ export async function processMetaBody(body: any): Promise<number> {
       if (Array.isArray(v.statuses)) {
         for (const s of v.statuses) {
           await db.from("messages").update({ delivery_status: s.status }).eq("external_id", s.id).gte("created_at", new Date(Date.now() - 7 * 86400_000).toISOString());
+          // campaign recipients (0488): the wamid of a template sent by the runner
+          const err = s.errors?.[0];
+          await rpc("motor_campaign_status", {
+            p_wamid: s.id, p_status: s.status, p_ts: s.timestamp ? new Date(Number(s.timestamp) * 1000).toISOString() : null,
+            p_error_code: err?.code ?? null, p_error: err ? (err.error_data?.details ?? err.message ?? err.title ?? null) : null,
+            p_pricing_category: s.pricing?.category ?? null, p_billable: s.pricing?.billable ?? null,
+          }).catch((e) => console.error("campaign status:", (e as Error).message));
         }
       }
     }
