@@ -10,6 +10,13 @@ export interface WaButton {
   text: string;
   url?: string;
   phone_number?: string;
+  example?: string | string[];
+}
+export interface WaCard {
+  header_format: 'image' | 'video';
+  media_url: string | null;
+  body_text: string | null;
+  buttons: WaButton[];
 }
 export interface WaTemplate {
   id: string;
@@ -29,6 +36,9 @@ export interface WaTemplate {
   body_examples: { body_text?: string[][] } | string[] | null;
   footer_text: string | null;
   buttons: WaButton[];
+  template_type: string | null;
+  cards: WaCard[] | null;
+  lto: { text?: string | null; has_expiration?: boolean } | null;
   status: string;
   quality_rating: string | null;
   rejected_reason: string | null;
@@ -165,6 +175,54 @@ export function placeholders(text: string | null | undefined): string[] {
   for (const m of String(text ?? '').matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)) if (!out.includes(m[1])) out.push(m[1]);
   return out.every((x) => /^\d+$/.test(x)) ? out.sort((a, b) => Number(a) - Number(b)) : out;
 }
+export type VarSpec = { key: string; label: string; kind: 'text' | 'media' | 'coupon' | 'datetime' | 'number'; optional?: boolean; media?: 'image' | 'video' | 'document' };
+/** Every value a send needs (same keys as the Edge Function, supabase/functions/_shared/campaigns.ts requiredVars). */
+export function requiredVars(t: WaTemplate): VarSpec[] {
+  const out: VarSpec[] = [];
+  if (t.header_format === 'text') for (const k of placeholders(t.header_text)) out.push({ key: `header_${k}`, label: `Encabezado {{${k}}}`, kind: 'text' });
+  if (['image', 'video', 'document'].includes(t.header_format)) {
+    const m = t.header_format as 'image' | 'video' | 'document';
+    out.push({ key: 'header_media', label: m === 'image' ? 'Imagen del encabezado' : m === 'video' ? 'Video del encabezado' : 'Documento del encabezado', kind: 'media', media: m, optional: !!t.header_media_path });
+  }
+  if (t.header_format === 'location') {
+    out.push(
+      { key: 'location_lat', label: 'Latitud', kind: 'number' },
+      { key: 'location_lng', label: 'Longitud', kind: 'number' },
+      { key: 'location_name', label: 'Nombre del lugar', kind: 'text' },
+      { key: 'location_address', label: 'Dirección', kind: 'text' },
+    );
+  }
+  for (const k of placeholders(t.body_text)) out.push({ key: k, label: `Variable {{${k}}}`, kind: 'text' });
+  if (t.lto?.has_expiration) out.push({ key: 'lto_expires', label: 'La oferta vence', kind: 'datetime' });
+  (t.buttons ?? []).forEach((b, i) => {
+    if (b.type === 'url' && /\{\{/.test(b.url ?? '')) out.push({ key: `button_${i}`, label: `Final del enlace «${b.text}»`, kind: 'text' });
+    if (b.type === 'copy_code') out.push({ key: 'coupon', label: 'Código del cupón', kind: 'coupon' });
+  });
+  (t.cards ?? []).forEach((c, ci) => {
+    out.push({ key: `card${ci}_media`, label: `Tarjeta ${ci + 1}: ${c.header_format === 'video' ? 'video' : 'imagen'}`, kind: 'media', media: c.header_format, optional: !!c.media_url });
+    for (const k of placeholders(c.body_text)) out.push({ key: `card${ci}_${k}`, label: `Tarjeta ${ci + 1}: {{${k}}}`, kind: 'text' });
+    (c.buttons ?? []).forEach((b, j) => {
+      if (b.type === 'url' && /\{\{/.test(b.url ?? '')) out.push({ key: `card${ci}_button_${j}`, label: `Tarjeta ${ci + 1}: final del enlace «${b.text}»`, kind: 'text' });
+    });
+  });
+  return out;
+}
+export function missingVars(t: WaTemplate, vars: Record<string, string>): string[] {
+  return requiredVars(t)
+    .filter((v) => !v.optional && !String(vars[v.key] ?? '').trim())
+    .map((v) => v.label);
+}
+/** Image, video or document for a template or a campaign: public bucket campaign-media (Meta downloads it). */
+export async function uploadCampaignMedia(country: string, file: File): Promise<string> {
+  const ext = (file.name.split('.').pop() ?? 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${country}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await supabase().storage.from('campaign-media').upload(path, file, { contentType: file.type, upsert: false });
+  if (error) throw error;
+  return supabase().storage.from('campaign-media').getPublicUrl(path).data.publicUrl;
+}
+export const MEDIA_ACCEPT: Record<'image' | 'video' | 'document', string> = { image: 'image/jpeg,image/png', video: 'video/mp4', document: 'application/pdf' };
+export const MEDIA_MAX_MB: Record<'image' | 'video' | 'document', number> = { image: 5, video: 16, document: 16 };
+
 export function renderTpl(text: string | null | undefined, vars: Record<string, string>): string {
   return String(text ?? '').replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, k) => (vars[k] ? vars[k] : `{{${k}}}`));
 }
@@ -286,6 +344,7 @@ export const TPL_STATUS: Record<string, { label: string; cls: string }> = {
   archived: { label: 'Archivada', cls: 'line' },
   pending_deletion: { label: 'Eliminándose', cls: 'line' },
 };
+export const TYPE_LABEL: Record<string, string> = { standard: 'Estándar', media_carousel: 'Carrusel', lto: 'Oferta por tiempo limitado', coupon: 'Cupón' };
 export const CATEGORY_LABEL: Record<string, string> = { marketing: 'Marketing', utility: 'Servicio', authentication: 'Autenticación' };
 export const RECIPIENT_STATUS: Record<string, string> = {
   queued: 'En cola',
@@ -302,4 +361,34 @@ export const RECIPIENT_STATUS: Record<string, string> = {
   converted: 'Compró',
   held: 'Retenido',
   holdout: 'Grupo de control',
+};
+
+// ── Shipping notice with the MRW guide (0492–0493) ──
+export interface OrderNotifyOverview {
+  settings: { enabled: boolean; agencies: string[]; start_at: string; daily_cap: number; updated_at: string } | null;
+  day: { sent: number; delivered: number; read: number; replied: number; failed: number; waiting: number; cost_usd: number };
+  week: { sent: number; read: number; replied: number; cost_usd: number };
+  recent: { t: string; order_key: string; odoo_name: string | null; order_number: string | null; brand: string | null; status: string; skip_reason: string | null; error: string | null; guide: string | null; conversation_id: string | null; replied_at: string | null; read_at: string | null }[];
+}
+export async function fetchOrderNotify(country: string): Promise<OrderNotifyOverview | null> {
+  const { data, error } = await db().rpc('order_notify_overview', { p_country: country });
+  if (error) throw error;
+  return data as OrderNotifyOverview | null;
+}
+export async function setOrderNotify(country: string, enabled: boolean): Promise<void> {
+  const { error } = await db().rpc('order_notify_set', { p_country: country, p_enabled: enabled });
+  if (error) throw error;
+}
+export const NOTICE_STATUS: Record<string, { label: string; tone: string }> = {
+  pending: { label: 'Esperando guía', tone: 'warn' },
+  sent: { label: 'Enviado', tone: 'info' },
+  delivered: { label: 'Entregado', tone: 'info' },
+  read: { label: 'Leído', tone: 'ok' },
+  failed: { label: 'Falló', tone: 'err' },
+  skipped: { label: 'No enviado', tone: 'line' },
+};
+export const NOTICE_SKIP: Record<string, string> = {
+  sin_telefono: 'Sin teléfono venezolano',
+  sin_guia_mrw: 'Sin número MRW en 48 h (o la foto no coincide con Odoo)',
+  sin_numero_de_orden: 'Sin número de orden',
 };

@@ -10,6 +10,26 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic, mañana: plantillas de todos los tipos + aviso de envío MRW (0491–0493, publicado, aviso APAGADO)
+- **Plantillas de todos los tipos** (Gabriel: «todas las disponibles en Meta se pueden crear en la plataforma»). El editor de
+  /plantillas tiene tres tipos: *Estándar* (encabezado texto, imagen, video, documento o ubicación; botones respuesta, enlace
+  fijo o con {{1}}, llamar y cupón), *Carrusel* (2–10 tarjetas de imagen o video, texto y hasta 2 botones) y *Oferta por tiempo
+  limitado* (texto de oferta, cuenta regresiva, cupón y enlace). Los archivos se suben al bucket público `campaign-media` y
+  wa-templates los manda a Meta por Resumable Upload (`appId` sale de debug_token). `requiredVars`/`missingVars` (edge y web)
+  dicen qué hace falta al enviar: imagen, cupón, vencimiento, ubicación, tarjetas; el asistente de campañas los guarda como
+  valores fijos y el Inbox los pide con `VarsForm`. **No se puede**: catálogo / producto único / multiproducto / carrusel de
+  productos (ninguna WABA tiene catálogo de Meta conectado), GIF (solo MM API), Flows y autenticación (no configurados).
+- **Aviso de envío MRW** (0492–0493, `_shared/order_notify.ts`, guardian `{action:"order_notify", dry_run?, test_phone?}`).
+  Pedido de MRW o MRW CASHEA que pasa a «enviado» con foto de guía → plantilla de su marca (`actualizacion_de_envio_nacional2`
+  Cubitt, `envio_nacional_casio` Casio; {{1}} número de orden = Cashea o SCU/S…, {{2}} MRW, {{3}} guía). La guía es el número
+  leído de la foto (dispatch_labels); si Odoo trae otro número MRW distinto, no sale (espera hasta 48 h y se omite). La
+  conversación se crea en Información, etapa Respondida (cerrada); `motor_notice_conversation` hace que la respuesta del cliente
+  la reabra (meta.ts). Un aviso por pedido (`order_notifications`), tope diario 1500, solo pedidos enviados desde que se
+  enciende. Interruptor en Campañas → Avisos de envío (permiso campanas.approve); el cron `kenex-order-notify` (cada 2 min)
+  solo llama mientras está encendido. Simulación 9-dic: 40 de 40 con guía; en 39 la foto coincide con Odoo, en 1 Odoo tenía el
+  CS- y la foto dio el MRW. Prueba real a +14075332480 entregada y leída (`test:o:81186`). **Encender solo con el sí de
+  Gabriel.** Costo ≈ 0,0113 USD por aviso entregado.
+
 ### 9-dic, madrugada: Campañas y plantillas de WhatsApp (0487–0490, publicado)
 Gabriel: «haz todo el módulo de campañas y plantillas de WhatsApp ahora que ya tenemos todo conectado».
 - **Plantillas** (`/plantillas`): las 32 de Meta sincronizadas (Cubitt 23, Casio 9, las creó Mercately). Sync manual, cron `kenex-templates-sync` (:07 y :37) y webhook `message_template_status_update/quality/category` (si la app está suscrita a esos campos). Vista previa tipo WhatsApp, prueba a un número, nueva plantilla con validación local (variables en orden, ejemplos, no empezar/terminar con variable, botón «No quiero promociones» por defecto en marketing) → `wa-templates` {submit} a Meta. Eliminar = DELETE en Meta. Plantillas con imagen en el encabezado: se envían con enlace (campaña), pero **crearlas** desde Kenex aún no (falta el upload de Meta con META_APP_ID).

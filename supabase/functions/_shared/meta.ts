@@ -84,6 +84,9 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
   const { data: open } = await db.from("conversations").select("id").eq("contact_id", contactId).eq("inbox_id", inbox.id)
     .neq("status", "resolved").order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (open) return { conversationId: open.id as string, inbox };
+  // 0492: reply to a shipping notice → that closed conversation reopens (motor_ingest moves it to the first stage)
+  const { data: notice } = await db.rpc("motor_notice_conversation", { p_contact_id: contactId, p_inbox_id: inbox.id });
+  if (notice) return { conversationId: notice as string, inbox };
   const { data: conv, error } = await db.from("conversations").insert({
     country: inbox.country, brand: inbox.brand, inbox_id: inbox.id, contact_id: contactId, channel_kind: account.kind, handled_by: "ai",
   }).select("id").single();

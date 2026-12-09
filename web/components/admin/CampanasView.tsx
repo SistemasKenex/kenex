@@ -2,13 +2,18 @@
 // «Campañas de WhatsApp» (0487–0488): plantilla + audiencia + variables + envío; la aprueba otra persona y al aprobar se
 // congela la lista de destinatarios con sus exclusiones. El envío lo hace el motor (cron cada minuto) fuera del horario
 // sin envíos; los estados llegan por el webhook de Meta y las respuestas quedan ligadas a la campaña.
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { BrandTag, Empty, ErrorState, Modal, SkeletonRows, useToast } from '../ui';
-import { WaPreview } from './PlantillasView';
+import { VarsForm, WaPreview, previewOf } from './PlantillasView';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
 import {
+  NOTICE_SKIP,
+  NOTICE_STATUS,
+  fetchOrderNotify,
+  setOrderNotify,
   CAMPAIGN_STATUS,
   CATEGORY_LABEL,
   RECIPIENT_STATUS,
@@ -22,9 +27,8 @@ import {
   fetchRecipients,
   fetchTemplates,
   fetchWaAccounts,
-  placeholders,
   previewAudience,
-  renderTpl,
+  requiredVars,
   saveCampaign,
   saveCampaignSettings,
   submitCampaign,
@@ -43,7 +47,7 @@ import { dateTime, errMsg, fmt, usd } from '@/lib/format';
 
 export function CampanasView() {
   const s = useSession();
-  const [tab, setTab] = useState<'list' | 'settings'>('list');
+  const [tab, setTab] = useState<'list' | 'settings' | 'notices'>('list');
   const list = useAsync(() => fetchCampaigns(s.country), [s.country], [], s.status === 'ready');
   const names = useAsync(
     () => fetchProfileNames([...new Set((list.data ?? []).flatMap((c) => [c.created_by, c.approved_by].filter(Boolean) as string[]))]),
@@ -89,8 +93,13 @@ export function CampanasView() {
         <button role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>
           Reglas de envío
         </button>
+        <button role="tab" aria-selected={tab === 'notices'} onClick={() => setTab('notices')}>
+          Avisos de envío
+        </button>
       </div>
-      {tab === 'settings' ? (
+      {tab === 'notices' ? (
+        <NoticesCard />
+      ) : tab === 'settings' ? (
         <SettingsCard />
       ) : (
         <section className="card">
@@ -491,7 +500,14 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
   const [openedAt] = useState(() => Date.now());
   const [tplId, setTplId] = useState(campaign?.template_id ?? '');
   const [bind, setBind] = useState<Record<string, VarBinding>>(() => (campaign?.var_bindings ?? {}) as Record<string, VarBinding>);
-  const [headerMedia, setHeaderMedia] = useState<string>(() => (campaign?.var_bindings as Record<string, { value?: string }> | undefined)?.header_media?.value ?? '');
+  // values that are the same for everyone (image, coupon, offer end, location…): {value} in var_bindings
+  const [fixed, setFixed] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries((campaign?.var_bindings ?? {}) as Record<string, { source?: string; value?: string }>)
+        .filter(([, b]) => !b.source)
+        .map(([k, b]) => [k, k === 'lto_expires' && b.value ? toLocalInput(b.value) : (b.value ?? '')]),
+    ),
+  );
   const [aud, setAud] = useState<AudienceDef>(() => campaign?.audience?.definition ?? { brand_only: true, verticals: [], stages: [], labels: [], last_contact_days: 90 });
   const [useList, setUseList] = useState(() => !!campaign?.audience?.definition?.phones?.length);
   const [phonesText, setPhonesText] = useState(() => (campaign?.audience?.definition?.phones ?? []).join('\n'));
@@ -506,8 +522,9 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
   const account = accs.find((a) => a.id === acc) ?? null;
   const tpls = (templates.data ?? []).filter((t) => t.channel_account_id === acc && t.status === 'approved');
   const tpl: WaTemplate | null = tpls.find((t) => t.id === tplId) ?? null;
-  const keys = tpl ? placeholders(tpl.body_text) : [];
-  const needsMedia = !!tpl && ['image', 'video', 'document'].includes(tpl.header_format);
+  const specs = tpl ? requiredVars(tpl) : [];
+  const keys = specs.filter((v) => v.kind === 'text');
+  const fixedSpecs = specs.filter((v) => v.kind !== 'text');
   const phones = useMemo(
     () =>
       phonesText
@@ -538,15 +555,20 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defKey, step, account?.id, s.country]);
 
-  const sampleVars = Object.fromEntries(
-    keys.map((k) => {
-      const b = bind[k];
-      return [k, !b ? '' : b.source === 'fixed' ? b.value ?? '' : b.source === 'contact.first_name' ? 'María' : 'María Pérez'];
-    }),
-  );
-  const varsOk = keys.every((k) => bind[k] && (bind[k].source !== 'fixed' || (bind[k].value ?? '').trim()));
+  const sampleVars: Record<string, string> = {
+    ...fixed,
+    ...Object.fromEntries(
+      keys.map(({ key: k }) => {
+        const b = bind[k];
+        return [k, !b ? '' : b.source === 'fixed' ? (b.value ?? '') : b.source === 'contact.first_name' ? 'María' : 'María Pérez'];
+      }),
+    ),
+  };
+  const varsOk =
+    keys.every(({ key: k }) => bind[k] && (bind[k].source !== 'fixed' || (bind[k].value ?? '').trim())) &&
+    fixedSpecs.every((v) => v.optional || (fixed[v.key] ?? '').trim());
   const stepOk = [
-    !!name.trim() && !!acc && !!tpl && varsOk && (!needsMedia || /^https:\/\//.test(headerMedia)),
+    !!name.trim() && !!acc && !!tpl && varsOk,
     useList ? phones.length > 0 : true,
     mode === 'now' || (!!when && new Date(when).getTime() > openedAt),
   ];
@@ -561,7 +583,12 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
         objective,
         channel_account_id: acc,
         template_id: tplId,
-        var_bindings: { ...bind, ...(needsMedia ? { header_media: { value: headerMedia } } : {}) },
+        var_bindings: {
+          ...Object.fromEntries(keys.filter((v) => bind[v.key]).map((v) => [v.key, bind[v.key]])),
+          ...Object.fromEntries(
+            fixedSpecs.filter((v) => (fixed[v.key] ?? '').trim()).map((v) => [v.key, { value: v.kind === 'datetime' ? new Date(fixed[v.key]).toISOString() : fixed[v.key].trim() }]),
+          ),
+        },
         audience: def,
         send_mode: mode,
         scheduled_at: mode === 'scheduled' ? new Date(when).toISOString() : null,
@@ -623,7 +650,7 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
             </div>
             <div className="fld full">
               <label htmlFor="cw-t">Plantilla aprobada</label>
-              <select id="cw-t" className="sel" value={tplId} onChange={(e) => (setTplId(e.target.value), setBind({}))} disabled={!acc}>
+              <select id="cw-t" className="sel" value={tplId} onChange={(e) => (setTplId(e.target.value), setBind({}), setFixed({}))} disabled={!acc}>
                 <option value="">{acc ? (tpls.length ? 'Elige…' : 'Ese número no tiene plantillas aprobadas') : 'Primero elige el número'}</option>
                 {tpls.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -637,9 +664,9 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
                 </div>
               ) : null}
             </div>
-            {keys.map((k) => (
+            {keys.map(({ key: k, label }) => (
               <div className="fld full" key={k}>
-                <label>Variable {`{{${k}}}`}</label>
+                <label>{label}</label>
                 <div className="row" style={{ gap: 6 }}>
                   <select
                     className="sel"
@@ -666,15 +693,14 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
                 </div>
               </div>
             ))}
-            {needsMedia ? (
-              <div className="fld full">
-                <label htmlFor="cw-m">Enlace de la imagen del encabezado</label>
-                <input id="cw-m" value={headerMedia} onChange={(e) => setHeaderMedia(e.target.value)} placeholder="https://…jpg" />
+            {tpl && fixedSpecs.length ? (
+              <div className="full">
+                <VarsForm t={tpl} vars={fixed} onChange={setFixed} only={(v) => v.kind !== 'text'} />
               </div>
             ) : null}
           </div>
           {tpl ? (
-            <WaPreview header={tpl.header_text} body={renderTpl(tpl.body_text, sampleVars)} footer={tpl.footer_text} buttons={tpl.buttons} />
+            <WaPreview t={previewOf(tpl)} vars={sampleVars} />
           ) : (
             <div className="wa-prev empty">Elige una plantilla para ver cómo llega.</div>
           )}
@@ -829,7 +855,7 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
             <dt>Aprobación</dt>
             <dd>Otra persona con permiso «Aprobar campañas»</dd>
           </dl>
-          {tpl ? <WaPreview header={tpl.header_text} body={renderTpl(tpl.body_text, sampleVars)} footer={tpl.footer_text} buttons={tpl.buttons} /> : null}
+          {tpl ? <WaPreview t={previewOf(tpl)} vars={sampleVars} /> : null}
         </div>
       ) : null}
 
@@ -943,6 +969,103 @@ function SettingsCard() {
         </div>
       ) : (
         <p className="hint">Solo quien aprueba campañas cambia estas reglas.</p>
+      )}
+    </section>
+  );
+}
+
+/** Shipping notice with the MRW guide (0492): switch, last 24 h / 7 days and the latest notices. */
+function NoticesCard() {
+  const s = useSession();
+  const toast = useToast();
+  const ov = useAsync(() => fetchOrderNotify(s.country), [s.country], null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const editable = s.can('campanas', 'approve');
+  if (ov.error) return <ErrorState error={ov.error} onRetry={ov.reload} />;
+  if (!ov.data) return <SkeletonRows n={3} />;
+  const { settings: cfg, day, week, recent } = ov.data;
+  const on = !!cfg?.enabled;
+  const toggle = async () => {
+    if (!on && !confirm) return setConfirm(true);
+    setBusy(true);
+    try {
+      await setOrderNotify(s.country, !on);
+      toast(on ? 'Avisos apagados' : 'Avisos encendidos: salen con los pedidos que se envíen desde ahora');
+      setConfirm(false);
+      ov.reload();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card" style={{ padding: 16 }}>
+      <div className="row" style={{ justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ maxWidth: 620 }}>
+          <h3 style={{ margin: 0 }}>Aviso de envío por MRW</h3>
+          <p className="hint" style={{ marginTop: 4 }}>
+            Cuando un pedido de {(cfg?.agencies ?? []).join(' o ')} pasa a «enviado» con la foto de la guía en Odoo, se manda la plantilla de envío de su marca con el número de orden y el número de guía MRW leído de la foto (si no coincide con el de Odoo, no sale). La conversación queda en Información, cerrada; si el cliente responde, se reabre. Un aviso por pedido; servicio ≈ {usd(0.0113)} cada uno.
+          </p>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <span className={`pill ${on ? 'ok' : 'line'}`}>{on ? `Encendido desde ${dateTime(cfg?.start_at ?? null)}` : 'Apagado'}</span>
+          {editable ? (
+            <button className={`btn ${on ? '' : 'pri'}`} onClick={toggle} disabled={busy}>
+              {on ? 'Apagar' : confirm ? 'Confirmar: encender' : 'Encender'}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <div className="kpis camp-kpis" style={{ marginTop: 14 }}>
+        <Kpi k="Enviados" v={fmt(day.sent)} d="últimas 24 h" />
+        <Kpi k="Leídos" v={fmt(day.read)} d={day.sent ? `${Math.round((day.read / day.sent) * 100)} % de los enviados` : '24 h'} />
+        <Kpi k="Respondieron" v={fmt(day.replied)} d="24 h (conversación reabierta)" />
+        <Kpi k="Esperando guía" v={fmt(day.waiting)} d={day.failed ? `${day.failed} fallaron` : 'sin fallos'} />
+        <Kpi k="Enviados 7 días" v={fmt(week.sent)} d={`${fmt(week.replied)} respondieron`} />
+        <Kpi k="Costo 7 días" v={usd(week.cost_usd)} d="tarifa de servicio de Meta" />
+      </div>
+      {recent.length ? (
+        <div className="tbl-wrap" style={{ marginTop: 14 }}>
+        <table className="t">
+          <thead>
+            <tr>
+              <th>Cuándo</th>
+              <th>Pedido</th>
+              <th>Orden</th>
+              <th>Guía MRW</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {recent.map((r) => (
+              <tr key={r.order_key}>
+                <td>{dateTime(r.t)}</td>
+                <td>
+                  {r.brand ? <BrandTag brand={r.brand} /> : null} {r.odoo_name}
+                </td>
+                <td>{r.order_number}</td>
+                <td className="mono">{r.guide || '—'}</td>
+                <td>
+                  <span className={`pill ${NOTICE_STATUS[r.status]?.tone ?? 'line'}`}>{NOTICE_STATUS[r.status]?.label ?? r.status}</span>
+                  {r.replied_at ? <span className="pill ok" style={{ marginLeft: 4 }}>Respondió</span> : null}
+                  {r.skip_reason || r.error ? <div className="hint">{r.error ?? NOTICE_SKIP[r.skip_reason ?? ''] ?? r.skip_reason}</div> : null}
+                  {r.conversation_id ? (
+                    <Link className="hint" href={`/inbox?c=${r.conversation_id}`}>
+                      Ver conversación
+                    </Link>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
+      ) : (
+        <p className="hint" style={{ marginTop: 14 }}>
+          Aún no ha salido ningún aviso.
+        </p>
       )}
     </section>
   );

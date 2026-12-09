@@ -3,9 +3,9 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { Modal, useToast } from '../ui';
-import { WaPreview } from '../admin/PlantillasView';
+import { VarsForm, WaPreview, previewOf, sendVars } from '../admin/PlantillasView';
 import { useAsync } from '@/lib/hooks';
-import { CATEGORY_LABEL, fetchTemplates, placeholders, renderTpl, sendTemplateInConversation } from '@/lib/data/campaigns';
+import { CATEGORY_LABEL, fetchTemplates, missingVars, placeholders, sendTemplateInConversation } from '@/lib/data/campaigns';
 import { errMsg, norm } from '@/lib/format';
 import type { ConversationListItem } from '@/lib/types';
 
@@ -25,14 +25,13 @@ export function SendTemplateModal({ conv, onClose, onSent }: { conv: Conversatio
     [list.data, conv.brand, q],
   );
   const t = tpls.find((x) => x.id === id) ?? null;
-  const keys = t ? placeholders(t.body_text) : [];
-  const ok = !!t && keys.every((k) => (vars[k] ?? '').trim());
+  const ok = !!t && !missingVars(t, vars).length;
 
   const send = async () => {
     if (!t) return;
     setBusy(true);
     try {
-      await sendTemplateInConversation(conv.id, t.id, vars);
+      await sendTemplateInConversation(conv.id, t.id, sendVars(vars));
       toast('Plantilla enviada');
       onSent();
     } catch (e) {
@@ -66,18 +65,13 @@ export function SendTemplateModal({ conv, onClose, onSent }: { conv: Conversatio
               </button>
             ))}
           </div>
-          {keys.length ? (
-            <div className="form-grid" style={{ marginTop: 10 }}>
-              {keys.map((k) => (
-                <div className="fld full" key={k}>
-                  <label htmlFor={`st-${k}`}>Variable {`{{${k}}}`}</label>
-                  <input id={`st-${k}`} value={vars[k] ?? ''} onChange={(e) => setVars({ ...vars, [k]: e.target.value })} />
-                </div>
-              ))}
+          {t ? (
+            <div style={{ marginTop: 10 }}>
+              <VarsForm t={t} vars={vars} onChange={setVars} />
             </div>
           ) : null}
         </div>
-        {t ? <WaPreview header={t.header_text} body={renderTpl(t.body_text, vars)} footer={t.footer_text} buttons={t.buttons} /> : <div className="wa-prev empty">Elige una plantilla.</div>}
+        {t ? <WaPreview t={previewOf(t)} vars={vars} /> : <div className="wa-prev empty">Elige una plantilla.</div>}
       </div>
       <div className="modal-f">
         {t?.category === 'marketing' ? <span className="hint" style={{ marginRight: 'auto' }}>Meta la cobra como marketing.</span> : null}
