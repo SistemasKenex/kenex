@@ -84,6 +84,13 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
   const { data: open } = await db.from("conversations").select("id").eq("contact_id", contactId).eq("inbox_id", inbox.id)
     .neq("status", "resolved").order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (open) return { conversationId: open.id as string, inbox };
+  // 0507: the customer already has an open conversation of this brand in another channel (web chat): it continues there,
+  // now answering through this channel, instead of a second conversation for the same person
+  const { data: other } = await db.rpc("motor_contact_open_conversation", { p_contact_id: contactId, p_brand: inbox.brand, p_country: inbox.country });
+  if (other) {
+    await db.rpc("motor_conversation_use_channel", { p_conversation_id: other, p_inbox_id: inbox.id, p_channel_kind: account.kind, p_reason: "inbound" });
+    return { conversationId: other as string, inbox };
+  }
   // 0492: reply to a shipping notice → that closed conversation reopens (motor_ingest moves it to the first stage)
   const { data: notice } = await db.rpc("motor_notice_conversation", { p_contact_id: contactId, p_inbox_id: inbox.id });
   if (notice) return { conversationId: notice as string, inbox };

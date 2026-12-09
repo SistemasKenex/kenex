@@ -51,6 +51,13 @@ export async function ensureWaConversation(accountId: string, inbox: WaInbox, wa
   const { data: open } = await db.from("conversations").select("id").eq("contact_id", contactId).eq("inbox_id", inbox.id).neq("status", "resolved")
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (open) return { contactId, conversationId: open.id as string, created: false };
+  // 0507: an open conversation of the same customer and brand in another channel (web chat): the template goes there and
+  // the conversation answers by WhatsApp from now on (one conversation per customer, Gabriel 9-dic)
+  const { data: other } = await db.rpc("motor_contact_open_conversation", { p_contact_id: contactId, p_brand: inbox.brand, p_country: inbox.country });
+  if (other) {
+    await db.rpc("motor_conversation_use_channel", { p_conversation_id: other, p_inbox_id: inbox.id, p_channel_kind: "whatsapp", p_reason: "advisor" });
+    return { contactId, conversationId: other as string, created: false };
+  }
 
   const vertical = opts.closed ? "info" : (opts.vertical ?? "info");
   let stageId = opts.closed ? null : (opts.stageId ?? null);

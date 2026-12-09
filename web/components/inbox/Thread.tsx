@@ -20,6 +20,7 @@ import {
   releaseToAi,
   sendImageReply,
   sendReply,
+  fetchConversationChannels,
   type PendingImage,
   type ReplyFileKind,
   closeConversation,
@@ -353,7 +354,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     setSending(true);
     setImg({ ...img, progress: 0, failed: false });
     try {
-      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)), img.kind, img.name);
+      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)), img.kind, img.name, viaOther);
       clearImg();
       setText('');
       stickBottom.current = true;
@@ -376,7 +377,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         if (!s.userId) throw new Error('Sin sesión');
         await addNote(conv, s.userId, t);
       } else {
-        await sendReply(conv.id, t);
+        await sendReply(conv.id, t, viaOther);
         // the conversation goes to the top of the list right away (Gabriel, 9-dic); realtime confirms it after
         onChanged({ last_message_at: new Date().toISOString(), last_message_preview: t.slice(0, 140), last_message_author_type: 'user', last_message_direction: 'out' });
       }
@@ -396,7 +397,13 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const waitMin = now ? minutesSince(conv.last_inbound_at, now) : 0;
   const [tplOpen, setTplOpen] = useState(false);
   // 0494: no customer message in the last 24 h (or never) = closed; only an approved template, until the customer writes again
-  const windowOpen = conv.channel_kind === 'webchat' || (!!conv.window_expires_at && new Date(conv.window_expires_at).getTime() > now);
+  // 0507: the conversation may have used several channels; replies go through the customer's last one unless the advisor picks another
+  const chans = useAsync(() => fetchConversationChannels(conv.id), [conv.id, conv.channel_kind], []);
+  const [viaSel, setViaSel] = useState<{ id: string; ch: string; via: string } | null>(null);
+  const via = viaSel && viaSel.id === conv.id && viaSel.ch === conv.channel_kind ? viaSel.via : conv.channel_kind;
+  const viaOther = via !== conv.channel_kind ? via : null;
+  const windowOpen =
+    via === 'webchat' || (via !== conv.channel_kind ? true : !!conv.window_expires_at && new Date(conv.window_expires_at).getTime() > now);
   const winLeftMin = conv.window_expires_at && now ? Math.max(0, Math.round((new Date(conv.window_expires_at).getTime() - now) / 60000)) : null;
   const name = contactLabel(conv);
   const assigneeName = names(conv.assignee_user_id);
@@ -409,13 +416,20 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const qr = useQuickReplies({ conv, text, setText, taRef: ta, enabled: canWrite && !dictating, onTemplate: canTemplate && mode === 'reply' ? (id) => (setTplPick(id), setTplOpen(true)) : undefined });
 
   // Day separators
-  const items: ({ day: string } | { m: Message })[] = [];
+  const items: ({ day: string } | { chan: string } | { m: Message })[] = [];
   let lastDay = '';
+  // 0507: when the customer moved between channels, a line marks where each stretch starts
+  const multiChan = new Set(msgs.map((m) => m.channel_kind).filter(Boolean)).size > 1;
+  let lastChan = '';
   for (const m of msgs) {
     const d = dateLabel(m.created_at);
     if (d !== lastDay) {
       items.push({ day: d });
       lastDay = d;
+    }
+    if (multiChan && m.channel_kind && !m.is_private && m.channel_kind !== lastChan) {
+      items.push({ chan: m.channel_kind });
+      lastChan = m.channel_kind;
     }
     items.push({ m });
   }
@@ -634,6 +648,12 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               <div className="day" key={`d${i}`}>
                 <span>{x.day}</span>
               </div>
+            ) : 'chan' in x ? (
+              <div className="day chan" key={`c${i}`}>
+                <span>
+                  <Icon name={x.chan === 'whatsapp' ? 'wa' : x.chan === 'instagram' ? 'ig' : 'web'} size="xs" /> Por {CHANNEL_LABEL[x.chan as keyof typeof CHANNEL_LABEL] ?? x.chan}
+                </span>
+              </div>
             ) : (
               <MessageItem key={x.m.id} m={x.m} media={media[x.m.id]} authorName={x.m.author_type === 'user' ? names(x.m.author_id) : null} />
             ),
@@ -799,6 +819,23 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               {qr.button}
               <DictationButton text={text} setText={setText} disabled={!canWrite || sending} onActiveChange={setDictating} />
               <span className="sp" />
+              {mode === 'reply' && (chans.data?.length ?? 0) > 1 ? (
+                <select
+                  className="inp"
+                  style={{ width: 'auto', height: 28, fontSize: 12, padding: '0 6px' }}
+                  value={via}
+                  onChange={(e) => setViaSel({ id: conv.id, ch: conv.channel_kind, via: e.target.value })}
+                  aria-label="Enviar por"
+                  title="El cliente escribió por varios canales: elige por cuál sale la respuesta"
+                >
+                  {(chans.data ?? []).map((c) => (
+                    <option key={c.channel_kind} value={c.channel_kind}>
+                      Por {CHANNEL_LABEL[c.channel_kind as keyof typeof CHANNEL_LABEL] ?? c.channel_kind}
+                      {c.channel_kind === conv.channel_kind ? ' (último)' : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
               <button
                 className={`btn sm ${mode === 'note' ? 'notebtn' : 'pri'}`}
                 onClick={send}

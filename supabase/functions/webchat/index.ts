@@ -161,6 +161,7 @@ Deno.serve(async (req) => {
           const hash = await sha256Hex(token);
           if (!(await sendAllowed(hash, ip))) return json(req, { error: "Vas muy rápido. Espera unos segundos." }, 429);
           const dur = body.duration_s === undefined || body.duration_s === null ? null : Number(body.duration_s);
+          await rpc("motor_webchat_use_channel", { p_token_hash: hash }).catch(() => {}); // 0507: answers go back to the web chat
           const r = await rpc<any>("motor_webchat_send_media", {
             p_token_hash: hash, p_client_msg_id: clientMsgId, p_kind: body.kind, p_storage_path: String(body.storage_path ?? ""),
             p_text: text || null, p_duration_s: Number.isFinite(dur) ? dur : null,
@@ -186,6 +187,7 @@ Deno.serve(async (req) => {
         if (text.length > MAX_TEXT) return json(req, { error: `El mensaje es muy largo (máximo ${MAX_TEXT} caracteres).` }, 413);
         const hash = await sha256Hex(token);
         if (!(await sendAllowed(hash, ip))) return json(req, { error: "Vas muy rápido. Espera unos segundos." }, 429);
+        await rpc("motor_webchat_use_channel", { p_token_hash: hash }).catch(() => {}); // 0507: answers go back to the web chat
         const r = await rpc<any>("motor_webchat_send", { p_token_hash: hash, p_client_msg_id: clientMsgId, p_text: text });
         const se = sessionError(req, r);
         if (se) return se;

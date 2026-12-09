@@ -336,6 +336,8 @@ export interface Message {
   client_msg_id: string | null;
   delivery_status: string | null;
   ai_run_id: UUID | null;
+  /** 0507: channel the message went through (a conversation can mix web chat and WhatsApp) */
+  channel_kind?: string | null;
   created_at: ISODate;
 }
 export interface Media {

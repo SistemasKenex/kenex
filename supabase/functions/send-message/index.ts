@@ -31,8 +31,15 @@ Deno.serve(async (req) => {
   if (!convId) return json(req, { error: "Falta la conversación" }, 400);
 
   // RLS: if the user cannot see it, this returns nothing.
-  const { data: conv } = await db.from("conversations").select("id,country,channel_kind,inbox_id,window_expires_at").eq("id", convId).maybeSingle();
+  let { data: conv } = await db.from("conversations").select("id,country,channel_kind,inbox_id,window_expires_at").eq("id", convId).maybeSingle();
   if (!conv) return json(req, { error: "No tienes acceso a esta conversación" }, 403);
+  // 0507: the advisor picks another channel this customer already used (WhatsApp / web chat); from now on it answers there
+  if (body.action !== "upload_url" && typeof body.via === "string" && body.via && body.via !== conv.channel_kind) {
+    const { error: ve } = await db.rpc("conversation_use_channel", { p_conversation_id: convId, p_channel_kind: body.via });
+    if (ve) return json(req, { error: ve.message }, 400);
+    ({ data: conv } = await db.from("conversations").select("id,country,channel_kind,inbox_id,window_expires_at").eq("id", convId).maybeSingle());
+    if (!conv) return json(req, { error: "No tienes acceso a esta conversación" }, 403);
+  }
 
   if (body.action === "upload_url") {
     const fileKind = body.kind === "document" || body.kind === "video" ? body.kind : "image";

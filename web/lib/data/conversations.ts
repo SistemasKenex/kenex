@@ -178,11 +178,14 @@ export async function fetchLatestHandoff(conversationId: string): Promise<Handof
 
 // ---------- Actions ----------
 /** Manual reply through Edge Function `send-message` (validates JWT and permissions, writes outbox). */
-export async function sendReply(conversationId: string, text: string): Promise<void> {
-  const { error } = await supabase().functions.invoke('send-message', {
-    body: { conversation_id: conversationId, text, client_msg_id: uuid() },
-  });
+export async function sendReply(conversationId: string, text: string, via?: string | null): Promise<void> {
+  await invokeFn('send-message', { conversation_id: conversationId, text, client_msg_id: uuid(), ...(via ? { via } : {}) });
+}
+/** 0507: channels this conversation has used (web chat, WhatsApp…); the composer lets the advisor pick one. */
+export async function fetchConversationChannels(conversationId: string): Promise<{ channel_kind: string; last_at: string }[]> {
+  const { data, error } = await supabase().from('conversation_channels').select('channel_kind, last_at').eq('conversation_id', conversationId);
   if (error) throw error;
+  return (data ?? []) as { channel_kind: string; last_at: string }[];
 }
 /** Invokes an Edge Function and surfaces its Spanish `error` (supabase-js only says "non-2xx" otherwise). */
 async function invokeFn<T>(name: string, body: Record<string, unknown>): Promise<T> {
@@ -215,6 +218,7 @@ export async function sendImageReply(
   onProgress?: (f: number) => void,
   kind: ReplyFileKind = 'image',
   fileName?: string | null,
+  via?: string | null,
 ): Promise<void> {
   if (!pending.storagePath) {
     const up = await invokeFn<{ upload_url: string; storage_path: string; content_type: string }>('send-message', {
@@ -235,6 +239,7 @@ export async function sendImageReply(
     storage_path: pending.storagePath,
     file_name: kind === 'image' ? undefined : fileName || undefined,
     text: caption || undefined,
+    ...(via ? { via } : {}),
   });
 }
 /** Internal note: private message inserted directly (needs an insert policy for kind='note'; see CAMBIOS-CONTRATO). */

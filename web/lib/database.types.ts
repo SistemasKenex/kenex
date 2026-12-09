@@ -1911,6 +1911,46 @@ export type Database = {
           },
         ]
       }
+      conversation_channels: {
+        Row: {
+          channel_kind: string
+          conversation_id: string
+          first_at: string
+          inbox_id: string
+          last_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel_kind: string
+          conversation_id: string
+          first_at?: string
+          inbox_id: string
+          last_at?: string
+        }
+        Update: {
+          channel_kind?: string
+          conversation_id?: string
+          first_at?: string
+          inbox_id?: string
+          last_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversation_channels_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversation_channels_inbox_id_fkey"
+            columns: ["inbox_id"]
+            isOneToOne: false
+            referencedRelation: "inboxes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       conversation_label_defs: {
         Row: {
           active: boolean
@@ -2036,6 +2076,7 @@ export type Database = {
           last_message_direction: string | null
           last_message_kind: string | null
           last_message_preview: string | null
+          last_meta_inbound_at: string | null
           number: number
           order_refs: string[]
           outcome: string | null
@@ -2085,6 +2126,7 @@ export type Database = {
           last_message_direction?: string | null
           last_message_kind?: string | null
           last_message_preview?: string | null
+          last_meta_inbound_at?: string | null
           number?: number
           order_refs?: string[]
           outcome?: string | null
@@ -2133,6 +2175,7 @@ export type Database = {
           last_message_direction?: string | null
           last_message_kind?: string | null
           last_message_preview?: string | null
+          last_meta_inbound_at?: string | null
           number?: number
           order_refs?: string[]
           outcome?: string | null
@@ -3254,6 +3297,7 @@ export type Database = {
           author_type: string
           body: string | null
           campaign_recipient_id: string | null
+          channel_kind: string | null
           client_msg_id: string | null
           conversation_id: string
           country: string
@@ -3273,6 +3317,7 @@ export type Database = {
           author_type: string
           body?: string | null
           campaign_recipient_id?: string | null
+          channel_kind?: string | null
           client_msg_id?: string | null
           conversation_id: string
           country: string
@@ -3291,6 +3336,7 @@ export type Database = {
           author_type?: string
           body?: string | null
           campaign_recipient_id?: string | null
+          channel_kind?: string | null
           client_msg_id?: string | null
           conversation_id?: string
           country?: string
@@ -5299,6 +5345,10 @@ export type Database = {
           user_id: string
         }[]
       }
+      conversation_use_channel: {
+        Args: { p_channel_kind: string; p_conversation_id: string }
+        Returns: boolean
+      }
       csat_dispatch: { Args: { p_limit?: number }; Returns: number }
       csat_get: { Args: { p_token: string }; Returns: Json }
       csat_responses: {
@@ -5466,7 +5516,20 @@ export type Database = {
           due_at: string
         }[]
       }
+      motor_contact_open_conversation: {
+        Args: { p_brand: string; p_contact_id: string; p_country: string }
+        Returns: string
+      }
       motor_context: { Args: { p_conversation_id: string }; Returns: Json }
+      motor_conversation_use_channel: {
+        Args: {
+          p_channel_kind: string
+          p_conversation_id: string
+          p_inbox_id: string
+          p_reason?: string
+        }
+        Returns: boolean
+      }
       motor_functions_base: {
         Args: Record<PropertyKey, never>
         Returns: string
@@ -5598,6 +5661,10 @@ export type Database = {
           p_user_agent?: string
         }
         Returns: Json
+      }
+      motor_webchat_use_channel: {
+        Args: { p_token_hash: string }
+        Returns: undefined
       }
       motor_webhook_done: {
         Args: { p_error?: string; p_id: string }
