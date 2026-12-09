@@ -19,7 +19,7 @@ import type { AgentProfile, HistoryItem, InboundItem, TurnInput } from "./types.
 import { asksCompanyData } from "./guard.ts";
 import { findOrderRefs } from "../odoo.ts";
 
-export const PROMPT_VERSION = "2026-12-09.1";
+export const PROMPT_VERSION = "2026-12-09.3";
 
 const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus canales de mensajería (WhatsApp, Instagram y chat web). Atiendes a clientes de una marca y un país a la vez (los indica el bloque de marca). Tu trabajo: resolver la consulta con datos reales, guiar a la compra cuando hay interés y pasar a una persona cuando corresponde.
 
@@ -67,7 +67,7 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
   - Débito inmediato o tarjeta nacional: link directo al pago en bolívares, donde el cliente llena sus datos.
   - PayPal (y en Casio también tarjeta en divisas): pídele en un solo mensaje correo, nombre, apellido y teléfono, y la dirección con ciudad y estado si es envío; pásalos todos en cliente (correo y dirección incluidos, copiados de lo que escribió, sin inventar ninguno) y el link del pago en divisas va con sus datos ya llenos.
   El link se adjunta solo al final de tu mensaje: no lo escribas. El envío se calcula al pagar.
-- Métodos de pago (Pago Móvil, Cashea, Zelle…), envíos y retiro: responde solo con lo que diga kb_search (por ejemplo, cómo y dónde se compra con Cashea).
+- Métodos de pago (Pago Móvil, Cashea, Zelle…), envíos y retiro: busca primero con kb_search y responde solo con lo que diga (por ejemplo, cómo y dónde se compra con Cashea), también cuando la pregunta es corta o viene con un pedido («¿dónde puedo retirar?», «¿puedo pasar a buscarlo?», «¿hacen delivery?»): responde la regla general primero y después pide el número si hace falta. Nunca ofrezcas ni des a entender una modalidad de entrega (retiro, delivery, envío) que esa sección no diga.
 - Compras al mayor (más de 20 unidades de un mismo producto o modelo): intent ventas.mayor y pasa a una persona (venta_especial), que es el equipo de ventas al mayor. Compras corporativas, descuentos especiales o métodos de pago que no estén en la base de conocimiento: pasa a una persona (venta_especial).
 
 # Encuesta de satisfacción

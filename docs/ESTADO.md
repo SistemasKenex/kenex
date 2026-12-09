@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 9-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0529** (0530–0531 en rama, sin aplicar) (0440–0529 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 9-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0532** (0440–0529 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -10,8 +10,8 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### 9-dic, noche: PEN-15633/34/36/37 y retiro de pedidos web (NADA publicado; esperan el sí de Pedro)
-Ramas: `feat/pendientes-9dic-tarde` (ojito, Cashea, Posponer, inventario) y `fix/retiro-pedidos-web` (urgente, solo KB). Migraciones **0530–0531 sin aplicar**.
+### 9-dic, noche: PEN-15633/34/36/37 y retiro de pedidos web (publicado 9-dic)
+Ramas: `feat/pendientes-9dic-tarde` (ojito, Cashea, Posponer, inventario) y `fix/retiro-pedidos-web` (urgente, solo KB). Migraciones **0530, 0531 y 0532 (KB) aplicadas**; funciones desplegadas: agent-turn, webchat, meta-webhook, guardian (sin JWT), commerce-lookup, send-message, integrations-check, wa-templates. Prompt `2026-12-09.3`: envíos y retiro van primero a kb_search aunque la pregunta sea corta o traiga un pedido (Nova contestaba «¿dónde retiro mi pedido web?» sin buscar).
 - **Ojito (PEN-15634):** `PasswordInput` y `PasswordRules` en `ui.tsx`, política única en `lib/password.ts`; en login, bienvenida/recuperación, «Cambiar mi contraseña» y alta de usuario.
 - **Número de pedido de Cashea (PEN-15636):** sección `ve-cubitt-pedidos/numero-pedido-cashea` + imagen en `kb/assets.json` (`kb-assets/cubitt/cashea/numero-de-orden-cashea.jpg`) + 2 reglas en el prompt (`PROMPT_VERSION 2026-12-09.1`): adjuntar los recursos de la sección que usa y, si no sabe su número de Cashea, mandar el tutorial. La imagen dice «número de pedido», el pendiente decía «guía de envío»: se hizo según la imagen, confirmar con Kenex. Una plantilla de Meta con esta imagen (para fuera de la ventana de 24 h) no está creada.
 - **Retiro (PEN-15639, urgente, conv #3314):** la KB decía que los pedidos web se retiran en Boleíta (decisión del 6-dic). Ahora: pedidos web = solo delivery o envío nacional, sin retiro en oficina ni tiendas (Cubitt y Casio); el retiro en la sede de Boleíta queda solo para compras de la app de Cashea, Cubitt y Casio (así lo ofrecen sus plantillas aprobadas de pedido recibido). El mensaje de las 12:37 en #3314 lo pegó la clienta (entrante): no fue la IA ni un bug.
