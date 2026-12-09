@@ -456,9 +456,16 @@ export function OrderDrawer({
                   ['Estado', o.state],
                   ['Fecha', o.date],
                   ['Total', money(o.total, o.currency)],
+                  ['Estado en WMS', o.fields?.find((f) => f.label === 'Estado en WMS')?.value ?? null],
                   ['Factura', [o.invoice.status, ...o.invoice.invoices.map((i) => `${i.number} (${i.payment})`)].filter(Boolean).join(' · ')],
                 ]}
               />
+              {o.fields?.length ? (
+                <details className="oq-more">
+                  <summary>Todos los campos del pedido en Odoo ({fmt(o.fields.length)})</summary>
+                  <KV rows={o.fields.map((f) => [f.label, f.value] as [string, string])} />
+                </details>
+              ) : null}
               {o.lines.length ? (
                 <ul className="oq-lines">
                   {o.lines.map((l, i) => (

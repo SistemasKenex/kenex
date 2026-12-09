@@ -88,11 +88,44 @@ async function casheaDetail(id: number) {
   };
 }
 
+// 9-dic (Gabriel): «que se vean todos los campos que tiene Odoo en el pedido» — the useful standard fields plus every custom
+// one (it_*, csh_*, x_*: Estado en WMS, Despacho WMS…), with Odoo's own labels; empty values are left out.
+const CORE_FIELDS = [
+  "it_estado_en_wms", "it_fill_wms_status", "it_wms_ready_for_pos", "state", "date_order", "commitment_date", "delivery_status", "invoice_status",
+  "user_id", "team_id", "warehouse_id", "source_id", "client_order_ref", "partner_id", "partner_shipping_id", "pricelist_id", "payment_term_id",
+  "amount_untaxed", "amount_tax", "amount_total", "currency_id", "write_date", "write_uid", "create_uid",
+];
+const SHOW_NO = new Set(["it_wms_ready_for_pos", "it_paid", "it_dispatch_shipped", "it_dispatch_urgent"]);
+const SCALAR = new Set(["char", "text", "selection", "many2one", "boolean", "date", "datetime", "float", "integer", "monetary"]);
+let fieldsCache: Record<string, { string: string; type: string; selection?: [string, string][] }> | null = null;
+async function orderFields(odoo: ReturnType<typeof odooFromEnv>, id: number): Promise<{ label: string; value: string }[]> {
+  fieldsCache ??= await odoo.client.call<Record<string, { string: string; type: string; selection?: [string, string][] }>>(
+    "sale.order", "fields_get", [], { attributes: ["string", "type", "selection"] });
+  const meta = fieldsCache;
+  const custom = Object.keys(meta).filter((k) => /^(it_|csh_|x_)/.test(k) && SCALAR.has(meta[k].type));
+  const names = [...new Set([...CORE_FIELDS.filter((k) => meta[k]), ...custom])];
+  const [r] = await odoo.client.read<Record<string, unknown>>("sale.order", [id], names);
+  if (!r) return [];
+  const out: { label: string; value: string }[] = [];
+  for (const k of names) {
+    const f = meta[k], v = r[k];
+    let txt: string | null = null;
+    if (f.type === "boolean") txt = v ? "Sí" : (SHOW_NO.has(k) ? "No" : null);
+    else if (v === false || v == null || v === "") txt = null;
+    else if (f.type === "many2one") txt = Array.isArray(v) ? String(v[1]) : null;
+    else if (f.type === "selection") txt = (f.selection ?? []).find(([key]) => key === v)?.[1] ?? String(v);
+    else if (f.type === "text") txt = String(v).trim().slice(0, 600);
+    else txt = String(v);
+    if (txt) out.push({ label: f.string, value: txt });
+  }
+  return out;
+}
+
 async function odooDetail(name: string) {
   const odoo = odooFromEnv();
   const o: OrderRecord | null = await odoo.findOrderByRef(name);
   if (!o) return null;
-  const [lines, d, inv] = await Promise.all([odoo.orderLines(o), odoo.dispatchForOrder(o), odoo.invoiceStatus(o)]);
+  const [lines, d, inv, fields] = await Promise.all([odoo.orderLines(o), odoo.dispatchForOrder(o), odoo.invoiceStatus(o), orderFields(odoo, o.id).catch(() => [])]);
   const labels = new DispatchLabels(odoo, "VE");
   const ids = d.dispatches.map((x) => x.id);
   const extra = new Map<number, Record<string, unknown>>();
@@ -149,6 +182,7 @@ async function odooDetail(name: string) {
     lines,
     dispatches,
     pickings: d.pickings,
+    fields,
   };
 }
 

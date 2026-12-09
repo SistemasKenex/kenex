@@ -167,6 +167,8 @@ export interface OrderDetail {
     lines: Array<{ code: string | null; name: string; qty: number }>;
     dispatches: OdooDispatchDetail[];
     pickings: Array<{ picking: string; state: string; scheduledDate: string | null; doneDate: string | null }>;
+    /** every Odoo field of the order with a value (Estado en WMS, Despacho WMS, entrega, facturación…) */
+    fields?: Array<{ label: string; value: string }>;
   } | null;
   shopify: {
     name: string;
