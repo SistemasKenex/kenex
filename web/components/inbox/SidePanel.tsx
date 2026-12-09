@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Chan, ErrorState, Loading, useToast } from '../ui';
 import { CartBlock } from './CartBlock';
 import { OrderLinker } from './OrderLinker';
+import { OrderDrawer } from '../pedidos/PedidosView';
 import { ContactCard, ConversationMetaEditor, MemoryBlock, removeProduct } from './ContactCard';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
@@ -30,6 +31,8 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
   const s = useSession();
   const toast = useToast();
   const [canEditContact, setCanEditContact] = useState(false);
+  // 8-dic (Gabriel): clicking an order opens the same detail as /pedidos (Odoo, Shopify and Cashea live)
+  const [openOrder, setOpenOrder] = useState<{ conv: string; o: CommerceOrder } | null>(null);
   const [meta, setMeta] = useState<{
     id: string;
     products: string[];
@@ -102,7 +105,23 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
               </div>
             ) : null}
             {orders.data?.map((o) => (
-              <div className="ord" key={`${o.source}-${o.ref}`}>
+              <div
+                className="ord click"
+                key={`${o.source}-${o.ref}`}
+                role="button"
+                tabIndex={0}
+                title="Ver el detalle del pedido"
+                aria-label={`Ver el detalle del pedido ${o.ref}`}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('button, a')) return;
+                  setOpenOrder({ conv: conv.id, o });
+                }}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                  e.preventDefault();
+                  setOpenOrder({ conv: conv.id, o });
+                }}
+              >
                 {o.linked ? (
                   <div className="olinked">
                     <Icon name="link" size="xs" />
@@ -137,6 +156,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
                       {o.currency && o.currency !== 'USD' ? `${o.currency} ${o.total.toLocaleString('es-VE')}` : usd(o.total)}
                     </span>
                   ) : null}
+                  <Icon name="right" size="xs" className="ord-go" />
                 </div>
                 {o.items?.length || o.date ? <div className="ol">{[o.items?.join(', '), o.date].filter(Boolean).join(' · ')}</div> : null}
                 {o.dispatch ? (
@@ -341,6 +361,13 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
           </div>
         </>
       )}
+      {openOrder?.conv === conv.id ? (
+        <OrderDrawer
+          lookup={{ ref: openOrder.o.ref, conversationId: conv.id, cashea: openOrder.o.cashea?.order ?? null }}
+          inConversation
+          onClose={() => setOpenOrder(null)}
+        />
+      ) : null}
     </>
   );
 }

@@ -1411,3 +1411,17 @@ a.cv{color:inherit;text-decoration:none}
 @media (max-width:1100px){.oq .oq-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:767px){.oq .oq-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.oq-drawer .oq-kv{grid-template-columns:120px 1fr}}
 .oq .oq-tabn{margin-left:6px;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--warn-bg);color:var(--warn);font-weight:600}
+/* 8-dic: the order of the lead's card opens its detail (OrderDrawer) */
+.ord.click{cursor:pointer;transition:border-color .12s,background .12s}
+.ord.click:hover{border-color:var(--p600);background:var(--p50)}
+.ord.click:focus-visible{outline:2px solid var(--p600);outline-offset:2px}
+.ord .oh .ord-go{color:var(--text-3);flex:none;margin-left:auto}
+.ord .oh .tnum + .ord-go{margin-left:6px}
+/* 8-dic: Etapas — the closed columns go together at the end and are told apart from the open ones */
+.bcol.term{background:transparent;border:2px dashed var(--line)}
+.bcol.term.over{border-style:solid}
+.bcol.tfirst{position:relative;margin-left:12px}
+.bcol.tfirst::before{content:"";position:absolute;left:-13px;top:0;bottom:0;border-left:2px solid var(--line)}
+.bterm-tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ok);background:var(--ok-bg);border-radius:999px;padding:2px 8px;margin-bottom:6px}
+.bterm-tag.lost{color:var(--bad);background:var(--bad-bg)}
+.board{grid-template-columns:repeat(var(--cols),minmax(232px,1fr)) repeat(var(--tcols),minmax(204px,.85fr))}

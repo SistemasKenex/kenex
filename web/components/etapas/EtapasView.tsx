@@ -147,6 +147,8 @@ function Board({ vertical, stages, owner, onRenamed }: { vertical: Vertical; sta
   };
   const total = (counts.data ?? []).reduce((a, r) => a + Number(r.open_count), 0);
   const open = stages.filter((x) => x.kind === 'open');
+  // 8-dic (Gabriel): the closed columns always go together at the end, after the open ones, and are marked as closed
+  const board = [...open, ...stages.filter((x) => x.kind !== 'open')];
 
   return (
     <>
@@ -170,10 +172,11 @@ function Board({ vertical, stages, owner, onRenamed }: { vertical: Vertical; sta
         </div>
       ) : null}
       <div className="board" style={{ ['--cols' as string]: open.length, ['--tcols' as string]: stages.length - open.length }}>
-        {stages.map((st) => (
+        {board.map((st, i) => (
           <Column
             key={st.id}
             stage={st}
+            firstTerm={i === open.length && i > 0}
             siblings={stages}
             count={countBy.get(st.id)}
             version={ver[st.id] ?? 0}
@@ -239,6 +242,8 @@ function Column(props: {
   owner: OwnerFilter;
   editable: boolean;
   isOver: boolean;
+  /** First closed column: a divider separates it from the open ones. */
+  firstTerm?: boolean;
   onRenamed: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDragLeave: () => void;
@@ -306,13 +311,18 @@ function Column(props: {
 
   return (
     <section
-      className={`bcol ${term ? 'term' : ''} ${st.kind === 'lost' ? 'lost' : ''} ${props.isOver ? 'over' : ''}`}
+      className={`bcol ${term ? 'term' : ''} ${props.firstTerm ? 'tfirst' : ''} ${st.kind === 'lost' ? 'lost' : ''} ${props.isOver ? 'over' : ''}`}
       aria-label={`${st.name}: ${n}`}
       onDragOver={props.onDragOver}
       onDragLeave={props.onDragLeave}
       onDrop={props.onDrop}
     >
       <header className="bh">
+        {term ? (
+          <span className={`bterm-tag ${st.kind === 'lost' ? 'lost' : ''}`}>
+            <Icon name="done" size="xs" /> Cerrada
+          </span>
+        ) : null}
         {edit !== null ? (
           <>
             <div className="bname edit" style={{ display: 'flex', gap: 4, alignItems: 'center' }}>

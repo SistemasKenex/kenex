@@ -2,7 +2,7 @@
 // the contact. Body {contact_id, conversation_id?} → {orders: [...]}. Staff see amounts (they are logged in).
 // «Asignar orden» (0453): {action:"search", conversation_id, q} → {results} and {action:"link", conversation_id, ref}
 // → the order is looked up again in Odoo and saved with link_conversation_order (permission checked there).
-// Order queue (0473): {action:"order_detail", key} → Odoo + Shopify + Cashea of one queue order (order_detail.ts).
+// Order queue (0473): {action:"order_detail", key | ref+conversation_id} → Odoo + Shopify + Cashea of one order (order_detail.ts).
 import { json, preflight } from "../_shared/http.ts";
 import { odooFromEnv, type OdooCommerce, type OrderRecord, parseOrderRef } from "../_shared/odoo.ts";
 import { DbCasheaPort, ShopifyWebOrdersPort } from "../_shared/agent/ports_db.ts";

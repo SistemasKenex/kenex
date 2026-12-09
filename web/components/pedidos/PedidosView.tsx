@@ -17,6 +17,7 @@ import {
   fetchOrderQueueMeta,
   fetchOrderSummary,
   type OrderDetail,
+  type OrderLookup,
   type OrderQueueRow,
   type OrderStage,
   type OrderStageFilter,
@@ -314,8 +315,24 @@ function KV({ rows }: { rows: Array<[string, React.ReactNode]> }) {
 
 const isUrl = (v: string) => /^https?:\/\//i.test(v);
 
-function OrderDrawer({ row, onClose }: { row: OrderQueueRow; onClose: () => void }) {
-  const d = useAsync<OrderDetail>(() => fetchOrderDetail(row.key), [row.key], null);
+/**
+ * Detail of one order from Odoo, Shopify and Cashea. From /pedidos it gets the queue row; from the inbox card (8-dic,
+ * Gabriel) it gets the order number and the conversation, and the queue row comes back from the server when the order is in it.
+ */
+export function OrderDrawer({
+  row: queueRow,
+  lookup,
+  inConversation,
+  onClose,
+}: {
+  row?: OrderQueueRow;
+  lookup?: OrderLookup;
+  inConversation?: boolean;
+  onClose: () => void;
+}) {
+  const d = useAsync<OrderDetail>(() => fetchOrderDetail(queueRow ? queueRow.key : lookup!), [queueRow?.key, lookup?.ref, lookup?.conversationId, lookup?.cashea], null);
+  const row: OrderQueueRow | null = queueRow ?? d.data?.order ?? null;
+  const title = row ? orderTitle(row) : (lookup?.ref ?? '—');
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
@@ -326,13 +343,13 @@ function OrderDrawer({ row, onClose }: { row: OrderQueueRow; onClose: () => void
   const ca = d.data?.cashea;
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <aside className="drawer oq-drawer" role="dialog" aria-modal="true" aria-label={`Pedido ${orderTitle(row)}`}>
+      <aside className="drawer oq-drawer" role="dialog" aria-modal="true" aria-label={`Pedido ${title}`}>
         <div className="dh">
           <Icon name="truck" />
           <h3>
-            {orderTitle(row)} <span className={`pill ${STAGE_PILL[row.stage]}`}>{STAGE_LABEL[row.stage]}</span>
+            {title} {row ? <span className={`pill ${STAGE_PILL[row.stage]}`}>{STAGE_LABEL[row.stage]}</span> : null}
           </h3>
-          {row.conversation_id ? (
+          {row?.conversation_id && !inConversation ? (
             <Link className="btn xs" href={`/inbox?c=${row.conversation_id}`}>
               <Icon name="msg" size="xs" />
               Conversación #{row.conversation_number}
@@ -343,22 +360,26 @@ function OrderDrawer({ row, onClose }: { row: OrderQueueRow; onClose: () => void
           </button>
         </div>
         <div className="db">
-          <section className="oq-sec">
-            <h4>Resumen</h4>
-            <KV
-              rows={[
-                ['Cliente', row.customer_name],
-                ['Cédula / RIF', row.customer_vat],
-                ['Teléfono', row.phone],
-                ['Correo', row.email],
-                ['Canal', [CHANNEL_LABEL[row.channel] ?? row.channel, row.source].filter(Boolean).join(' · ')],
-                ['Fecha de compra', row.ordered_at ? dateTime(row.ordered_at) : null],
-                ['Monto', money(row.amount, row.currency)],
-                ['En esta etapa desde', dateTime(row.stage_since)],
-                ['Asesor del lead', row.assignee_name],
-              ]}
-            />
-          </section>
+          {row ? (
+            <section className="oq-sec">
+              <h4>Resumen</h4>
+              <KV
+                rows={[
+                  ['Cliente', row.customer_name],
+                  ['Cédula / RIF', row.customer_vat],
+                  ['Teléfono', row.phone],
+                  ['Correo', row.email],
+                  ['Canal', [CHANNEL_LABEL[row.channel] ?? row.channel, row.source].filter(Boolean).join(' · ')],
+                  ['Fecha de compra', row.ordered_at ? dateTime(row.ordered_at) : null],
+                  ['Monto', money(row.amount, row.currency)],
+                  ['En esta etapa desde', dateTime(row.stage_since)],
+                  ['Asesor del lead', inConversation ? null : row.assignee_name],
+                ]}
+              />
+            </section>
+          ) : !d.loading && d.data ? (
+            <p className="faint oq-note">No está en la cola de pedidos en línea (tienda física, otro almacén o anterior al 3-nov): datos en vivo de las plataformas.</p>
+          ) : null}
           {d.loading ? <Loading label="Consultando Odoo, Shopify y Cashea…" /> : null}
           {d.error ? <ErrorState compact error={d.error} onRetry={d.reload} /> : null}
           {d.data?.errors?.length ? <ErrorState compact error={`No respondió: ${d.data.errors.join(' · ')}`} onRetry={d.reload} /> : null}
@@ -421,7 +442,7 @@ function OrderDrawer({ row, onClose }: { row: OrderQueueRow; onClose: () => void
               ) : null}
               {!o.dispatches.length && !o.pickings.length ? <p className="faint">Todavía no tiene despacho en Odoo.</p> : null}
             </section>
-          ) : !d.loading && row.stage === 'missing' ? (
+          ) : !d.loading && row?.stage === 'missing' ? (
             <section className="oq-sec">
               <h4>Odoo</h4>
               <p className="faint">Este pedido de Cashea todavía no existe en Odoo.</p>

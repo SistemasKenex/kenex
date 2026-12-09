@@ -152,18 +152,35 @@ async function odooDetail(name: string) {
   };
 }
 
+/**
+ * {action:"order_detail", key} from the queue, or {action:"order_detail", ref, conversation_id, cashea?} from the inbox card
+ * (8-dic, Gabriel: the order in the lead's card opens the same detail as /pedidos). A ref found in the queue answers with the
+ * queue row; an order outside the queue (older, store, other warehouse) is read live after checking that the user can see
+ * that conversation (RLS on conversations with the user's JWT).
+ */
 export async function orderDetail(req: Request, db: Db, body: Record<string, unknown>): Promise<Response> {
-  const { data: row, error } = await db.rpc("order_queue_get", { p_key: String(body.key ?? "") });
+  const ref = str(body.ref);
+  const { data: row, error } = ref
+    ? await db.rpc("order_queue_find", { p_ref: ref })
+    : await db.rpc("order_queue_get", { p_key: String(body.key ?? "") });
   if (error) return json(req, { error: error.code === "42501" ? "No tienes acceso a la cola de pedidos" : error.message }, error.code === "42501" ? 403 : 400);
-  if (!row) return json(req, { error: "Ese pedido ya no está en la cola" }, 404);
-  const r = row as Record<string, unknown>;
+  if (!row && !ref) return json(req, { error: "Ese pedido ya no está en la cola" }, 404);
+  if (!row) {
+    const cid = str(body.conversation_id);
+    const { data: conv } = cid ? await db.from("conversations").select("id").eq("id", cid).maybeSingle() : { data: null };
+    if (!conv) return json(req, { error: "No tienes acceso a esa conversación" }, 403);
+  }
+  const r = (row ?? null) as Record<string, unknown> | null;
   const errors: string[] = [];
   const safe = <T>(label: string, p: Promise<T>) => p.catch((e) => { errors.push(`${label}: ${String((e as Error).message).slice(0, 160)}`); return null; });
-  const shopRef = str(r.client_ref) && /^SC[UA]\d/i.test(String(r.client_ref)) ? String(r.client_ref) : null;
-  const [odoo, shopify, cashea] = await Promise.all([
-    r.odoo_name ? safe("Odoo", odooDetail(String(r.odoo_name))) : Promise.resolve(null),
-    shopRef ? safe("Shopify", shopifyDetail(shopRef)) : Promise.resolve(null),
-    r.cashea_order_id ? safe("Cashea", casheaDetail(Number(r.cashea_order_id))) : Promise.resolve(null),
-  ]);
+  const isShopRef = (v: unknown) => !!str(v) && /^SC[UA]\d/i.test(String(v));
+  const odooName = r ? str(r.odoo_name) : ref;
+  const casheaId = r ? Number(r.cashea_order_id) || null : Number(String(body.cashea ?? "").replace(/\D/g, "")) || null;
+  const odooP = odooName ? safe("Odoo", odooDetail(odooName)) : Promise.resolve(null);
+  // outside the queue the Shopify number may only be known once Odoo answers (its client_order_ref)
+  const shopRef = r ? (isShopRef(r.client_ref) ? String(r.client_ref) : null) : isShopRef(ref) ? ref : null;
+  const [odoo, cashea] = await Promise.all([odooP, casheaId ? safe("Cashea", casheaDetail(casheaId)) : Promise.resolve(null)]);
+  const shopName = shopRef ?? (!r && isShopRef(odoo?.ref) ? String(odoo!.ref) : null);
+  const shopify = shopName ? await safe("Shopify", shopifyDetail(shopName)) : null;
   return json(req, { order: r, odoo, shopify, cashea, errors });
 }

@@ -124,7 +124,8 @@ export interface OdooDispatchDetail {
   change: string | null;
 }
 export interface OrderDetail {
-  order: OrderQueueRow & Record<string, unknown>;
+  /** The queue row; null when the order was looked up by number from the inbox and is not in the queue. */
+  order: (OrderQueueRow & Record<string, unknown>) | null;
   odoo: {
     name: string;
     ref: string;
@@ -168,8 +169,17 @@ export interface OrderDetail {
   errors: string[];
 }
 
-export async function fetchOrderDetail(key: string): Promise<OrderDetail> {
-  const { data, error } = await supabase().functions.invoke('commerce-lookup', { body: { action: 'order_detail', key } });
+export interface OrderLookup {
+  ref: string;
+  conversationId: string;
+  cashea?: string | null;
+}
+
+/** Detail of a queue order (by key) or of an order of the inbox card (by number, 8-dic). */
+export async function fetchOrderDetail(by: string | OrderLookup): Promise<OrderDetail> {
+  const body =
+    typeof by === 'string' ? { action: 'order_detail', key: by } : { action: 'order_detail', ref: by.ref, conversation_id: by.conversationId, cashea: by.cashea ?? null };
+  const { data, error } = await supabase().functions.invoke('commerce-lookup', { body });
   if (error) {
     const ctx = (error as { context?: unknown }).context;
     if (ctx instanceof Response) {

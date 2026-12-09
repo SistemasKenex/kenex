@@ -15,7 +15,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
   la entrada de mensajes y leads, y publicar todo en `main`.
 - **Hecho:** cuentas `active`, bandejas `active` con `ai_mode='auto'`, cron `kenex-meta-oculto` retirado (0474); la app
   Kenex Platform quedó suscrita también a la WABA de Casio VE. Mercately sigue suscrito a las dos WABA (sus flujos están
-  detenidos; si alguien responde desde Mercately, el cliente recibe dos voces): desuscribirlo cuando Gabriel lo confirme.
+  detenidos; si alguien responde desde Mercately, el cliente recibe dos voces): Gabriel: «déjalas por ahora, la desconectamos mañana» → desuscribir Mercately (app 1021106629953634) de las dos WABA el 9-dic, cuando lo confirme.
 - **Ajustes de la ruta (meta.ts):** un número que ya existe como contacto se reutiliza (antes se duplicaba por canal);
   las reacciones no despiertan a Nova; ubicación, contacto compartido y sticker llegan como texto legible; las negritas
   `**x**` se envían como `*x*` en WhatsApp y sin formato en Instagram.
