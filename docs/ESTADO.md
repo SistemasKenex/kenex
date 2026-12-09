@@ -5,7 +5,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 
 ## 0. Cómo retomar (sesión nueva)
 
-1. Leer primero «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+1. Leer primero «9-dic, tarde: reparto por alcance de cola…» (0527–0529, otra sesión), «Para retomar (cierre del 9-dic, 3 p. m.)», «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
@@ -34,6 +34,33 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
   (`kenex_meta.adopt_queue_vertical`, en `assign_conversation` y en el barrido). Al publicar: 0 esperando asesor.
 - Capturas: `web/tests/tutoriales/out/capturas-0527/` (script `capturas_0527.mjs`: entra con admin@kenex.test por
   enlace de un solo uso, solo lectura).
+
+### Para retomar (cierre del 9-dic, 3 p. m.)
+Sesión por Telegram (5315–5322). Todo publicado en `main`, aplicado en Supabase y funciones desplegadas. De más viejo a más nuevo:
+- **Inbox** (62d86da): Enter envía, Shift+Enter nueva línea (también en notas; no envía vacío ni durante composición IME).
+- **0524** (314b093) solicitudes de Almacén con **todos** los campos del despacho (`DISPATCH_FIELDS` en
+  `_shared/warehouse.ts`: fecha, correo, contacto, picking, origen, mapa, ubicación, agencia, archivado, departamento,
+  vendedor, etiqueta, Prioridad…). «Prioridad» no deja mensaje en el chatter: ahora se detecta por `write_date`
+  (cursor `warehouse_settings.last_dispatch_write`), autor = `write_uid`. El diff ignora campos que no estaban en la foto
+  anterior (no inventa «antes» vacíos). La semilla completa los campos nuevos sin pisar la foto vieja.
+- **0525** (4b3b23e) y **0526** (0fde60b): arreglo del «Enviando…» colgado (caso de Jeyker «Hacker» Martínez, que
+  afectaba a todos). Detalle técnico en `docs/MOTOR.md` §5 «Envíos y llamadas asíncronas». Tres causas:
+  1. `send-message` vaciaba las 5 más viejas de la cola (de cualquiera) antes de responder → ahora solo la propia, en segundo plano.
+  2. pg_net espera a la llamada más lenta de cada tanda → todas las funciones llamadas desde la base responden 202 y
+     trabajan en segundo plano con candado (`kenex_motor.locks`).
+  3. La re-toma por `created_at` mandaba dobles (210 con 5 intentos en 6 h) → ahora por `claimed_at` y en orden por conversación.
+  Medido después: asesor ≈ 1,4 s, IA ≈ 4 s, sin reintentos; crons (pedidos, almacén) al día y sin errores.
+
+**Abierto (además de los 5 de la sección siguiente):**
+1. **23 mensajes «No entregado»** de hoy (21 de IA, 1 de Elizabeth Ortega, 1 de Gilbert Vargas): sin confirmación de
+   Meta, NO reenviados (pueden haber llegado). Ofrecí la lista a Gabriel; sacarla de `kenex_motor.outbox` con
+   `status='failed' and last_error like 'Sin confirmación%'` unida a conversaciones/mensajes.
+2. Posibles dobles enviados a clientes antes de 0525 y un tramo de ~3 min con burbujas de IA desordenadas: no verificable desde Kenex.
+3. Vigilar: errores en `net._http_response`, candados trabados en `kenex_motor.locks`, filas `sending` viejas en la outbox.
+4. Verificar la primera solicitud real de Almacén por cambio de Prioridad (antes → después).
+5. El equipo debe refrescar la página una vez para tomar la versión nueva.
+6. La pregunta 1 de la sección 1:45 p. m. (reordenamiento: opción A/B) puede haber cambiado con 0527, que alineó las
+   colas con el alcance: revisar quién quedó en «Pedidos y postventa» antes de volver a preguntarla.
 
 ### Para retomar (cierre del 9-dic, 1:45 p. m.)
 Sesión por Telegram (5200–5314). Todo publicado en `main` y aplicado en Supabase. De más viejo a más nuevo:
