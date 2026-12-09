@@ -6,7 +6,6 @@ import { useSession } from '@/lib/session';
 import { useAsync, useKeyset } from '@/lib/hooks';
 import { createChatLink, fetchChatLinks, fetchInboxes, setChatLinkActive, type LinkCursor } from '@/lib/data/admin';
 import { dateLabel, errMsg, norm } from '@/lib/format';
-import { canEdit } from '@/lib/nav';
 import type { ChatLink, Inbox, Json } from '@/lib/types';
 
 function linkUrl(slug: string): string {
@@ -24,7 +23,8 @@ function utmText(utm: Json): string {
 export function ChatLinksView() {
   const s = useSession();
   const toast = useToast();
-  const editable = canEdit(s.role);
+  const editable = s.can('chat_links', 'edit');
+  const creatable = s.can('chat_links', 'create');
   const inboxes = useAsync(() => fetchInboxes(s.country), [s.country], []);
   const links = useKeyset<ChatLink, LinkCursor>((cur) => fetchChatLinks(s.country, s.brand, cur), [s.country, s.brand]);
   const [creating, setCreating] = useState(false);
@@ -56,7 +56,7 @@ export function ChatLinksView() {
           <h2>Chat links</h2>
           <p>Enlaces públicos /c/… para campañas, bio de Instagram o QR. Cada link entra por su bandeja y queda medido con sus UTM.</p>
         </div>
-        {editable ? (
+        {creatable ? (
           <button className="btn pri" onClick={() => setCreating(true)} disabled={!inboxes.data?.length}>
             <Icon name="plus" size="sm" />
             Nuevo link
@@ -67,7 +67,7 @@ export function ChatLinksView() {
         {links.error ? <ErrorState error={`No se pudieron cargar los links: ${links.error}`} onRetry={links.reload} /> : null}
         {links.loading ? <SkeletonRows n={4} /> : null}
         {!links.loading && !links.error && !links.items.length ? (
-          <Empty icon="link" title="Aún no hay chat links" action={editable ? <button className="btn sm" onClick={() => setCreating(true)}>Crear el primero</button> : undefined}>
+          <Empty icon="link" title="Aún no hay chat links" action={creatable ? <button className="btn sm" onClick={() => setCreating(true)}>Crear el primero</button> : undefined}>
             Crea uno por campaña o canal para saber de dónde llega cada conversación.
           </Empty>
         ) : null}

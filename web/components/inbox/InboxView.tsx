@@ -1,5 +1,6 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
+import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, LoadMore, SkeletonRows } from '../ui';
@@ -35,6 +36,7 @@ function matches(c: ConversationListItem, f: InboxFilters): boolean {
   if (f.status !== 'active' && f.status !== 'any' && c.status !== f.status) return false;
   if (f.channel && c.channel_kind !== f.channel) return false;
   if (f.vertical && c.vertical !== f.vertical) return false;
+  if (f.label && !(c.labels ?? []).includes(f.label)) return false;
   if (f.stageId && c.stage_id !== f.stageId) return false;
   if (f.ids && !f.ids.includes(c.id)) return false;
   if (f.assignee && c.assignee_user_id !== f.assignee) return false;
@@ -78,6 +80,8 @@ export function InboxView() {
   const [status, setStatusF] = useState<StatusFilter>('active');
   const [channel, setChannel] = useState<ChannelKind | null>(null);
   const [vertical, setVertical] = useState<Vertical | null>(null);
+  const [label, setLabel] = useState<string | null>(null);
+  const { byKey: labelByKey } = useLabelDefs();
   const [stageId, setStageId] = useState<string | null>(null);
   // «Asesor» (supervisors and admins): only one advisor's conversations. Mías / Sin asignar / IA are the tabs.
   const [assignee, setAssignee] = useState<string | null>(null);
@@ -147,18 +151,19 @@ export function InboxView() {
       channel,
       vertical,
       stageId,
+      label,
       ids: dq.length >= 2 ? (searchIds.data ?? []) : null,
       assignee: s.canSupervise ? assignee : null,
       userId: s.userId,
     }),
-    [s.country, s.brand, tab, status, channel, vertical, stageId, dq, searchIds.data, s.userId, s.canSupervise, assignee],
+    [s.country, s.brand, tab, status, channel, vertical, stageId, label, dq, searchIds.data, s.userId, s.canSupervise, assignee],
   );
   const ready = s.status === 'ready' || s.status === 'preview';
   const searching = dq.length >= 2 && searchIds.loading;
   const list = useKeyset<ConversationListItem, ConvCursor>((cur) => fetchConversations(filters, cur), [JSON.stringify(filters)], ready && !searching);
   const counts = useAsync(
-    () => fetchInboxCounts({ country: s.country, brand: s.brand, channel, vertical, stageId, assignee: filters.assignee, userId: s.userId }),
-    [s.country, s.brand, channel, vertical, stageId, filters.assignee, s.userId],
+    () => fetchInboxCounts({ country: s.country, brand: s.brand, channel, vertical, stageId, label, assignee: filters.assignee, userId: s.userId }),
+    [s.country, s.brand, channel, vertical, stageId, label, filters.assignee, s.userId],
     { mine: 0, unassigned: 0, ai: 0, waiting: 0, all: 0, todo: 0 },
     ready,
   );
@@ -310,7 +315,7 @@ export function InboxView() {
     setStageId(v);
     setStatusF('any');
   };
-  const anyFilter = channel || vertical || stageId || status !== 'active' || q || assignee;
+  const anyFilter = channel || vertical || stageId || label || status !== 'active' || q || assignee;
 
   return (
     <div className={`inbox ${sideOpen ? '' : 'side-closed'} ${listOpen ? '' : 'list-closed'} ${mOpen && selected ? 'm-thread' : ''} ${sheet ? 'sheet-open' : ''}`}>
@@ -394,7 +399,7 @@ export function InboxView() {
             aria-label="Embudo"
           >
             <option value="">Embudo: todos</option>
-            {VERTICALS.map((x) => (
+            {VERTICALS.filter((x) => !s.scope.verticals || s.scope.verticals.includes(x)).map((x) => (
               <option key={x} value={x}>
                 {VERTICAL_LABEL[x]}
               </option>
@@ -430,6 +435,18 @@ export function InboxView() {
               </option>
             )}
           </select>
+          {labelByKey.size ? (
+            <select className={`sel chip ${label ? 'on' : ''}`} value={label ?? ''} onChange={(e) => setLabel(e.target.value || null)} aria-label="Etiqueta">
+              <option value="">Etiqueta: todas</option>
+              {[...labelByKey.values()]
+                .filter((d) => d.active)
+                .map((d) => (
+                  <option key={d.key} value={d.key}>
+                    Etiqueta: {d.name}
+                  </option>
+                ))}
+            </select>
+          ) : null}
           {anyFilter ? (
             <button
               className="chip add"
@@ -438,6 +455,7 @@ export function InboxView() {
                 setChannel(null);
                 setVertical(null);
                 setStageId(null);
+                setLabel(null);
                 setStatusF('active');
                 setQ('');
                 setAssignee(null);
@@ -484,7 +502,7 @@ export function InboxView() {
             <span className="tnum">
               {list.loading || searching ? 'Cargando…' : `${fmt(list.items.length)}${list.hasMore ? '+' : ''} en esta vista`}
             </span>
-            {s.isAdmin && list.items.length ? (
+            {s.can('contactos', 'delete') && list.items.length ? (
               <button type="button" className="lnk" onClick={() => setPicking(true)}>
                 Seleccionar
               </button>
@@ -556,6 +574,7 @@ export function InboxView() {
                   </span>
                   <span className="l3">
                     <StageChip conv={c} stages={stageList} />
+                    <ConvLabels labels={c.labels} byKey={labelByKey} />
                     {c.intent ? (
                       <span className="faint" style={{ fontSize: 11.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
                         · {c.intent}
@@ -657,7 +676,7 @@ export function InboxView() {
           <SidePanel
             conv={selected}
             onChanged={() => fetchConversation(selected.id).then((r) => r && mergeRow(r)).catch(() => undefined)}
-            onDeleteLead={s.isAdmin && selected.contact_id ? () => setToDelete([{ contactId: selected.contact_id as string, name: contactLabel(selected) }]) : undefined}
+            onDeleteLead={s.can('contactos', 'delete') && selected.contact_id ? () => setToDelete([{ contactId: selected.contact_id as string, name: contactLabel(selected) }]) : undefined}
           />
         ) : (
           <div className="sb faint" style={{ fontSize: 12.5 }}>

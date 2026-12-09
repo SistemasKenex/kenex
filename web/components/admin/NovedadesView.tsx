@@ -21,10 +21,8 @@ import {
   type AnnouncementStatus,
 } from '@/lib/data/announcements';
 import { dateTime, errMsg } from '@/lib/format';
-import type { Role } from '@/lib/types';
 
 /** Who writes Novedades (same as the RLS policy in 0441). */
-const canWrite = (r: Role | null) => r === 'admin' || r === 'supervisor' || r === 'campaigns';
 
 const GROUPS: { key: AnnouncementStatus[]; title: string; hint: string }[] = [
   { key: ['vigente'], title: 'Vigentes', hint: 'Nova las usa al responder.' },
@@ -36,7 +34,9 @@ const KIND_ICON: Record<AnnouncementKind, 'tag' | 'cal' | 'alert'> = { promocion
 export function NovedadesView() {
   const s = useSession();
   const toast = useToast();
-  const editable = canWrite(s.role);
+  const editable = s.can('novedades', 'edit');
+  const creatable = s.can('novedades', 'create');
+  const deletable = s.can('novedades', 'delete');
   const list = useAsync(() => fetchAnnouncements(s.country), [s.country], []);
   const [editing, setEditing] = useState<Announcement | 'new' | null>(null);
   const [removing, setRemoving] = useState<Announcement | null>(null);
@@ -71,7 +71,7 @@ export function NovedadesView() {
           <h2>Novedades</h2>
           <p>Promociones, eventos y situaciones que Nova debe conocer. Ponles fechas y un interruptor: lo vigente lo usa al responder, lo próximo lo anuncia y lo apagado o terminado sabe que ya no aplica.</p>
         </div>
-        {editable ? (
+        {creatable ? (
           <button className="btn pri" onClick={() => setEditing('new')}>
             <Icon name="plus" size="sm" />
             Nueva novedad
@@ -95,7 +95,7 @@ export function NovedadesView() {
       ) : null}
       {!list.loading && !list.error && !items.length ? (
         <section className="card">
-          <Empty icon="bell" title="Aún no hay novedades" action={editable ? <button className="btn sm" onClick={() => setEditing('new')}>Crear la primera</button> : undefined}>
+          <Empty icon="bell" title="Aún no hay novedades" action={creatable ? <button className="btn sm" onClick={() => setEditing('new')}>Crear la primera</button> : undefined}>
             Por ejemplo: «20% en relojes del 10 al 15 de diciembre», «Carrera 10K el domingo 14» o «Feriado: las tiendas abren de 10 a 2».
           </Empty>
         </section>
@@ -141,9 +141,11 @@ export function NovedadesView() {
                           <Icon name="edit" size="xs" />
                           Editar
                         </button>
-                        <button className="btn xs ghost" onClick={() => setRemoving(a)} aria-label={`Eliminar ${a.title}`}>
-                          <Icon name="trash" size="xs" />
-                        </button>
+                        {deletable ? (
+                          <button className="btn xs ghost" onClick={() => setRemoving(a)} aria-label={`Eliminar ${a.title}`}>
+                            <Icon name="trash" size="xs" />
+                          </button>
+                        ) : null}
                       </>
                     ) : null}
                   </div>

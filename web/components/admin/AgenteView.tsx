@@ -22,7 +22,7 @@ const MODE_HELP: Record<AiMode, string> = {
 export function AgenteView() {
   const s = useSession();
   const toast = useToast();
-  const isAdmin = s.isAdmin;
+  const isAdmin = s.can('agente', 'edit');
   const inboxes = useAsync(() => fetchInboxes(s.country), [s.country], []);
   const channels = useAsync(async () => {
     const { data, error } = await supabase().from('channel_accounts').select('id, kind, status').eq('country', s.country);

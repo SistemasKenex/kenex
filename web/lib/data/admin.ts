@@ -252,8 +252,9 @@ export async function fetchAssignmentEvents(country: string, limit = 30): Promis
   if (error) throw error;
   return (data ?? []) as AssignmentEvent[];
 }
-export async function updateMembership(id: string, patch: Partial<Pick<Membership, 'role' | 'max_concurrent' | 'active' | 'country' | 'brands'>>): Promise<void> {
-  const { error } = await supabase().from('memberships').update(patch).eq('id', id);
+export async function updateMembership(id: string, patch: Partial<Pick<Membership, 'role' | 'role_id' | 'max_concurrent' | 'active' | 'country' | 'brands' | 'verticals' | 'labels'>>): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- role_id/verticals/labels (0477) are newer than the generated types
+  const { error } = await (supabase() as any).from('memberships').update(patch).eq('id', id);
   if (error) throw error;
 }
 export async function setQueueMember(queueId: string, userId: string, existing: QueueMember | undefined, active: boolean): Promise<void> {

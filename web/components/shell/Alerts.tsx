@@ -39,7 +39,7 @@ const detailText = (x: AlertItem) =>
 export function AlertsWidget() {
   const s = useSession();
   const router = useRouter();
-  const enabled = s.status === 'ready' && s.canSupervise;
+  const enabled = s.status === 'ready' && s.can('alertas');
   const [snap, setSnap] = useState<AlertsSnapshot | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState(false);

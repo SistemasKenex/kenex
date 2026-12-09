@@ -8,8 +8,77 @@ import { fetchQueues, fetchTeam, ROLE_ORDER, setQueueMember, updateMembership, t
 import { dateTime, errMsg, fmt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL, brandLabel } from '@/lib/labels';
 import { supabase } from '@/lib/supabase/client';
-import type { Membership, Role } from '@/lib/types';
+import { VERTICALS, type Membership, type Role } from '@/lib/types';
+import { VERTICAL_LABEL } from '@/lib/labels';
+import { fetchRoles, type LabelDef, type RoleRow } from '@/lib/data/roles';
+import { LabelChip, useLabelDefs } from '../LabelChip';
 import { PRESENCE_LABEL, PRESENCE_PILL, presenceOf } from './EquipoView';
+
+// ---------- Alcance (0477): marcas, embudos y etiquetas que atiende la persona; vacío = todos ----------
+export interface Scope {
+  brands: string[];
+  verticals: string[];
+  labels: string[];
+}
+const BRANDS = [
+  ['cubitt', 'Cubitt'],
+  ['casio', 'Casio'],
+] as const;
+function scopeOf(m: Membership): Scope {
+  return { brands: m.brands ?? [], verticals: m.verticals ?? [], labels: m.labels ?? [] };
+}
+function ChipSet({ label, all, items, value, onChange, disabled }: { label: string; all: string; items: { key: string; node: React.ReactNode }[]; value: string[]; onChange: (v: string[]) => void; disabled?: boolean }) {
+  return (
+    <div className="fld" style={{ marginBottom: 10 }}>
+      <span style={{ fontSize: 12.5, fontWeight: 600 }}>{label}</span>
+      <div className="scope-chips" role="group" aria-label={label}>
+        <button type="button" aria-pressed={!value.length} disabled={disabled} onClick={() => onChange([])}>
+          {all}
+        </button>
+        {items.map((it) => (
+          <button
+            type="button"
+            key={it.key}
+            aria-pressed={value.includes(it.key)}
+            disabled={disabled}
+            onClick={() => onChange(value.includes(it.key) ? value.filter((x) => x !== it.key) : [...value, it.key])}
+          >
+            {it.node}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+export function ScopeEditor({ scope, onChange, disabled, labelDefs, isAdminRole }: { scope: Scope; onChange: (s: Scope) => void; disabled?: boolean; labelDefs: LabelDef[]; isAdminRole?: boolean }) {
+  if (isAdminRole) return <p className="faint" style={{ fontSize: 12.5 }}>El rol Administrador ve todas las marcas, embudos y etiquetas.</p>;
+  return (
+    <>
+      <ChipSet label="Marcas" all="Ambas marcas" items={BRANDS.map(([k, n]) => ({ key: k, node: n }))} value={scope.brands} onChange={(v) => onChange({ ...scope, brands: v.length === BRANDS.length ? [] : v })} disabled={disabled} />
+      <ChipSet label="Embudos" all="Todos los embudos" items={VERTICALS.map((v) => ({ key: v, node: VERTICAL_LABEL[v] }))} value={scope.verticals} onChange={(v) => onChange({ ...scope, verticals: v.length === VERTICALS.length ? [] : v })} disabled={disabled} />
+      {labelDefs.filter((d) => d.active).length ? (
+        <ChipSet
+          label="Etiquetas"
+          all="Todas"
+          items={labelDefs.filter((d) => d.active).map((d) => ({ key: d.key, node: <LabelChip def={d} /> }))}
+          value={scope.labels}
+          onChange={(v) => onChange({ ...scope, labels: v })}
+          disabled={disabled}
+        />
+      ) : null}
+      <p className="faint" style={{ fontSize: 12, margin: '-2px 0 10px' }}>
+        Ve y recibe solo las conversaciones de esas marcas, embudos y etiquetas (más las que tenga asignadas). Con etiquetas, solo las que llevan alguna de ellas.
+      </p>
+    </>
+  );
+}
+function ScopeSummary({ m, byKey }: { m: Membership; byKey: Map<string, LabelDef> }) {
+  const parts: React.ReactNode[] = [];
+  if (m.brands?.length) parts.push(<span key="b" className="pill line">{m.brands.map(brandLabel).join(' + ')}</span>);
+  if (m.verticals?.length) parts.push(<span key="v" className="pill line">{m.verticals.map((v) => VERTICAL_LABEL[v as keyof typeof VERTICAL_LABEL] ?? v).join(' + ')}</span>);
+  for (const l of m.labels ?? []) parts.push(<LabelChip key={`l${l}`} def={byKey.get(l)} name={l} />);
+  return parts.length ? <span className="clbls">{parts}</span> : <span className="faint">Todo</span>;
+}
 
 // ---------- Edge Function admin-users (service role on the server; never in the browser) ----------
 interface Invitation {
@@ -87,11 +156,16 @@ export function UsuariosView() {
   const now = useNow(60000);
   const team = useAsync(() => fetchTeam(s.country, true), [s.country], []);
   const queues = useAsync(() => fetchQueues(s.country), [s.country], []);
+  const roles = useAsync(fetchRoles, [], [], s.can('usuarios'));
+  const roleById = useMemo(() => new Map((roles.data ?? []).map((r) => [r.id, r])), [roles.data]);
+  const { byKey } = useLabelDefs();
+  const canEditUsers = s.can('usuarios', 'edit');
+  const canInvite = s.can('usuarios', 'create');
   const invitations = useAsync(
     () => adminUsers<{ invitations: Invitation[]; link_ttl: string }>({ action: 'list_invitations', country: s.country }),
     [s.country],
     { invitations: [], link_ttl: '1 hora' },
-    s.canSupervise,
+    canInvite,
   );
   const [q, setQ] = useState('');
   const [showOff, setShowOff] = useState(false);
@@ -132,14 +206,14 @@ export function UsuariosView() {
       <div className="ph-title">
         <div>
           <h2>Usuarios</h2>
-          <p>Rol por país, tope de conversaciones simultáneas y colas de cada persona.</p>
+          <p>Rol, alcance (marcas, embudos y etiquetas), tope de conversaciones simultáneas y colas de cada persona. Los permisos de cada rol se editan en Roles y permisos.</p>
         </div>
-        <button className="btn pri" onClick={() => setInviting(true)} disabled={!s.canSupervise} title={s.canSupervise ? undefined : 'Solo admin y supervisión pueden invitar'}>
+        <button className="btn pri" onClick={() => setInviting(true)} disabled={!canInvite} title={canInvite ? undefined : 'Tu rol no puede crear usuarios'}>
           <Icon name="plus" size="sm" />
           Invitar usuario
         </button>
       </div>
-      {s.canSupervise && (pendingInv.length || invitations.error) ? (
+      {canInvite && (pendingInv.length || invitations.error) ? (
         <section className="card" style={{ marginBottom: 14 }}>
           <div className="card-h">
             <h3 style={{ margin: 0, fontSize: 14 }}>Invitaciones pendientes</h3>
@@ -238,6 +312,7 @@ export function UsuariosView() {
                 <tr>
                   <th>Persona</th>
                   <th>Rol</th>
+                  <th>Alcance</th>
                   <th>País</th>
                   <th style={{ textAlign: 'right' }}>Tope</th>
                   <th>Colas</th>
@@ -265,15 +340,13 @@ export function UsuariosView() {
                       <td data-label="Rol">
                         {ms.map((x) => (
                           <span key={x.id} className={`pill ${ROLE_PILL[x.role]}`} style={{ marginRight: 4 }}>
-                            {ROLE_LABEL[x.role]}
+                            {(x.role_id && roleById.get(x.role_id)?.name) || ROLE_LABEL[x.role]}
                           </span>
                         ))}
                         {m.profile.is_platform_admin ? <span className="pill line">Plataforma</span> : null}
-                        {ms.some((x) => x.role !== 'admin' && x.brands?.length === 1) ? (
-                          <span className="pill line" title="Solo ve esta marca">
-                            Solo {brandLabel(ms.find((x) => x.brands?.length === 1)!.brands![0])}
-                          </span>
-                        ) : null}
+                      </td>
+                      <td data-label="Alcance" style={{ fontSize: 12.5 }}>
+                        {ms[0] ? <ScopeSummary m={ms[0]} byKey={byKey} /> : null}
                       </td>
                       <td data-label="País" style={{ fontSize: 12.5 }}>{ms.map((x) => x.country ?? 'Todos').join(', ')}</td>
                       <td data-label="Tope" style={{ textAlign: 'right' }}>{fmt(Math.max(0, ...ms.map((x) => x.max_concurrent ?? 0)))}</td>
@@ -282,7 +355,7 @@ export function UsuariosView() {
                         {!m.profile.active ? <span className="pill bad">Desactivada</span> : isOff(m) ? <span className="pill bad" title="La cuenta existe pero no tiene acceso activo en este país">Sin acceso</span> : <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span>}
                       </td>
                       <td data-m="acts" style={{ textAlign: 'right' }}>
-                        <button className="btn xs" onClick={() => setEdit(m)} disabled={!s.canSupervise}>
+                        <button className="btn xs" onClick={() => setEdit(m)} disabled={!canEditUsers}>
                           <Icon name="edit" size="xs" />
                           Editar
                         </button>
@@ -299,6 +372,7 @@ export function UsuariosView() {
         <EditUser
           member={edit}
           queues={queues.data ?? []}
+          roles={roles.data ?? []}
           onClose={() => setEdit(null)}
           onSaved={() => {
             team.reload();
@@ -309,6 +383,7 @@ export function UsuariosView() {
       ) : null}
       {inviting ? (
         <InviteUser
+          roles={roles.data ?? []}
           onClose={() => setInviting(false)}
           onDone={(r, email) => {
             setInviting(false);
@@ -376,17 +451,21 @@ function genPassword(): string {
   }
 }
 
-function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: InviteResult, email: string) => void }) {
+function InviteUser({ roles, onClose, onDone }: { roles: RoleRow[]; onClose: () => void; onDone: (r: InviteResult, email: string) => void }) {
   const s = useSession();
   const platform = Boolean(s.profile?.is_platform_admin) || s.memberships.some((m) => m.active && m.role === 'admin' && m.country === null);
   const countries = useMemo(
-    () => (platform ? s.allCountries : s.allCountries.filter((c) => ['admin', 'supervisor'].includes(effectiveRole(s.profile, s.memberships, c.code) ?? ''))),
-    [platform, s.allCountries, s.profile, s.memberships],
+    () => (platform ? s.allCountries : s.allCountries.filter((c) => c.code === s.country || ['admin', 'supervisor'].includes(effectiveRole(s.profile, s.memberships, c.code) ?? ''))),
+    [platform, s.allCountries, s.profile, s.memberships, s.country],
   );
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [country, setCountry] = useState<string>(s.country);
-  const [role, setRole] = useState<Role>('agent');
+  const [roleId, setRoleId] = useState<string>(() => roles.find((r) => r.key === 'agent')?.id ?? '');
+  const roleRow = roles.find((r) => r.id === roleId) ?? null;
+  const role: Role = (roleRow?.base_role as Role) ?? 'agent';
+  const [scope, setScope] = useState<Scope>({ brands: [], verticals: [], labels: [] });
+  const { defs: labelDefs } = useLabelDefs();
   const [max, setMax] = useState(8);
   const [sel, setSel] = useState<string[]>([]);
   const [withPw, setWithPw] = useState(false);
@@ -396,7 +475,7 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
   const [err, setErr] = useState('');
   const allCountries = country === '*';
   const queues = useAsync(() => (allCountries ? Promise.resolve([]) : fetchQueues(country)), [country], []);
-  const roles = ROLE_ORDER.filter((r) => (allCountries ? r === 'admin' : r !== 'admin' || platform));
+  const roleOptions = roles.filter((r) => r.key !== 'admin' || platform);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -413,6 +492,7 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
         full_name: name.trim(),
         country: allCountries ? null : country,
         role: allCountries ? 'admin' : role,
+        ...(allCountries || !roleRow ? {} : { role_id: roleRow.id, brands: scope.brands, verticals: scope.verticals, labels: scope.labels }),
         queue_ids: allCountries || role === 'campaigns' ? [] : sel,
         max_concurrent: max,
         ...(withPw ? { password: pw } : {}),
@@ -451,7 +531,7 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
               onChange={(e) => {
                 setCountry(e.target.value);
                 setSel([]);
-                if (e.target.value === '*') setRole('admin');
+                if (e.target.value === '*') setRoleId(roles.find((r) => r.key === 'admin')?.id ?? roleId);
               }}
             >
               {countries.map((c) => (
@@ -465,10 +545,10 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
           </div>
           <div className="fld" style={{ flex: '1 1 150px' }}>
             <label htmlFor="inv-role">Rol</label>
-            <select id="inv-role" className="sel" value={allCountries ? 'admin' : role} disabled={allCountries} onChange={(e) => setRole(e.target.value as Role)}>
-              {roles.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABEL[r]}
+            <select id="inv-role" className="sel" value={roleId} disabled={allCountries} onChange={(e) => setRoleId(e.target.value)}>
+              {roleOptions.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
                 </option>
               ))}
             </select>
@@ -478,6 +558,7 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
             <input id="inv-max" type="number" min={0} max={50} value={max} onChange={(e) => setMax(Math.max(0, Math.min(50, Number(e.target.value) || 0)))} title="Conversaciones simultáneas" />
           </div>
         </div>
+        {!allCountries ? <ScopeEditor scope={scope} onChange={setScope} labelDefs={labelDefs} isAdminRole={roleRow?.key === 'admin'} /> : null}
         {!allCountries && role !== 'campaigns' ? (
           <fieldset className="fld">
             <legend>Colas</legend>
@@ -552,7 +633,7 @@ function InviteUser({ onClose, onDone }: { onClose: () => void; onDone: (r: Invi
   );
 }
 
-function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: TeamMember; queues: { id: string; name: string }[]; onClose: () => void; onSaved: () => void; onShareLink: (s: ShareState) => void }) {
+function EditUser({ member, queues, roles, onClose, onSaved, onShareLink }: { member: TeamMember; queues: { id: string; name: string }[]; roles: RoleRow[]; onClose: () => void; onSaved: () => void; onShareLink: (s: ShareState) => void }) {
   const s = useSession();
   const toast = useToast();
   const isSelf = member.profile.id === s.userId;
@@ -561,6 +642,9 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
   const [qm, setQm] = useState(member.queues);
   const [active, setActive] = useState(member.profile.active && member.memberships.some((x) => x.active));
   const [email, setEmail] = useState(member.profile.email ?? '');
+  const { defs: labelDefs } = useLabelDefs();
+  const canEditUsers = s.can('usuarios', 'edit');
+  const roleKey = (r: Membership) => roles.find((x) => x.id === r.role_id)?.key ?? null;
 
   const resetAccess = async () => {
     setBusy(true);
@@ -626,14 +710,22 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
   const saveMemberships = async () => {
     setBusy(true);
     try {
+      const same = (a?: string[] | null, b?: string[] | null) => (a ?? []).slice().sort().join(',') === (b ?? []).slice().sort().join(',');
       for (const r of rows) {
         const orig = member.memberships.find((x) => x.id === r.id);
         if (!orig) continue;
-        const brands = r.role === 'admin' ? null : (r.brands?.length ? r.brands : null);
-        const brandsChanged = (orig.brands ?? null)?.join(',') !== brands?.join(',');
-        if (orig.role !== r.role || orig.max_concurrent !== r.max_concurrent || orig.active !== r.active || brandsChanged) {
-          await updateMembership(r.id, { role: r.role, max_concurrent: r.max_concurrent, active: r.active, ...(brandsChanged ? { brands } : {}) });
-        }
+        const admin = roleKey(r) === 'admin';
+        const brands = admin || !r.brands?.length ? null : r.brands;
+        const verticals = admin || !r.verticals?.length ? null : r.verticals;
+        const labels = admin || !r.labels?.length ? null : r.labels;
+        const p: Parameters<typeof updateMembership>[1] = {};
+        if (orig.role_id !== r.role_id && r.role_id) p.role_id = r.role_id;
+        if (orig.max_concurrent !== r.max_concurrent) p.max_concurrent = r.max_concurrent;
+        if (orig.active !== r.active) p.active = r.active;
+        if (!same(orig.brands, brands)) p.brands = brands;
+        if (!same(orig.verticals, verticals)) p.verticals = verticals;
+        if (!same(orig.labels, labels)) p.labels = labels;
+        if (Object.keys(p).length) await updateMembership(r.id, p);
       }
       onSaved();
       onClose();
@@ -656,14 +748,16 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
 
   return (
     <Modal title={member.profile.full_name ?? member.profile.email ?? 'Usuario'} onClose={onClose} width={560}>
-      <h4 style={{ margin: '0 0 8px' }}>Rol, marcas y tope</h4>
+      <h4 style={{ margin: '0 0 8px' }}>Rol y tope</h4>
       {rows.map((r) => (
-        <div key={r.id} className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+        <div key={r.id} style={{ marginBottom: 6 }}>
+        <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
           <span className="tag">{r.country ?? 'Todos los países'}</span>
-          <select className="sel" style={{ width: 150 }} value={r.role} disabled={!s.isAdmin || isSelf} onChange={(e) => patch(r.id, { role: e.target.value as Role })} aria-label="Rol">
-            {ROLE_ORDER.map((x) => (
-              <option key={x} value={x} disabled={x === 'admin' && !s.profile?.is_platform_admin}>
-                {ROLE_LABEL[x]}
+          <select className="sel" style={{ width: 190 }} value={r.role_id ?? ''} disabled={!canEditUsers || isSelf || !roles.length} onChange={(e) => patch(r.id, { role_id: e.target.value })} aria-label="Rol">
+            {!r.role_id ? <option value="">{ROLE_LABEL[r.role]}</option> : null}
+            {roles.map((x) => (
+              <option key={x.id} value={x.id} disabled={x.key === 'admin' && !s.profile?.is_platform_admin}>
+                {x.name}
               </option>
             ))}
           </select>
@@ -676,30 +770,30 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
               max={50}
               style={{ width: 72 }}
               value={r.max_concurrent}
-              disabled={!s.canSupervise}
+              disabled={!canEditUsers}
               onChange={(e) => patch(r.id, { max_concurrent: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })}
             />
           </label>
-          <select
-            className="sel"
-            style={{ width: 150 }}
-            value={r.role === 'admin' || !r.brands?.length ? 'all' : r.brands.length > 1 ? 'all' : r.brands[0]}
-            disabled={!s.isAdmin || isSelf || r.role === 'admin'}
-            onChange={(e) => patch(r.id, { brands: e.target.value === 'all' ? null : [e.target.value] })}
-            aria-label="Marcas que ve"
-            title={r.role === 'admin' ? 'Un admin siempre ve ambas marcas' : 'Con una sola marca solo ve esa marca en todo el sistema y el reparto solo le asigna esa marca'}
-          >
-            <option value="all">Ambas marcas</option>
-            <option value="cubitt">Solo Cubitt</option>
-            <option value="casio">Solo Casio</option>
-          </select>
           <label className="row" style={{ gap: 6, fontSize: 12.5 }}>
-            <Toggle checked={r.active} onChange={(v) => patch(r.id, { active: v })} label="Membresía activa" disabled={!s.isAdmin || isSelf} />
+            <Toggle checked={r.active} onChange={(v) => patch(r.id, { active: v })} label="Membresía activa" disabled={!canEditUsers || isSelf} />
             Activa
           </label>
         </div>
+        {r.country ? (
+          <>
+            <h4 style={{ margin: '4px 0 8px' }}>Alcance</h4>
+            <ScopeEditor
+              scope={scopeOf(r)}
+              onChange={(sc) => patch(r.id, { brands: sc.brands.length ? sc.brands : null, verticals: sc.verticals.length ? sc.verticals : null, labels: sc.labels.length ? sc.labels : null })}
+              disabled={!canEditUsers || isSelf}
+              labelDefs={labelDefs}
+              isAdminRole={roleKey(r) === 'admin'}
+            />
+          </>
+        ) : null}
+        </div>
       ))}
-      {isSelf ? <p className="faint" style={{ fontSize: 12 }}>No puedes cambiar tu propio rol ni desactivarte.</p> : null}
+      {isSelf ? <p className="faint" style={{ fontSize: 12 }}>No puedes cambiar tu propio rol, tu alcance ni desactivarte.</p> : null}
       <h4 style={{ margin: '14px 0 8px' }}>Colas</h4>
       {!queues.length ? <p className="faint">Sin colas en este país.</p> : null}
       <div style={{ display: 'grid', gap: 6, marginBottom: 14 }}>
@@ -708,12 +802,12 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
           return (
             <label key={q.id} className="between" style={{ fontSize: 13 }}>
               <span>{q.name}</span>
-              <Toggle checked={on} onChange={(v) => toggleQueue(q.id, v)} label={`Cola ${q.name}`} disabled={!s.canSupervise} />
+              <Toggle checked={on} onChange={(v) => toggleQueue(q.id, v)} label={`Cola ${q.name}`} disabled={!canEditUsers} />
             </label>
           );
         })}
       </div>
-      {s.canSupervise && !isSelf ? (
+      {canEditUsers && !isSelf ? (
         <>
           <h4 style={{ margin: '0 0 8px' }}>Cuenta</h4>
           <div className="row wrap" style={{ gap: 8, marginBottom: 14 }}>
@@ -725,7 +819,7 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
               <Icon name={active ? 'slash' : 'restore'} size="xs" />
               {active ? 'Desactivar cuenta' : 'Reactivar cuenta'}
             </button>
-            {!active ? (
+            {!active && s.can('usuarios', 'delete') ? (
               <button className="btn sm danger" onClick={deleteAccount} disabled={busy} title="Solo cuentas que nunca entraron a Kenex (un error o un duplicado)">
                 <Icon name="trash" size="xs" />
                 Eliminar cuenta
@@ -750,7 +844,7 @@ function EditUser({ member, queues, onClose, onSaved, onShareLink }: { member: T
         <button className="btn" onClick={onClose}>
           Cerrar
         </button>
-        <button className="btn pri" onClick={saveMemberships} disabled={busy || !s.canSupervise}>
+        <button className="btn pri" onClick={saveMemberships} disabled={busy || !canEditUsers}>
           {busy ? 'Guardando…' : 'Guardar cambios'}
         </button>
       </div>

@@ -4,6 +4,7 @@ import { PREVIEW_WITHOUT_SUPABASE, SUPABASE_CONFIGURED } from './env';
 import { supabase } from './supabase/client';
 import { errMsg } from './format';
 import type { Country, Membership, PresenceStatus, Profile, Role } from './types';
+import { allPerms, type PermAction, type Perms } from './permissions';
 
 export type BrandFilter = 'all' | 'cubitt' | 'casio';
 
@@ -22,9 +23,17 @@ export interface Session {
   setCountry: (c: string) => void;
   brand: BrandFilter;
   setBrand: (b: BrandFilter) => void;
-  role: Role | null; // effective role in the selected country
-  isAdmin: boolean;
-  canSupervise: boolean; // admin or supervisor in the selected country
+  role: Role | null; // base level in the selected country (derived from the role's permissions, 0477)
+  /** Name(s) of the user's role in the selected country (Roles y permisos). */
+  roleName: string | null;
+  /** Permissions of the user's role in the selected country; null while loading. */
+  perms: Perms | null;
+  /** Can the user do module.action in the selected country? (the database enforces it too) */
+  can: (module: string, action?: PermAction) => boolean;
+  /** Funnels and labels the user is limited to in the selected country; null = all. */
+  scope: { verticals: string[] | null; labels: string[] | null };
+  isAdmin: boolean; // can edit the configuration of the country
+  canSupervise: boolean; // sees conversations of other advisors (conversaciones.see_others)
   presence: PresenceStatus;
   setPresence: (p: PresenceStatus) => void;
   signOut: () => Promise<void>;
@@ -84,6 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [brand, setBrandState] = useState<BrandFilter>('all');
   const [presence, setPresenceState] = useState<PresenceStatus>('online');
   const [tick, setTick] = useState(0);
+  const [permState, setPermState] = useState<{ country: string; perms: Perms; roleName: string | null; verticals: string[] | null; labels: string[] | null } | null>(null);
 
   // Restore UI preferences after mount (avoids SSR/CSR mismatch).
   useEffect(() => {
@@ -167,6 +177,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [allowedBrands, brand]);
 
+  // Permissions of the role in the selected country (0477)
+  useEffect(() => {
+    if (status !== 'ready') return;
+    let cancelled = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- function newer than the generated types
+    (supabase() as any)
+      .rpc('my_permissions', { p_country: country })
+      .then(({ data }: { data: { all?: boolean; perms?: Perms; roles?: string[]; verticals?: string[] | null; labels?: string[] | null } | null }) => {
+        if (cancelled) return;
+        setPermState({
+          country,
+          perms: data?.all ? allPerms() : (data?.perms ?? {}),
+          roleName: data?.all ? 'Administrador de plataforma' : (data?.roles ?? []).join(' + ') || null,
+          verticals: data?.verticals ?? null,
+          labels: data?.labels ?? null,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [status, country, tick]);
+  const perms: Perms | null = status === 'preview' ? allPerms() : permState?.country === country ? permState.perms : null;
+  const can = useCallback((module: string, action: PermAction = 'view') => !!perms?.[module]?.[action], [perms]);
+
   // Presence heartbeat every 30 s (PLAN §5b.2). Requires RLS: user can upsert their own user_presence row.
   useEffect(() => {
     if (status !== 'ready' || !userId) return;
@@ -217,8 +251,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     brand,
     setBrand,
     role,
-    isAdmin: role === 'admin',
-    canSupervise: role === 'admin' || role === 'supervisor',
+    roleName: status === 'preview' ? 'Administrador' : permState?.country === country ? permState.roleName : null,
+    perms,
+    can,
+    scope: { verticals: permState?.country === country ? permState.verticals : null, labels: permState?.country === country ? permState.labels : null },
+    isAdmin: can('configuracion', 'edit'),
+    canSupervise: can('conversaciones', 'see_others'),
     presence,
     setPresence: setPresenceState,
     signOut,

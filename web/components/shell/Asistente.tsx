@@ -57,7 +57,7 @@ const guardarLS = (k: string, v: string | null) => {
 
 export function Asistente() {
   const s = useSession();
-  if (s.status !== 'ready' || !s.isAdmin || !s.userId) return null;
+  if (s.status !== 'ready' || !s.can('configuracion', 'edit') || !s.userId) return null;
   return <Widget userId={s.userId} />;
 }
 

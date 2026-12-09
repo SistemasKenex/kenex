@@ -32,12 +32,14 @@ export async function renameStage(stageId: string, name: string): Promise<void> 
 export type OwnerFilter = 'all' | 'mine' | 'unassigned' | 'ai' | `u:${string}`;
 const ownerParam = (o: OwnerFilter) => (o === 'all' ? undefined : o.startsWith('u:') ? o.slice(2) : o);
 
-export async function fetchStageCounts(country: string, brand: BrandFilter, vertical: Vertical | null, owner: OwnerFilter = 'all'): Promise<StageCountRow[]> {
-  const { data, error } = await supabase().rpc('admin_stage_counts', {
+export async function fetchStageCounts(country: string, brand: BrandFilter, vertical: Vertical | null, owner: OwnerFilter = 'all', label: string | null = null): Promise<StageCountRow[]> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_label (0483) is newer than the generated types
+  const { data, error } = await (supabase() as any).rpc('admin_stage_counts', {
     p_country: country,
     p_brand: brand === 'all' ? undefined : brand,
     p_vertical: vertical ?? undefined,
     p_owner: ownerParam(owner),
+    p_label: label ?? undefined,
   });
   if (error) throw error;
   return (data ?? []) as StageCountRow[];
@@ -56,10 +58,12 @@ export async function fetchStageCards(
   cursor: CardCursor | null,
   owner: OwnerFilter = 'all',
   userId: string | null = null,
+  label: string | null = null,
 ): Promise<Page<ConversationListItem, CardCursor>> {
   let q = supabase().from('conversations').select('*, contact:contacts(id, name, phone_e164)').eq('country', country).eq('stage_id', stage.id);
   q = stage.kind === 'open' ? q.neq('status', 'resolved') : q.gte('stage_entered_at', new Date(Date.now() - 30 * 86400000).toISOString());
   if (brand !== 'all') q = q.eq('brand', brand);
+  if (label) q = q.contains('labels', [label]);
   if (owner === 'mine') q = q.eq('assignee_user_id', userId ?? '00000000-0000-0000-0000-000000000000');
   else if (owner === 'unassigned') q = q.is('assignee_user_id', null).eq('handled_by', 'human');
   else if (owner === 'ai') q = q.eq('handled_by', 'ai');

@@ -7,7 +7,6 @@ import { useSession } from '@/lib/session';
 import { useAsync, useDebounced, useKeyset } from '@/lib/hooks';
 import { fetchProducts, fetchShopifyConnections, resyncCatalog, type ProductCursor } from '@/lib/data/admin';
 import { dateTime, errMsg, fmt, usd } from '@/lib/format';
-import { canEdit } from '@/lib/nav';
 import type { CatalogProductWithVariants } from '@/lib/types';
 
 export function CatalogoView() {
@@ -52,7 +51,7 @@ export function CatalogoView() {
           <h2>Catálogo</h2>
           <p>Espejo de solo lectura de Shopify: lo mismo que el agente consulta para precios, fotos y disponibilidad.</p>
         </div>
-        {canEdit(s.role) && conn ? (
+        {(s.can('configuracion', 'edit') || s.canSupervise) && conn ? (
           <button className="btn" onClick={resync} disabled={syncing}>
             <Icon name="refresh" size="sm" />
             {syncing ? 'Pidiendo…' : 'Resincronizar'}

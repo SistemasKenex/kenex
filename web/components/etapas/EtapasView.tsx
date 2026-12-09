@@ -8,9 +8,9 @@ import { useAsync, useKeyset, useNow } from '@/lib/hooks';
 import { fetchAdvisors, useNames } from '@/lib/data/profiles';
 import { fetchCardsCashea, type CardCashea, fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type OwnerFilter, type StageWithPipeline } from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
+import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
 import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, shortPersonName } from '@/lib/labels';
-import { canEdit } from '@/lib/nav';
 import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
 
 const NAME_MAX = 40;
@@ -18,8 +18,13 @@ const NAME_MAX = 40;
 export function EtapasView() {
   const s = useSession();
   const [view, setView] = useState<'tablero' | 'embudo'>('tablero');
-  const [vertical, setVertical] = useState<Vertical>('ventas');
+  const [verticalPick, setVertical] = useState<Vertical>('ventas');
+  // Roles y permisos (0477): only the funnels of the user's scope
+  const myVerticals = useMemo(() => VERTICALS.filter((v) => !s.scope.verticals || s.scope.verticals.includes(v)), [s.scope.verticals]);
+  const vertical: Vertical = myVerticals.includes(verticalPick) ? verticalPick : (myVerticals[0] ?? verticalPick);
   const [owner, setOwner] = useState<OwnerFilter>('all');
+  const [label, setLabel] = useState<string | null>(null);
+  const { defs: labelDefs } = useLabelDefs();
   // Advisors see their own board by default (8-dic): what they attend, not the whole team's
   const isAdvisor = s.status === 'ready' && !s.canSupervise;
   useEffect(() => {
@@ -36,7 +41,7 @@ export function EtapasView() {
         <div>
           <h2>Etapas</h2>
           <p>
-            {s.role === 'agent'
+            {!s.canSupervise
               ? 'Tus conversaciones por etapa. Pasarla a una etapa de cierre cierra la conversación.'
               : 'En qué punto del negocio está cada conversación. La etapa es su estado: las etapas de cierre cierran la conversación y, si el cliente vuelve a escribir, regresa a la primera etapa con Nova.'}
           </p>
@@ -46,7 +51,7 @@ export function EtapasView() {
             <Icon name="kanban" size="sm" />
             Tablero
           </button>
-          {s.role !== 'agent' ? (
+          {s.canSupervise ? (
             <button aria-pressed={view === 'embudo'} onClick={() => setView('embudo')}>
               <Icon name="funnel" size="sm" />
               Embudo
@@ -56,7 +61,7 @@ export function EtapasView() {
       </div>
       <div className="row wrap" style={{ gap: 10, marginBottom: 16 }}>
         <div className="seg" role="group" aria-label="Vertical">
-          {VERTICALS.map((v) => (
+          {myVerticals.map((v) => (
             <button key={v} aria-pressed={vertical === v} onClick={() => setVertical(v)}>
               <Vert v={v} dotOnly />
               {VERTICAL_SHORT[v]}
@@ -67,6 +72,18 @@ export function EtapasView() {
           <span>Marca:</span>
           <b>{s.brand === 'all' ? 'Todas' : s.brand === 'cubitt' ? 'Cubitt' : 'Casio'}</b>
         </span>
+        {view === 'tablero' && labelDefs.some((d) => d.active) ? (
+          <select className={`sel chip ${label ? 'on' : ''}`} value={label ?? ''} onChange={(e) => setLabel(e.target.value || null)} aria-label="Etiqueta" title="Ver solo las conversaciones con esta etiqueta">
+            <option value="">Etiqueta: todas</option>
+            {labelDefs
+              .filter((d) => d.active)
+              .map((d) => (
+                <option key={d.key} value={d.key}>
+                  Etiqueta: {d.name}
+                </option>
+              ))}
+          </select>
+        ) : null}
         {view === 'tablero' ? (
           <select
             className={`sel chip ${owner !== 'all' ? 'on' : ''}`}
@@ -102,7 +119,7 @@ export function EtapasView() {
       ) : null}
       {vstages.length ? (
         view === 'tablero' ? (
-          <Board vertical={vertical} stages={vstages} owner={owner} onRenamed={stages.reload} />
+          <Board vertical={vertical} stages={vstages} owner={owner} label={label} onRenamed={stages.reload} />
         ) : (
           <Funnel vertical={vertical} />
         )
@@ -112,11 +129,12 @@ export function EtapasView() {
 }
 
 // ======================= TABLERO =======================
-function Board({ vertical, stages, owner, onRenamed }: { vertical: Vertical; stages: StageWithPipeline[]; owner: OwnerFilter; onRenamed: () => void }) {
+function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertical; stages: StageWithPipeline[]; owner: OwnerFilter; label: string | null; onRenamed: () => void }) {
   const s = useSession();
   const toast = useToast();
-  const editable = canEdit(s.role);
-  const counts = useAsync(() => fetchStageCounts(s.country, s.brand, vertical, owner), [s.country, s.brand, vertical, owner], []);
+  const editable = s.can('etapas', 'edit');
+  const canClose = s.can('etapas', 'close');
+  const counts = useAsync(() => fetchStageCounts(s.country, s.brand, vertical, owner, label), [s.country, s.brand, vertical, owner, label], []);
   const countBy = useMemo(() => new Map((counts.data ?? []).map((r: StageCountRow) => [r.stage_id, r])), [counts.data]);
   const [ver, setVer] = useState<Record<string, number>>({});
   const [pending, setPending] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
@@ -128,6 +146,10 @@ function Board({ vertical, stages, owner, onRenamed }: { vertical: Vertical; sta
   const bump = (...ids: string[]) => setVer((v) => ({ ...v, ...Object.fromEntries(ids.map((id) => [id, (v[id] ?? 0) + 1])) }));
   const request = (conv: ConversationListItem, from: StageWithPipeline, to: StageWithPipeline) => {
     if (from.id === to.id) return;
+    if (to.kind !== 'open' && !canClose) {
+      toast('Tu rol no puede cerrar conversaciones: pídeselo a un supervisor.', 'err');
+      return;
+    }
     if (to.kind === 'lost') setPending({ conv, from, to });
     else doMove(conv, from, to, null);
   };
@@ -181,6 +203,7 @@ function Board({ vertical, stages, owner, onRenamed }: { vertical: Vertical; sta
             count={countBy.get(st.id)}
             version={ver[st.id] ?? 0}
             owner={owner}
+            label={label}
             editable={editable}
             isOver={over === st.id}
             onRenamed={onRenamed}
@@ -240,6 +263,7 @@ function Column(props: {
   count: StageCountRow | undefined;
   version: number;
   owner: OwnerFilter;
+  label: string | null;
   editable: boolean;
   isOver: boolean;
   /** First closed column: a divider separates it from the open ones. */
@@ -251,15 +275,16 @@ function Column(props: {
   onDragStart: (c: ConversationListItem) => void;
   onMoveTo: (c: ConversationListItem, to: StageWithPipeline) => void;
 }) {
-  const { stage: st, siblings, count, version, owner, editable } = props;
+  const { stage: st, siblings, count, version, owner, label, editable } = props;
   const s = useSession();
   const toast = useToast();
   const now = useNow(60000);
   const cards = useKeyset<ConversationListItem, CardCursor>(
-    (cur) => fetchStageCards(s.country, s.brand, st, cur, owner, s.userId),
-    [s.country, s.brand, st.id, st.kind, version, owner, s.userId],
+    (cur) => fetchStageCards(s.country, s.brand, st, cur, owner, s.userId, label),
+    [s.country, s.brand, st.id, st.kind, version, owner, s.userId, label],
   );
   const names = useNames(cards.items.map((c) => c.assignee_user_id), s.country);
+  const { byKey: labelByKey } = useLabelDefs();
   // Cashea order of each loaded card (0467); a failure only hides the chips
   const idsKey = cards.items.map((c) => c.id).join(',');
   const [cashea, setCashea] = useState<Map<string, CardCashea>>(new Map());
@@ -467,6 +492,11 @@ function Column(props: {
                 <span className="ell">{c.intent ?? c.summary ?? `Conversación #${c.number}`}</span>
               </div>
               {cashea.get(c.id) ? <CasheaChip k={cashea.get(c.id)!} /> : null}
+              {c.labels?.length ? (
+                <div className="kc2">
+                  <ConvLabels labels={c.labels} byKey={labelByKey} />
+                </div>
+              ) : null}
               {awaiting ? (
                 <div className="kwait" title={aiCovering(c) ? 'La IA responde mientras tanto' : undefined}>
                   <span className={`sla ${wait >= 30 ? 'late' : 'warn'}`}>

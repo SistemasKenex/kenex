@@ -213,7 +213,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   // Pedidos · Respondida is where Nova closes (0469); a person closing a pedido closes it as Resuelta
   const closingStages = vstages.filter((x) => x.kind !== 'open' && !(x.pipeline.vertical === 'pedidos' && x.key === 'answered'));
   // move_stage itself checks visibility; the campaigns role does not work conversations.
-  const canMoveStage = s.role === 'admin' || s.role === 'supervisor' || s.role === 'agent';
+  const canMoveStage = s.can('conversaciones', 'edit');
+  const canClose = s.can('etapas', 'close');
 
   // Open/won stages move right away from the header picker; "lost" goes through the modal for the reason.
   const doMove = async (target: StageWithPipeline | null = stageMove) => {
@@ -432,13 +433,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             assigneeId={conv.assignee_user_id}
             assigneeName={assigneeName}
             mine={mine}
-            canChange={s.canSupervise || mine}
+            canChange={s.can('conversaciones', 'assign') || mine}
             busy={busy}
             onPick={reassign}
           />
           {conv.vertical && vstages.length ? (
-            <StagePicker stages={vstages} others={otherStages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
+            <StagePicker stages={canClose ? vstages : vstages.filter((x) => x.kind === 'open' || x.id === cur?.id)} others={otherStages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
           ) : null}
+          {conv.status === 'resolved' || canClose ? (
           <button
             className="btn sm"
             onClick={closeOrReopen}
@@ -448,6 +450,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             <Icon name={conv.status === 'resolved' ? 'undo' : 'done'} size="sm" />
             {conv.status === 'resolved' ? 'Reabrir' : 'Cerrar conversación'}
           </button>
+          ) : null}
           {onOpenSide ? (
             <button type="button" className="btn sm th-info" onClick={onOpenSide} aria-controls="inbox-side" title="Ficha del contacto">
               <Icon name="user" size="sm" />

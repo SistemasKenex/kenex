@@ -141,7 +141,7 @@ export function KbDocEditor({ docId, sectionId, editable, onSelectSection, onCha
                   <button className="iconbtn" title="Bajar" aria-label="Bajar" disabled={busy || i === sections.length - 1} onClick={() => move(sec, 1)}>
                     <Icon name="down" size="xs" />
                   </button>
-                  {!sec.key ? (
+                  {!sec.key && s.can('conocimiento', 'delete') ? (
                     <button className="iconbtn" title="Eliminar" aria-label="Eliminar" disabled={busy} onClick={() => remove(sec)}>
                       <Icon name="trash" size="xs" />
                     </button>

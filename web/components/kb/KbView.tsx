@@ -8,7 +8,6 @@ import { useDebounced, useKeyset } from '@/lib/hooks';
 import { createKbDocument, fetchKbDocuments, type DocCursor } from '@/lib/data/kb';
 import { errMsg, norm } from '@/lib/format';
 import { VERTICAL_LABEL, VERTICAL_SHORT } from '@/lib/labels';
-import { canEdit } from '@/lib/nav';
 import { VERTICALS, type KbDocument, type KbStatus, type Vertical } from '@/lib/types';
 import { KbDocEditor } from './KbDocEditor';
 import { KbProbe } from './KbProbe';
@@ -21,7 +20,8 @@ export function KbView() {
   const params = useSearchParams();
   const docId = params.get('doc');
   const secId = params.get('sec');
-  const editable = canEdit(s.role);
+  const editable = s.can('conocimiento', 'edit');
+  const creatable = s.can('conocimiento', 'create');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
   const [vertical, setVertical] = useState<Vertical | ''>('');
@@ -52,7 +52,7 @@ export function KbView() {
                 <Icon name="search" size="xs" />
                 Probar
               </button>
-              {editable ? (
+              {creatable ? (
                 <button className="btn xs" onClick={() => setCreating(true)}>
                   <Icon name="plus" size="xs" />
                   Nuevo

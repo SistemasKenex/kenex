@@ -236,7 +236,7 @@ function InactivityCard() {
     <section className="card inact" data-testid="inactividad">
       <div className="card-h">
         <h3 style={{ flex: 1 }}>Inactividad</h3>
-        {s.isAdmin ? (
+        {s.can('equipo', 'edit') ? (
           <button type="button" className="btn pri" onClick={save} disabled={saving || !changed}>
             {saving ? 'Guardando…' : 'Guardar'}
           </button>
@@ -247,7 +247,7 @@ function InactivityCard() {
         <label className="fld">
           <span>Aviso a todo el equipo cuando un asesor no responde en</span>
           <span className="inact-in">
-            <input className="inp" type="number" min={5} max={480} value={popup} onChange={(e) => setPopup(e.target.value)} disabled={!s.isAdmin} />
+            <input className="inp" type="number" min={5} max={480} value={popup} onChange={(e) => setPopup(e.target.value)} disabled={!s.can('equipo', 'edit')} />
             min
           </span>
           <small className="faint">Sale un aviso emergente con el asesor y la conversación, para reasignarla.</small>
@@ -255,7 +255,7 @@ function InactivityCard() {
         <label className="fld">
           <span>Devolver al reparto las conversaciones de quien no escribe en ningún chat en</span>
           <span className="inact-in">
-            <input className="inp" type="number" min={0} max={480} value={release} onChange={(e) => setRelease(e.target.value)} disabled={!s.isAdmin} />
+            <input className="inp" type="number" min={0} max={480} value={release} onChange={(e) => setRelease(e.target.value)} disabled={!s.can('equipo', 'edit')} />
             min
           </span>
           <small className="faint">

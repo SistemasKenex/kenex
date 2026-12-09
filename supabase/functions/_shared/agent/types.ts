@@ -33,6 +33,7 @@ export const INTENTS = [
   "ventas.disponibilidad",
   "ventas.compatibilidad",
   "ventas.metodos_pago",
+  "ventas.mayor", // 9-dic: more than 20 units of one SKU → label «Al mayor» and the wholesale advisor
   "pedido.estado",
   "pedido.factura",
   "pedido.cambio",

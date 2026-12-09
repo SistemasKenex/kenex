@@ -2,6 +2,7 @@
 // Editable contact card (side panel of the inbox). Writes only through RPCs (0202): update_contact, request_contact_merge,
 // update_conversation_meta. Who can edit is decided by the server (contact_private.can_edit).
 import { useEffect, useState, type ReactNode } from 'react';
+import { LabelChip, useLabelDefs } from '../LabelChip';
 import { Icon } from '../Icon';
 import { Avatar, useToast } from '../ui';
 import { useAsync } from '@/lib/hooks';
@@ -521,6 +522,43 @@ export function ConversationMetaEditor({
         </ul>
       ) : null}
     </div>
+  );
+}
+/** Colored labels of the country (0477) as on/off chips, plus free labels. Labels split a funnel (Postventa: Cashea,
+ *  Web / WhatsApp, Al mayor) and limit what advisors with a label scope see. */
+export function ConversationLabelsEditor({ conv, onSaved }: { conv: ConversationListItem; onSaved: (v: { products: string[]; labels: string[] }) => void }) {
+  const toast = useToast();
+  const { defs } = useLabelDefs();
+  const [busy, setBusy] = useState(false);
+  const current = conv.labels ?? [];
+  const active = defs.filter((d) => d.active);
+  const keys = new Set(defs.map((d) => d.key));
+  const commit = async (next: string[]) => {
+    setBusy(true);
+    try {
+      onSaved(await updateConversationMeta(conv.id, { labels: next }));
+    } catch (e) {
+      toast(`No se pudo guardar: ${errMsg(e)}`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {active.length ? (
+        <div className="scope-chips" role="group" aria-label="Etiquetas de color" style={{ marginBottom: 8 }}>
+          {active.map((d) => {
+            const on = current.includes(d.key);
+            return (
+              <button key={d.key} type="button" aria-pressed={on} disabled={busy} title={d.description ?? undefined} onClick={() => commit(on ? current.filter((x) => x !== d.key) : [...current, d.key])}>
+                <LabelChip def={d} />
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      <ChipsInput label="Otras etiquetas" value={current.filter((l) => !keys.has(l))} onChange={(v) => commit([...current.filter((l) => keys.has(l)), ...v])} placeholder="Otra etiqueta…" />
+    </>
   );
 }
 export async function removeProduct(conv: ConversationListItem, title: string) {

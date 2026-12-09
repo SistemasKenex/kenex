@@ -95,6 +95,7 @@ const INTENT_LABEL: Record<string, string> = {
   'ventas.disponibilidad': 'Disponibilidad',
   'ventas.compatibilidad': 'Compatibilidad',
   'ventas.metodos_pago': 'Métodos de pago',
+  'ventas.mayor': 'Ventas al mayor',
   'pedido.estado': 'Estado del pedido',
   'pedido.factura': 'Factura del pedido',
   'pedido.cambio': 'Cambio o cancelación',
@@ -139,7 +140,7 @@ export function AnaliticaView() {
   });
   const [tab, setTab] = useState<Tab>('resumen');
   const r = rangeFor(period, today, custom);
-  const q = useAsync(() => fetchAnalytics(s.country, s.brand, r.from, r.to), [s.country, s.brand, r.from, r.to], null, s.canSupervise);
+  const q = useAsync(() => fetchAnalytics(s.country, s.brand, r.from, r.to), [s.country, s.brand, r.from, r.to], null, s.can('analitica'));
   const a = q.data;
 
   return (
@@ -211,7 +212,7 @@ export function AnaliticaView() {
         ))}
       </div>
 
-      {!s.canSupervise ? <Empty icon="chart" title="Solo admin y supervisión ven la analítica" /> : null}
+      {!s.can('analitica') ? <Empty icon="chart" title="Tu rol no incluye la analítica" /> : null}
       {q.error ? <ErrorState error={`No se pudo calcular la analítica: ${q.error}`} onRetry={q.reload} /> : null}
       {q.loading && !a ? <Loading /> : null}
       {a ? (

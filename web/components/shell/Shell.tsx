@@ -15,7 +15,7 @@ import { TeamPopups } from './TeamPopups';
 import { Asistente } from './Asistente';
 import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
-import { ACCESS, ROUTES, canAccess, routeFor, type RouteKey } from '@/lib/nav';
+import { ROUTES, canAccess, firstRoute, routeFor, type RouteKey } from '@/lib/nav';
 import { ROLE_LABEL } from '@/lib/labels';
 import { useNavPref } from '@/lib/sidePanelPref';
 import { useMediaQuery } from '@/lib/hooks';
@@ -50,7 +50,8 @@ function ShellInner({ children }: { children: ReactNode }) {
 
   // /inbox is the default landing after login: a role without Inbox (campañas) goes to its first screen instead of
   // "Sin acceso" (seen in the Playwright run, 6-dic).
-  const landing = s.status === 'ready' && s.role && pathname === '/inbox' && !canAccess(s.role, 'inbox') ? ACCESS[s.role][0] : null;
+  const home = s.perms ? firstRoute(s.can) : undefined;
+  const landing = s.status === 'ready' && s.perms && pathname === '/inbox' && !canAccess(s.can, 'inbox') ? (home?.key ?? null) : null;
   useEffect(() => {
     const to = landing ? ROUTES.find((r) => r.key === landing)?.href : null;
     if (to) router.replace(to);
@@ -89,19 +90,20 @@ function ShellInner({ children }: { children: ReactNode }) {
         </div>
       </div>
     );
-  else if (route && !canAccess(s.role, route.key))
+  else if (s.status === 'ready' && !s.perms) body = <Loading label="Cargando tus permisos…" />;
+  else if (route && !canAccess(s.can, route.key))
     body = (
       <div className="page">
         <div className="card pad noacc">
           <Icon name="shield" size="lg" />
           <h2>Sin acceso a {route.title}</h2>
           <p>
-            Tu rol (<b>{s.role ? ROLE_LABEL[s.role] : '—'}</b>) no incluye esta pantalla. En Kenex el permiso se aplica en la base de datos (RLS), no solo en el
+            Tu rol (<b>{s.roleName ?? '—'}</b>) no incluye esta pantalla. En Kenex el permiso se aplica en la base de datos (RLS), no solo en el
             menú: aunque se abra el enlace, la consulta no devuelve datos.
           </p>
-          {s.role && ACCESS[s.role][0] ? (
-            <Link className="btn pri" href={ROUTES.find((r) => r.key === ACCESS[s.role!][0])!.href}>
-              Ir a {ROUTES.find((r) => r.key === ACCESS[s.role!][0])!.label}
+          {home ? (
+            <Link className="btn pri" href={home.href}>
+              Ir a {home.label}
             </Link>
           ) : null}
         </div>
@@ -139,7 +141,7 @@ function ShellInner({ children }: { children: ReactNode }) {
 
 function Nav({ pathname, hidden }: { pathname: string; hidden: boolean }) {
   const s = useSession();
-  const items = ROUTES.filter((r) => canAccess(s.role, r.key));
+  const items = s.perms ? ROUTES.filter((r) => canAccess(s.can, r.key)) : [];
   const sections: [string, typeof items][] = [
     ['Trabajo', items.filter((r) => r.section === 'trabajo')],
     ['Configuración', items.filter((r) => r.section === 'config')],
@@ -216,7 +218,7 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
     ['cubitt', 'Cubitt'],
     ['casio', 'Casio'],
   ] as [BrandFilter, string][]).filter(([k]) => !s.allowedBrands || (k === 'all' ? s.allowedBrands.length > 1 : s.allowedBrands.includes(k)));
-  const showPresence = s.role === 'agent' || s.role === 'supervisor';
+  const showPresence = s.can('conversaciones', 'edit') && !s.can('configuracion', 'edit');
   return (
     <header className="top">
       <button className="iconbtn navbtn" onClick={onMenu} aria-label="Menú" aria-expanded={navOpen} aria-controls="main-nav">
@@ -319,7 +321,7 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
             <Avatar name={name} size="sm" />
             <span className="txt">
               <span className="nm">{name}</span>
-              <span className="rl">{s.role ? ROLE_LABEL[s.role] : '—'}</span>
+              <span className="rl">{s.roleName ?? (s.role ? ROLE_LABEL[s.role] : '—')}</span>
             </span>
             <Icon name="down" size="xs" />
           </button>
@@ -335,7 +337,7 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
                   {s.email ?? '—'}
                 </div>
                 <span className={`rolepill ${s.role ? { admin: 'r-admin', supervisor: 'r-sup', agent: 'r-asesor', campaigns: 'r-camp' }[s.role] : ''}`} style={{ marginTop: 4 }}>
-                  {s.role ? ROLE_LABEL[s.role] : 'Sin rol'} · {s.country}
+                  {s.roleName ?? (s.role ? ROLE_LABEL[s.role] : 'Sin rol')} · {s.country}
                 </span>
               </div>
             </div>

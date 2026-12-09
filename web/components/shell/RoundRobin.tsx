@@ -23,7 +23,7 @@ const firstName = (r: RoundRobinRow) => (r.full_name || r.email || '—').split(
 /** Top-bar widget: who gets the next conversation; click → advisors with on/off, order and why someone is skipped (0437). */
 export function RoundRobinWidget() {
   const s = useSession();
-  const enabled = s.status === 'ready' && s.canSupervise;
+  const enabled = s.status === 'ready' && s.can('equipo');
   const [rows, setRows] = useState<RoundRobinRow[] | null>(null);
   const [queued, setQueued] = useState<number | null>(null);
   const [open, setOpen] = useState(false);

@@ -32,11 +32,21 @@ interface Membership {
   max_concurrent: number;
   active: boolean;
 }
+type Perms = Record<string, Record<string, boolean>>;
 interface Caller {
   id: string;
   name: string | null;
   platformAdmin: boolean;
   memberships: Membership[];
+  /** 0477: permissions of the caller's role per country (my_permissions with the caller's JWT). */
+  perms: Record<string, Perms>;
+}
+interface RoleRow {
+  id: string;
+  key: string | null;
+  name: string;
+  base_role: Role;
+  permissions: Perms;
 }
 interface Target {
   id: string;
@@ -70,19 +80,70 @@ function appBase(requested: unknown): string {
 }
 
 // ---------- caller / permissions ----------
-async function loadCaller(uid: string): Promise<Caller> {
+async function loadCaller(uid: string, db: NonNullable<ReturnType<typeof userClient>>): Promise<Caller> {
   const [p, m] = await Promise.all([
     svc().from("profiles").select("id,full_name,email,active,is_platform_admin").eq("id", uid).maybeSingle(),
     svc().from("memberships").select("id,user_id,country,role,max_concurrent,active").eq("user_id", uid).eq("active", true),
   ]);
   if (!p.data || !p.data.active) throw new HttpError(403, "Tu usuario no está activo en Kenex.");
   const ms = (m.data ?? []) as Membership[];
+  const countries = [...new Set(ms.map((x) => x.country).filter((x): x is string => !!x))];
+  const perms: Record<string, Perms> = {};
+  for (const co of countries) {
+    const { data } = await db.rpc("my_permissions", { p_country: co });
+    perms[co] = ((data as { perms?: Perms } | null)?.perms ?? {}) as Perms;
+  }
   return {
     id: uid,
     name: p.data.full_name ?? p.data.email ?? null,
     platformAdmin: Boolean(p.data.is_platform_admin) || ms.some((x) => x.role === "admin" && x.country === null),
     memberships: ms,
+    perms,
   };
+}
+function can(c: Caller, country: string | null, module: string, action: string): boolean {
+  if (c.platformAdmin) return true;
+  return !!country && c.perms[country]?.[module]?.[action] === true;
+}
+/** every permission of the role is one the caller has in that country */
+function assertCanGrantRole(c: Caller, country: string | null, r: RoleRow, action: "create" | "edit") {
+  if (c.platformAdmin) return;
+  if (country === null) throw new HttpError(403, "Solo un administrador de plataforma puede dar acceso a todos los países.");
+  if (!can(c, country, "usuarios", action)) throw new HttpError(403, `No administras usuarios en ${country}.`);
+  for (const [mod, acts] of Object.entries(r.permissions ?? {})) {
+    for (const [a, v] of Object.entries(acts ?? {})) {
+      if (v === true && c.perms[country]?.[mod]?.[a] !== true) throw new HttpError(403, `No puedes dar el rol «${r.name}»: tiene permisos que tú no tienes.`);
+    }
+  }
+}
+async function loadRole(v: unknown): Promise<RoleRow> {
+  if (typeof v !== "string" || !UUID.test(v)) throw new HttpError(400, "Rol inválido.");
+  const { data } = await svc().from("roles").select("id,key,name,base_role,permissions").eq("id", v).maybeSingle();
+  if (!data) throw new HttpError(400, "Ese rol ya no existe.");
+  return data as RoleRow;
+}
+const VERTICALS = ["ventas", "pedidos", "garantias", "info"];
+function parseList(v: unknown, allowed: string[] | null, label: string): string[] | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  if (!Array.isArray(v)) throw new HttpError(400, `${label}: lista inválida.`);
+  const out = [...new Set(v.map((x) => String(x).trim()).filter(Boolean))];
+  if (allowed && out.some((x) => !allowed.includes(x))) throw new HttpError(400, `${label}: valor no válido.`);
+  return out.length ? out : null;
+}
+/** 0477: role and scope (brands, funnels, labels) of the membership of `country`. */
+async function setAccess(userId: string, country: string, b: any, role: RoleRow | null) {
+  const patch: Record<string, unknown> = {};
+  if (role) patch.role_id = role.id;
+  const brands = parseList(b.brands, ["cubitt", "casio"], "Marcas");
+  const verticals = parseList(b.verticals, VERTICALS, "Embudos");
+  const labels = parseList(b.labels, null, "Etiquetas");
+  if (brands !== undefined) patch.brands = brands;
+  if (verticals !== undefined) patch.verticals = verticals;
+  if (labels !== undefined) patch.labels = labels;
+  if (!Object.keys(patch).length) return;
+  const { error } = await svc().from("memberships").update(patch).eq("user_id", userId).eq("country", country).eq("active", true);
+  if (error) throw new HttpError(500, `No se pudo guardar el acceso: ${error.message}`);
 }
 
 function roleIn(c: Caller, country: string | null): Role | null {
@@ -96,8 +157,7 @@ function roleIn(c: Caller, country: string | null): Role | null {
   return best;
 }
 function canManageCountry(c: Caller, country: string | null): boolean {
-  const r = roleIn(c, country);
-  return r === "admin" || r === "supervisor";
+  return can(c, country, "usuarios", "edit");
 }
 /** Can the caller grant `role` in `country`? */
 function assertCanGrant(c: Caller, country: string | null, role: Role) {
@@ -245,8 +305,10 @@ async function invite(c: Caller, b: any) {
   const fullName = String(b.full_name ?? "").trim().replace(/\s+/g, " ");
   if (fullName.length < 2 || fullName.length > 120) throw new HttpError(400, "Escribe el nombre completo (2 a 120 caracteres).");
   const country = parseCountry(b.country);
-  const role = parseRole(b.role);
-  assertCanGrant(c, country, role);
+  const roleRow = b.role_id ? await loadRole(b.role_id) : null;
+  const role = roleRow ? roleRow.base_role : parseRole(b.role);
+  if (roleRow) assertCanGrantRole(c, country, roleRow, "create");
+  else assertCanGrant(c, country, role);
   if (country) {
     const { data: co } = await svc().from("countries").select("code").eq("code", country).maybeSingle();
     if (!co) throw new HttpError(400, `El país ${country} no existe.`);
@@ -264,7 +326,11 @@ async function invite(c: Caller, b: any) {
     // Setting the password of an existing account = taking it over: not allowed from here.
     throw new HttpError(409, "Ese correo ya tiene cuenta en Kenex: no se le puede poner contraseña desde aquí. Invítalo sin contraseña o usa «Restablecer contraseña».");
   }
-  if (password !== null) return await createWithPassword(c, { email, fullName, country, role, queues, max, password });
+  if (password !== null) {
+    const r = await createWithPassword(c, { email, fullName, country, role, queues, max, password });
+    if (country) await setAccess((r as { user_id: string }).user_id, country, b, roleRow);
+    return r;
+  }
   if (existing) {
     const t = await loadTarget(existing.id);
     if (!t.active) throw new HttpError(409, "Esa cuenta está desactivada. Reactívala desde la lista de usuarios.");
@@ -285,6 +351,7 @@ async function invite(c: Caller, b: any) {
     await svc().from("profiles").update({ full_name: fullName, email }).eq("id", userId);
   }
   await upsertMembership(userId, country, role, max);
+  if (country) await setAccess(userId, country, b, roleRow);
   if (country) await setQueues(userId, country, queues);
 
   const { data: inv, error: ie } = await svc().from("user_invitations").insert({
@@ -294,7 +361,7 @@ async function invite(c: Caller, b: any) {
   if (ie) throw new HttpError(500, `Usuario creado, pero no se pudo registrar la invitación: ${ie.message}`);
 
   const content = inviteEmail({
-    fullName, email, inviterName: c.name, roleLabel: ROLE_LABEL_ES[role], countryLabel: await countryLabel(country),
+    fullName, email, inviterName: c.name, roleLabel: roleRow?.name ?? ROLE_LABEL_ES[role], countryLabel: await countryLabel(country),
     actionUrl: link.url, ttlLabel: ttlLabel(), existingAccount: link.type === "recovery",
   });
   const d = await deliver("invite", email, `invite:${inv.id}:1`, content, dryRun);
@@ -451,19 +518,27 @@ async function update(c: Caller, b: any) {
   if (!canManageCountry(c, country)) throw new HttpError(403, "No administras usuarios de ese país.");
   if (!c.platformAdmin && isAdminLike(t)) throw new HttpError(403, "Esta persona es administradora: solo un administrador de plataforma puede editarla.");
   const cur = t.memberships.find((m) => m.active && m.country === country) ?? t.memberships.find((m) => m.country === country);
-  const role = b.role === undefined ? cur?.role : parseRole(b.role);
+  const roleRow = b.role_id ? await loadRole(b.role_id) : null;
+  const role = roleRow ? roleRow.base_role : b.role === undefined ? cur?.role : parseRole(b.role);
   if (!role) throw new HttpError(400, "Indica el rol para este país.");
-  if (t.id === c.id && role !== cur?.role) throw new HttpError(400, "No puedes cambiar tu propio rol.");
-  if (role !== cur?.role || !cur) assertCanGrant(c, country, role);
+  const scopeChange = b.role_id !== undefined || b.brands !== undefined || b.verticals !== undefined || b.labels !== undefined;
+  if (t.id === c.id && (role !== cur?.role || scopeChange)) throw new HttpError(400, "No puedes cambiar tu propio acceso: pídeselo a otro administrador.");
+  if (roleRow) assertCanGrantRole(c, country, roleRow, "edit");
+  else if (role !== cur?.role || !cur) assertCanGrant(c, country, role);
   const max = parseMax(b.max_concurrent, cur?.max_concurrent ?? 8);
   await upsertMembership(t.id, country, role, max);
+  if (country) await setAccess(t.id, country, b, roleRow);
   let queues: string[] | undefined;
   if (b.queue_ids !== undefined) {
     if (country === null) throw new HttpError(400, "Las colas son de un país: elige el país.");
     queues = await parseQueues(b.queue_ids, country);
     await setQueues(t.id, country, queues);
   }
-  await audit(c.id, "user.update", t.id, { country, role, max_concurrent: max, ...(queues ? { queues } : {}) });
+  await audit(c.id, "user.update", t.id, {
+    country, role, max_concurrent: max, ...(queues ? { queues } : {}),
+    ...(roleRow ? { role_id: roleRow.id, role_name: roleRow.name } : {}),
+    ...(b.brands !== undefined ? { brands: b.brands } : {}), ...(b.verticals !== undefined ? { verticals: b.verticals } : {}), ...(b.labels !== undefined ? { labels: b.labels } : {}),
+  });
   return { user_id: t.id, country, role, max_concurrent: max, ...(queues ? { queue_ids: queues } : {}) };
 }
 
@@ -506,6 +581,8 @@ async function changeEmail(c: Caller, b: any) {
 async function deleteUnused(c: Caller, b: any) {
   const t = await loadTarget(String(b.user_id ?? ""));
   await assertUnusedAndOwned(c, t);
+  // 0477: deleting an account is the «Eliminar» permission of Usuarios in every country the person belongs to
+  if (!c.platformAdmin && t.memberships.some((m) => !can(c, m.country, "usuarios", "delete"))) throw new HttpError(403, "Tu rol no puede eliminar cuentas.");
   if (t.active && t.memberships.some((m) => m.active)) throw new HttpError(409, "Desactiva la cuenta antes de eliminarla.");
   const { error } = await svc().auth.admin.deleteUser(t.id);
   if (error) {
@@ -587,7 +664,7 @@ Deno.serve(async (req) => {
   const action = String(body.action ?? "");
   try {
     if (action === "accept") return json(req, await accept(auth.user.id));
-    const caller = await loadCaller(auth.user.id);
+    const caller = await loadCaller(auth.user.id, db);
     switch (action) {
       case "invite":
         return json(req, await invite(caller, body));

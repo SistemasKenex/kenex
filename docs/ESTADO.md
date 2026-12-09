@@ -10,6 +10,27 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 9-dic: Roles y permisos + alcance por marca, embudo y etiqueta (0477–0484)
+- **Pedido de Gabriel:** dividir a los usuarios por marca y también por embudo (que vean solo sus embudos y etapas), un
+  módulo de roles y permisos con todos los módulos (ver, crear, editar, eliminar) y revisar qué falta. Decisiones: roles
+  editables + alcance por persona; ver conversaciones de otros = configurable por rol; etapas por embudo completo con un
+  permiso aparte para cerrar; Postventa es un solo embudo dividido con etiquetas de colores.
+- **Base:** `roles` (permisos jsonb por módulo; los 4 roles de sistema reproducen lo de antes, verificado usuario por usuario),
+  `memberships.role_id/verticals/labels`, `conversation_label_defs` (Cashea morado, Web / WhatsApp azul, Al mayor ámbar).
+  `app.my_scope/can/countries_can/conv_ok`; 77 políticas RLS por módulo (0478); 23 funciones del rol al permiso (0479);
+  etiquetas automáticas por pedido vinculado y por intent `ventas.mayor` de Nova, reparto y transferencias solo a quien
+  tiene el alcance (0480); mover a etapa de cierre o cerrar exige `etapas.close` (0481, trigger); tiempo real, media y KB
+  por permiso (0482); filtro por etiqueta en contadores (0483); avisos del equipo y barrido de cola según el alcance (0484).
+- **Web:** menú por permisos; /roles (matriz módulo × acción con permisos especiales, crear/duplicar/eliminar, pestaña
+  Etiquetas con colores); Usuarios con rol editable, marcas, embudos, etiquetas y columna Alcance; etiquetas de color en
+  Inbox, tarjetas de Etapas y ficha (activar/quitar); filtro por etiqueta en Inbox y Etapas; botones de crear/editar/
+  eliminar según el permiso en cada módulo.
+- **admin-users (desplegado):** acepta `role_id`, `brands`, `verticals`, `labels`; nadie da permisos que no tiene ni cambia
+  su propio acceso; eliminar cuentas exige `usuarios.delete`.
+- **Probado:** Playwright admin + asesor (rol «QA Postventa Cashea»: menú de 5 módulos, solo embudo Pedidos, sin /usuarios
+  ni /roles; revertido). SQL en transacción revertida: supervisor con Pedidos + Cashea ve 703 (696 de su alcance + 7 asignadas).
+- **Ojo:** el supervisor ahora puede cambiar los minutos de inactividad del equipo (antes solo admin), porque cae en `equipo.edit`.
+
 ### 9-dic, madrugada: Configuración → Conexiones (0476, 39ecf24, publicado)
 - /configuracion, solo admin: WhatsApp (estado en Meta, calidad, nombre visible, apps suscritas, actividad 24 h),
   otros canales y webhook, Odoo/Shopify/Cashea/cola de pedidos/BCV/IA. RPC `integrations_overview` + Edge Function

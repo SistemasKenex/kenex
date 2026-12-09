@@ -25,7 +25,7 @@ const sourceLabel = (src: string) => (src === 'bcv' ? 'BCV oficial (bcv.org.ve)'
 export function FxRateBadge() {
   const s = useSession();
   const country = s.country;
-  const enabled = s.status === 'ready' && !!s.role;
+  const enabled = s.status === 'ready' && !!s.perms && Object.keys(s.perms).length > 0;
   const [state, setState] = useState<{ country: string; fx: FxRate | null; error: boolean } | null>(null);
 
   useEffect(() => {

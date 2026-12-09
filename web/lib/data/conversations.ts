@@ -34,6 +34,7 @@ export interface InboxFilters {
   channel: ChannelKind | null;
   vertical: Vertical | null;
   stageId: string | null;
+  label?: string | null; // 0483: only conversations with this colored label
   ids: string[] | null; // restrict to these ids (result of a text search)
   assignee: string | null; // «Asesor» filter (supervisors): only this advisor's conversations
   userId: string | null;
@@ -56,6 +57,7 @@ export async function fetchConversations(f: InboxFilters, cursor: ConvCursor | n
   if (f.channel) q = q.eq('channel_kind', f.channel);
   if (f.vertical) q = q.eq('vertical', f.vertical);
   if (f.stageId) q = q.eq('stage_id', f.stageId);
+  if (f.label) q = q.contains('labels', [f.label]);
   if (f.assignee) q = q.eq('assignee_user_id', f.assignee);
   if (f.ids) q = q.in('id', f.ids.length ? f.ids : ['00000000-0000-0000-0000-000000000000']);
   switch (f.tab) {
@@ -97,13 +99,15 @@ export async function fetchConversation(id: string): Promise<ConversationListIte
 
 /** Counters for the inbox tabs (RPC admin_inbox_counts, security invoker → respects RLS). */
 export async function fetchInboxCounts(f: Omit<InboxFilters, 'tab' | 'ids' | 'status'>): Promise<InboxCounts> {
-  const { data, error } = await supabase().rpc('admin_inbox_counts', {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_label (0483) is newer than the generated types
+  const { data, error } = await (supabase() as any).rpc('admin_inbox_counts', {
     p_country: f.country,
     p_brand: f.brand === 'all' ? undefined : f.brand,
     p_channel: f.channel ?? undefined,
     p_vertical: f.vertical ?? undefined,
     p_stage_id: f.stageId ?? undefined,
     p_assignee: f.assignee ?? undefined,
+    p_label: f.label ?? undefined,
   });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as Partial<InboxCounts> | null;
@@ -119,6 +123,7 @@ export async function fetchInboxCounts(f: Omit<InboxFilters, 'tab' | 'ids' | 'st
   if (f.channel) tq = tq.eq('channel_kind', f.channel);
   if (f.vertical) tq = tq.eq('vertical', f.vertical);
   if (f.stageId) tq = tq.eq('stage_id', f.stageId);
+  if (f.label) tq = tq.contains('labels', [f.label]);
   const { count: todo } = await tq;
   return { mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0, ai: row?.ai ?? 0, waiting: row?.waiting ?? 0, all: row?.all ?? 0, todo: todo ?? 0 };
 }

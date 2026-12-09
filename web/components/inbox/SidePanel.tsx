@@ -5,7 +5,8 @@ import { Chan, ErrorState, Loading, useToast } from '../ui';
 import { CartBlock } from './CartBlock';
 import { OrderLinker } from './OrderLinker';
 import { OrderDrawer } from '../pedidos/PedidosView';
-import { ContactCard, ConversationMetaEditor, MemoryBlock, removeProduct } from './ContactCard';
+import { ContactCard, ConversationLabelsEditor, ConversationMetaEditor, MemoryBlock, removeProduct } from './ContactCard';
+import { LabelChip, useLabelDefs } from '../LabelChip';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
 import { fetchContactPanel, fetchOrders, unlinkOdooOrder } from '@/lib/data/conversations';
@@ -38,7 +39,8 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
     products: string[];
     labels: string[];
   } | null>(null);
-  const canEditConv = s.role === 'admin' || s.role === 'supervisor' || (conv.assignee_user_id === s.userId && conv.status !== 'resolved');
+  const canEditConv = s.can('conversaciones', 'edit') && (s.canSupervise || (conv.assignee_user_id === s.userId && conv.status !== 'resolved'));
+  const labelDefs = useLabelDefs();
   const view = meta && meta.id === conv.id ? { ...conv, products: meta.products, labels: meta.labels } : conv;
   const onMeta = (v: { products: string[]; labels: string[] }) => {
     setMeta({ id: conv.id, ...v });
@@ -252,15 +254,19 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
                 <span className="eyebrow">Etiquetas de la conversación</span>
               </div>
               {canEditConv ? (
-                <ConversationMetaEditor conv={view} canEdit kind="labels" onSaved={onMeta} />
+                <ConversationLabelsEditor conv={view} onSaved={onMeta} />
               ) : (
                 <div className="row wrap" style={{ gap: 5 }}>
-                  {(view.labels ?? []).map((l) => (
-                    <span className="tag" key={l}>
-                      <Icon name="tag" size="xs" />
-                      {l}
-                    </span>
-                  ))}
+                  {(view.labels ?? []).map((l) =>
+                    labelDefs.byKey.get(l) ? (
+                      <LabelChip key={l} def={labelDefs.byKey.get(l)} />
+                    ) : (
+                      <span className="tag" key={l}>
+                        <Icon name="tag" size="xs" />
+                        {l}
+                      </span>
+                    ),
+                  )}
                 </div>
               )}
             </div>

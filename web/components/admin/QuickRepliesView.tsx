@@ -8,13 +8,13 @@ import { useAsync } from '@/lib/hooks';
 import { deleteQuickReply, fetchQuickReplies, saveQuickReply, type QuickReply, type QuickReplyInput } from '@/lib/data/quickReplies';
 import { QR_SAMPLE, QR_VARIABLES, fillQuickReply } from '@/lib/quickReplies';
 import { dateLabel, errMsg, fmt, norm } from '@/lib/format';
-import { canEdit } from '@/lib/nav';
 import { BRAND_LABEL } from '@/lib/labels';
 
 export function QuickRepliesView() {
   const s = useSession();
   const toast = useToast();
-  const editable = canEdit(s.role);
+  const editable = s.can('respuestas', 'edit');
+  const creatable = s.can('respuestas', 'create');
   const list = useAsync(() => fetchQuickReplies(s.country), [s.country], [], s.status === 'ready');
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<QuickReply | 'new' | null>(null);
@@ -45,7 +45,7 @@ export function QuickRepliesView() {
             variables entre llaves se completan con los datos de la conversación.
           </p>
         </div>
-        {editable ? (
+        {creatable ? (
           <button className="btn pri" onClick={() => setEditing('new')}>
             <Icon name="plus" size="sm" />
             Nueva respuesta
@@ -62,7 +62,7 @@ export function QuickRepliesView() {
         {list.error ? <ErrorState error={`No se pudieron cargar: ${list.error}`} onRetry={list.reload} /> : null}
         {list.loading ? <SkeletonRows n={4} /> : null}
         {!list.loading && !list.error && !rows.length ? (
-          <Empty icon="bolt" title={q ? `Sin resultados para «${q}»` : 'Aún no hay respuestas rápidas'} action={editable && !q ? <button className="btn sm" onClick={() => setEditing('new')}>Crear la primera</button> : undefined}>
+          <Empty icon="bolt" title={q ? `Sin resultados para «${q}»` : 'Aún no hay respuestas rápidas'} action={creatable && !q ? <button className="btn sm" onClick={() => setEditing('new')}>Crear la primera</button> : undefined}>
             Por ejemplo, el saludo, la guía de envío o el cierre de la conversación.
           </Empty>
         ) : null}
@@ -232,7 +232,7 @@ function EditModal({ reply, brands, onClose, onSaved }: { reply: QuickReply | nu
         </div>
       </div>
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-        {reply ? (
+        {reply && s.can('respuestas', 'delete') ? (
           <button className={`btn ${confirmDel ? 'danger' : 'ghost'}`} style={{ marginRight: 'auto' }} onClick={remove} onBlur={() => setConfirmDel(false)} disabled={busy}>
             <Icon name="trash" size="sm" />
             {confirmDel ? '¿Seguro? Eliminar' : 'Eliminar'}
