@@ -288,6 +288,19 @@ export function InboxView() {
   }, [sheet]);
   const patchSelected = (patch: Partial<ConversationListItem>) => {
     if (!selected) return;
+    // Gabriel, 9-dic: after passing it to someone else (or to the other brand) it leaves this view right away. Realtime
+    // cannot do it: once reassigned, RLS no longer sends this person the row's changes.
+    const after = { ...selected, ...patch };
+    if (after.assignee_user_id !== s.userId && (selected.assignee_user_id === s.userId || after.brand !== selected.brand) && !matches(after, filters)) {
+      list.setItems((items) => items.filter((x) => x.id !== selected.id));
+      setSel(null);
+      setSelConv(null);
+      const u = new URL(window.location.href);
+      u.searchParams.delete('c');
+      window.history.replaceState(null, '', u.toString());
+      counts.reload();
+      return;
+    }
     list.setItems((items) => {
       const next = items.map((x) => (x.id === selected.id ? { ...x, ...patch } : x));
       return patch.last_message_at ? next.sort(byRecent) : next;
