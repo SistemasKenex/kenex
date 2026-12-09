@@ -90,6 +90,7 @@ Sesión por Telegram (5200–5314). Todo publicado en `main` y aplicado en Supab
 - **0522** reordenamiento de carga cada 30 min (cron `kenex-rebalance`, ajuste `settings.rebalance`, tarjeta en
   Equipo): más de 35 cede las sin responder a menos de 5, hasta 15, misma cola. Primera ronda movió 2.
 - **0523** «Ausente» manual y persistente: `presence_beat` / `presence_set` / `presence_sign_out`, `presence_log`.
+  🔴 Hasta el arreglo del 9-dic (6:45 p. m.) el clic en «Ausente» nunca llegaba a la base: `session.tsx` hacía `void supabase().rpc('presence_set', …)` y en supabase-js la consulta no sale sin `then`/`await`; al recargar, el latido devolvía «online». Ahora sale con `.then`, y un latido que iba en camino al cambiar de estado se descarta (`presenceSeq`). Verificado en producción con la cuenta de prueba del asesor: «Ausente» → recargar → sigue «Ausente», con su fila `manual` en `presence_log`.
 
 **Abierto con Gabriel:**
 1. Reordenamiento: los llenos son de «Pedidos y postventa» y ahí no hay nadie vacío conectado. ¿A) meter a

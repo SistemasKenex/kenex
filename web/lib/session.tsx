@@ -1,5 +1,5 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PREVIEW_WITHOUT_SUPABASE, SUPABASE_CONFIGURED } from './env';
 import { supabase } from './supabase/client';
 import { errMsg } from './format';
@@ -204,21 +204,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // Presence heartbeat every 30 s (PLAN §5b.2). 0523: the status lives in the database. The beat only refreshes
   // last_seen_at and reads the stored status back, so «Ausente» survives a reload or a second tab; only setPresence
   // (the advisor's own choice) changes it.
+  // A beat already in flight when the advisor changes status would bring back the old one: each change bumps this
+  // counter and a beat that started before it is ignored.
+  const presenceSeq = useRef(0);
   useEffect(() => {
     if (status !== 'ready' || !userId) return;
-    const beat = () =>
+    const beat = () => {
+      const seq = presenceSeq.current;
       supabase()
         .rpc('presence_beat' as never)
         .then(({ data }) => {
+          if (seq !== presenceSeq.current) return;
           if (data === 'online' || data === 'away') setPresenceState(data);
         });
+    };
     beat();
     const t = setInterval(beat, 30000);
     return () => clearInterval(t);
   }, [status, userId]);
   const setPresence = useCallback((p: PresenceStatus) => {
+    presenceSeq.current += 1;
     setPresenceState(p);
-    void supabase().rpc('presence_set' as never, { p_status: p } as never);
+    // supabase-js builders are lazy: the request only leaves on then/await. Until 9-dic-2026 this was
+    // `void supabase().rpc(...)`, so «Ausente» never reached the database and a reload brought back «En línea».
+    supabase()
+      .rpc('presence_set' as never, { p_status: p } as never)
+      .then(({ error }) => {
+        if (error) console.error('presence_set', error.message);
+      });
   }, []);
 
   const setCountry = useCallback((c: string) => {
