@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 9-dic-2026, 1:45 p. m. Caracas. Migraciones aplicadas hasta **0523** (0440–0523 con `supa_sql.py` por stdin, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` 4bc5f35.
+Corte: 9-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0528** (0440–0528 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -10,27 +10,25 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### 9-dic, tarde: rama `fix/reparto-y-aviso-sin-respuesta` (SIN publicar ni aplicar; espera el sí de Pedro)
+### 9-dic, tarde: reparto por alcance de cola y aviso discreto (publicado; 0527 y 0528 aplicadas; wa-templates v7 y guardian v40)
 - **«916 leads por asignar»** (cliente): eran **pedidos** (Pedidos → Pendientes), no conversaciones. Conversaciones que
   esperaban asesor: 8, todas en «VE · Información general», cuyos conectados (Sofía Cabrita, Kevin Bellingham) solo tienen
   Ventas y Pedidos en su alcance. `assign_conversation` ya respetaba el alcance; lo engañoso era `eligible_members`
   (solo miraba la marca): el header decía «Sigue Sofía» y había «cupos libres». En Usuarios, «Colas» era cuántas colas
   tiene la persona, no leads en cola.
-- **0527** (`supabase/migrations/0527_reparto_alcance_de_cola.sql`, probada en una transacción deshecha):
+- **0527** (`supabase/migrations/0527_reparto_alcance_de_cola.sql`):
   `kenex_meta.member_covers_queue` (marca + embudo de la cola dentro del alcance) en `eligible_members`;
-  `admin_round_robin_queues` devuelve `members_out_of_scope` y el panel del Reparto lo explica. Al aplicarla,
-  «Información general» queda con 0 disponibles hasta que alguien con ese embudo esté en la cola.
+  `admin_round_robin_queues` devuelve `members_out_of_scope` y el panel del Reparto lo explica cuando los conectados
+  de una cola no la atienden.
 - **Web**: Usuarios con «Carga / tope» (abiertas / tope) y «En colas»; en Editar, aviso en cada cola que su alcance no
   cubre. Pedidos: «Pedidos pendientes». Aviso «sin respuesta del asesor» en la esquina inferior derecha (`Notice` en
   ui.tsx), como máximo cada `TEAM_POPUP_EVERY_MIN` (20) por usuario, compartido entre pestañas.
 - **Colas alineadas con el alcance** (en 0527, una sola vez): sale de cada cola quien no la cubre (nunca recibía de
   ella) y entra quien eligió expresamente ese embudo en su alcance (filas inactivas se respetan). «Información general»
-  pasa de 0 a 5 disponibles (Yeisy, Gianfranco, Sebastián, McKervin, Andrés Moguea). Probado en transacción deshecha.
+  pasa de 0 a 5 disponibles (Yeisy, Gianfranco, Sebastián, McKervin, Andrés Moguea).
 - **0528** + `_shared/wa_conversation.ts`: las conversaciones que abre un asesor con plantilla nacían sin `assigned_at`
   (59 al 9-dic); ya se pone al crear y se rellenan con `created_at`. Barbara Tovar con 61/50: 48 las abrió ella con
   plantilla (suyas; el tope solo frena el reparto automático), no es fallo.
-- **Al publicar**: unir la rama, aplicar 0527 y 0528, y desplegar las funciones que usan `wa_conversation.ts`
-  (`wa-templates` y `guardian`).
 - Capturas: `web/tests/tutoriales/out/capturas-0527/` (script `capturas_0527.mjs`: entra con admin@kenex.test por
   enlace de un solo uso, solo lectura).
 
