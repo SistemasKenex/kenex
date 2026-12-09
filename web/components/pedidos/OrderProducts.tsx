@@ -3,16 +3,35 @@
 // the advisors know the total quantities pending in each stage. Delivery/shipping lines are left out.
 import { useState } from 'react';
 import { Icon } from '../Icon';
-import { ErrorState, Loading } from '../ui';
+import { ErrorState, Loading, SortTh } from '../ui';
 import { buildXlsx, downloadBlob } from '@/lib/xlsx';
 import { useAsync } from '@/lib/hooks';
 import { dateTime, fmt, norm } from '@/lib/format';
-import { fetchOrderProducts, type OrderQueueFilters } from '@/lib/data/orders';
+import { fetchOrderProducts, type OrderProducts, type OrderQueueFilters } from '@/lib/data/orders';
+
+type Item = OrderProducts['items'][number];
+type SortKey = 'p' | 'q' | 'n' | 'on_hand' | 'total' | 'left';
 
 export function OrderProductsPanel({ country, filters, label }: { country: string; filters: OrderQueueFilters; label: string }) {
   const d = useAsync(() => fetchOrderProducts(country, filters), [country, filters.stage, filters.brand, filters.channel, filters.q], null);
   const [q, setQ] = useState('');
-  const items = (d.data?.items ?? []).filter((i) => !q || norm(i.p).includes(norm(q)));
+  // every column sorts; by default «Queda» ascending, so the deepest shortages come first (Gabriel, 9-dic)
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'left', dir: 'asc' });
+  const onSort = (k: SortKey) => setSort((x) => (x.key === k ? { key: k, dir: x.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'p' || k === 'left' ? 'asc' : 'desc' }));
+  const val = (i: Item, k: SortKey): number | null => {
+    if (k === 'left') return i.on_hand != null ? Number(i.on_hand) - Number(i.q) : null;
+    const v = i[k as 'q' | 'n' | 'on_hand' | 'total'];
+    return v != null ? Number(v) : null;
+  };
+  const items = (d.data?.items ?? [])
+    .filter((i) => !q || norm(i.p).includes(norm(q)))
+    .sort((a, b) => {
+      if (sort.key === 'p') return (sort.dir === 'asc' ? 1 : -1) * a.p.localeCompare(b.p, 'es');
+      const x = val(a, sort.key);
+      const y = val(b, sort.key);
+      if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1; // no stock data: always last
+      return (sort.dir === 'asc' ? x - y : y - x) || Number(b.q) - Number(a.q);
+    });
   const total = items.reduce((a, i) => a + Number(i.q), 0);
   const missing = d.data ? d.data.orders - d.data.with_lines : 0;
   const exportXlsx = () => {
@@ -41,7 +60,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
       {d.loading && !d.data ? <Loading inline /> : null}
       {d.data?.stock_at ? (
         <p className="faint" style={{ fontSize: 11.5, margin: '0 16px 6px' }}>
-          Inventario de Odoo al {dateTime(d.data.stock_at)} (se actualiza cada 10 min). «Queda» = lo que hay en ONLINE menos lo pedido aquí (negativo = quiebre). «Total empresa» dice si se puede reponer desde otro almacén.
+          Inventario de Odoo al {dateTime(d.data.stock_at)} (cada 10 min). «En ONLINE» = a mano en el almacén ONLINE; entre paréntesis, lo libre: lo que no está apartado para ningún pedido o traslado. «Queda» = ONLINE menos lo pedido aquí (negativo = quiebre). «Total empresa» dice si se puede reponer desde otro almacén.
         </p>
       ) : null}
       {missing > 0 ? (
@@ -54,12 +73,12 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
           <table className="t">
             <thead>
               <tr>
-                <th>Producto</th>
-                <th style={{ textAlign: 'right' }}>Cantidad</th>
-                <th style={{ textAlign: 'right' }}>Pedidos</th>
-                <th style={{ textAlign: 'right' }} title="A mano en el almacén (0114) ONLINE · entre paréntesis lo libre (no reservado)">En ONLINE</th>
-                <th style={{ textAlign: 'right' }} title="A mano en todos los almacenes de la empresa">Total empresa</th>
-                <th style={{ textAlign: 'right' }} title="En ONLINE menos lo pedido en este filtro: negativo = quiebre">Queda</th>
+                <SortTh k="p" label="Producto" sort={sort} onSort={onSort} />
+                <SortTh k="q" label="Cantidad" sort={sort} onSort={onSort} right />
+                <SortTh k="n" label="Pedidos" sort={sort} onSort={onSort} right />
+                <SortTh k="on_hand" label="En ONLINE (libre)" sort={sort} onSort={onSort} right />
+                <SortTh k="total" label="Total empresa" sort={sort} onSort={onSort} right />
+                <SortTh k="left" label="Queda" sort={sort} onSort={onSort} right />
               </tr>
             </thead>
             <tbody>
