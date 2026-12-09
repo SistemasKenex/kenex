@@ -54,6 +54,8 @@ export interface LabelDef {
   auto_rule: string | null;
   position: number;
   active: boolean;
+  /** 0486: people with this label also see the funnel's conversations without a colored label */
+  sees_unlabeled: boolean;
 }
 
 export async function fetchLabelDefs(country: string): Promise<LabelDef[]> {
@@ -65,7 +67,7 @@ export async function fetchLabelDefs(country: string): Promise<LabelDef[]> {
 export async function saveLabelDef(d: Partial<LabelDef> & { country: string; name: string; color: LabelColor }): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- table newer than the generated types
   const t = (supabase() as any).from('conversation_label_defs');
-  const row = { name: d.name.trim(), color: d.color, description: d.description?.trim() || null, active: d.active ?? true, position: d.position ?? 100 };
+  const row = { name: d.name.trim(), color: d.color, description: d.description?.trim() || null, active: d.active ?? true, position: d.position ?? 100, sees_unlabeled: d.sees_unlabeled ?? true };
   const { error } = d.id
     ? await t.update(row).eq('id', d.id)
     : await t.insert({ ...row, country: d.country, key: slug(d.name) });

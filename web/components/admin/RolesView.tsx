@@ -338,12 +338,13 @@ function LabelEditor({ def, onClose, onSaved }: { def: Partial<LabelDef>; onClos
   const [name, setName] = useState(def.name ?? '');
   const [color, setColor] = useState<LabelColor>((def.color as LabelColor) ?? 'blue');
   const [desc, setDesc] = useState(def.description ?? '');
+  const [open, setOpen] = useState(def.sees_unlabeled ?? true);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (!name.trim()) return toast('Ponle un nombre', 'err');
     setBusy(true);
     try {
-      await saveLabelDef({ ...def, country: s.country, name, color, description: desc });
+      await saveLabelDef({ ...def, country: s.country, name, color, description: desc, sees_unlabeled: open });
       toast(def.id ? 'Etiqueta guardada' : 'Etiqueta creada');
       onSaved();
     } catch (e) {
@@ -386,6 +387,15 @@ function LabelEditor({ def, onClose, onSaved }: { def: Partial<LabelDef>; onClos
         <label htmlFor="lb-desc">Para qué (opcional)</label>
         <input id="lb-desc" className="inp" value={desc} maxLength={200} onChange={(e) => setDesc(e.target.value)} />
       </div>
+      <label className="between" style={{ fontSize: 13, marginBottom: 12, gap: 12 }}>
+        <span>
+          También ve lo que aún no tiene etiqueta
+          <small className="faint" style={{ display: 'block', fontSize: 12 }}>
+            Quien tenga esta etiqueta en su alcance ve y recibe además las conversaciones de su embudo sin etiqueta de color (p. ej. un pedido aún sin identificar). Apágalo para equipos que solo deben ver lo suyo, como Al mayor.
+          </small>
+        </span>
+        <Toggle checked={open} onChange={setOpen} label="También ve lo que aún no tiene etiqueta" />
+      </label>
       {def.auto_rule ? <p className="faint" style={{ fontSize: 12.5 }}>{AUTO_RULE_LABEL[def.auto_rule]}. Puedes cambiarle el nombre y el color; la regla sigue igual.</p> : null}
       <div className="row" style={{ gap: 8 }}>
         {def.id && !def.auto_rule && s.can('etiquetas', 'delete') ? (
