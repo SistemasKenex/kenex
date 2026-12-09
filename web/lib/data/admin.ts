@@ -371,3 +371,25 @@ export async function releaseUser(country: string, userId: string): Promise<{ li
   if (error) throw error;
   return data as unknown as { liberadas: number; asignadas: number; en_cola: number };
 }
+
+// ---------- Alert / SLA times (Configuración → Alertas y SLA, 0497) ----------
+export interface AlertSettings {
+  watchdog_enabled: boolean;
+  watchdog_minutes: number;
+  advisor_idle_minutes: number;
+  advisor_inactive_release_minutes: number;
+  default_sla: number;
+  queues: { id: string; name: string; brand: string | null; sla_first_reply_min: number | null }[];
+}
+export async function fetchAlertSettings(country: string): Promise<AlertSettings> {
+  const { data, error } = await supabase().rpc('admin_alert_settings' as never, { p_country: country } as never);
+  if (error) throw error;
+  return data as unknown as AlertSettings;
+}
+export async function saveAlertSettings(
+  country: string,
+  values: Partial<Omit<AlertSettings, 'queues' | 'default_sla'>> & { queues?: { id: string; sla_first_reply_min: number | null }[] },
+): Promise<void> {
+  const { error } = await supabase().rpc('admin_alert_settings_set' as never, { p_country: country, p_values: values } as never);
+  if (error) throw error;
+}

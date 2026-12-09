@@ -6,11 +6,11 @@
 // problemas que encontró la auditoría con IA; cada uno con su motivo y «Marcar revisada».
 // Asesor (0496, Gabriel 9-dic): el mismo chip, solo con las alertas de las conversaciones que tiene asignadas; sin
 // «Marcar revisada» (eso queda para admin y supervisión).
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Icon } from '../Icon';
-import { ErrorState, Loading, Modal, useToast } from '../ui';
+import { ErrorState, Loading, Modal, SortTh, useToast, type SortDir } from '../ui';
 import { fetchAlerts, resolveWatchdogEvent } from '@/lib/data/analytics';
 import { errMsg, fmt } from '@/lib/format';
 import { brandLabel, CHANNEL_LABEL } from '@/lib/labels';
@@ -132,7 +132,24 @@ function AlertsDialog({ snap, err, reload, onClose, mine, canReview }: { snap: A
     setNotify(true);
     toast('Listo: te avisamos en este navegador cuando aparezca un caso nuevo');
   }
-  const items = snap?.items ?? [];
+  type Col = 'alerta' | 'conv' | 'marca' | 'asesor' | 'espera';
+  const [sort, setSort] = useState<{ key: Col; dir: SortDir }>({ key: 'espera', dir: 'desc' });
+  const onSort = (k: Col) => setSort((x) => (x.key === k ? { key: k, dir: x.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'espera' ? 'desc' : 'asc' }));
+  const items = useMemo(() => {
+    const val = (x: AlertItem): string | number => {
+      if (sort.key === 'alerta') return label(x);
+      if (sort.key === 'conv') return x.number ?? 0;
+      if (sort.key === 'marca') return `${x.brand ?? ''} ${x.channel ?? ''}`;
+      if (sort.key === 'asesor') return (x.assignee ?? '').toLocaleLowerCase('es');
+      return x.wait_s ?? -1;
+    };
+    return [...(snap?.items ?? [])].sort((a, b) => {
+      const va = val(a);
+      const vb = val(b);
+      const d = typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'es');
+      return (sort.dir === 'asc' ? d : -d) || (b.wait_s ?? 0) - (a.wait_s ?? 0);
+    });
+  }, [snap, sort]);
   const [done, setDone] = useState<Set<string>>(() => new Set());
   async function review(x: AlertItem) {
     if (!x.event_id) return;
@@ -145,25 +162,26 @@ function AlertsDialog({ snap, err, reload, onClose, mine, canReview }: { snap: A
     }
   }
   return (
-    <Modal title={mine ? 'Alertas de tus conversaciones' : 'Alertas de atención'} onClose={onClose} width={640}>
+    <Modal title={mine ? 'Alertas de tus conversaciones' : `Alertas de atención${items.length ? ` · ${fmt(items.length)}` : ''}`} onClose={onClose} width={1100}>
       {err ? <ErrorState compact error={err} onRetry={reload} /> : null}
       {!snap && !err ? <Loading inline /> : null}
       {snap ? (
         items.length ? (
-          <div className="tbl-wrap" style={{ maxHeight: 420 }}>
+          <div className="tbl-wrap al-wrap">
             <table className="t">
               <thead>
                 <tr>
-                  <th>Alerta</th>
-                  <th>Conversación</th>
-                  {mine ? null : <th>Asesor</th>}
-                  <th className="r">Esperando</th>
+                  <SortTh k="alerta" label="Alerta" sort={sort} onSort={onSort} />
+                  <SortTh k="conv" label="Conversación" sort={sort} onSort={onSort} />
+                  <SortTh k="marca" label="Marca · canal" sort={sort} onSort={onSort} />
+                  {mine ? null : <SortTh k="asesor" label="Asesor" sort={sort} onSort={onSort} />}
+                  <SortTh k="espera" label="Esperando" sort={sort} onSort={onSort} right />
                 </tr>
               </thead>
               <tbody>
                 {items.filter((x) => !x.event_id || !done.has(x.event_id)).map((x) => (
                   <tr key={`${x.kind}:${x.id}`} style={{ cursor: 'default' }}>
-                    <td style={{ maxWidth: 260 }}>
+                    <td className="al-what">
                       <span className={`pill ${x.kind === 'sla' || x.event_kind === 'cerrada_sin_responder' || x.event_kind === 'cerrada_sin_atender' || x.event_kind === 'asesor_sin_responder' ? 'bad' : 'warn'}`}>{label(x)}</span>
                       {x.kind === 'sla' ? <div className="faint" style={{ fontSize: 11 }}>SLA {fmt(x.sla_min ?? 15)} min</div> : null}
                       {x.kind === 'vigilante' ? (
@@ -184,9 +202,9 @@ function AlertsDialog({ snap, err, reload, onClose, mine, canReview }: { snap: A
                       <Link href={`/inbox?c=${x.id}`} onClick={onClose}>
                         <b>#{x.number}</b> {x.contact}
                       </Link>
-                      <div className="faint" style={{ fontSize: 11 }}>
-                        {[x.channel ? CHANNEL_LABEL[x.channel] : null, x.brand ? brandLabel(x.brand) : null].filter(Boolean).join(' · ')}
-                      </div>
+                    </td>
+                    <td className="faint" style={{ fontSize: 12 }}>
+                      {[x.brand ? brandLabel(x.brand) : null, x.channel ? CHANNEL_LABEL[x.channel] : null].filter(Boolean).join(' · ') || '—'}
                     </td>
                     {mine ? null : <td>{x.assignee ?? <span className="faint">Nadie</span>}</td>}
                     <td className="r tnum">{x.awaiting || x.kind !== 'sla' ? wait(x.wait_s) : '—'}</td>

@@ -1582,3 +1582,15 @@ a.cv{color:inherit;text-decoration:none}
 .eq-row:focus-visible{outline:2px solid var(--p600);outline-offset:-2px}
 .eq-who{display:inline-flex;align-items:center;gap:4px;font-size:12px}
 .eq-who .iconbtn{width:18px;height:18px;min-width:0}
+
+/* Configuración → Alertas y SLA (0497) */
+.ac-card{margin-bottom:16px}
+.ac-help{font-size:12.5px;margin:0;padding:0 16px 10px}
+.ac-t td,.ac-t th{padding-left:16px;padding-right:16px}
+.ac-t .inp{width:90px;text-align:right}
+.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.al-wrap{max-height:min(68vh,720px)}
+.al-wrap thead th{position:sticky;top:0;background:var(--surface);z-index:1}
+.al-wrap td.al-what{white-space:normal;width:42%;min-width:280px;overflow-wrap:anywhere}
+.al-wrap td{vertical-align:top}
+.switch input{width:18px;height:18px;margin:0;accent-color:var(--p600);flex:none}

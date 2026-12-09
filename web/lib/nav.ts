@@ -41,7 +41,7 @@ export const ROUTES: RouteDef[] = [
   { key: 'encuestas', href: '/encuestas', label: 'Encuestas', title: 'Encuestas de satisfacción', crumb: 'Supervisión', icon: 'star', section: 'supervision', module: 'encuestas' },
   { key: 'usuarios', href: '/usuarios', label: 'Usuarios', title: 'Usuarios', crumb: 'Administración', icon: 'key', section: 'admin', module: 'usuarios' },
   { key: 'roles', href: '/roles', label: 'Roles y permisos', title: 'Roles y permisos', crumb: 'Administración', icon: 'shield', section: 'admin', module: 'roles' },
-  { key: 'configuracion', href: '/configuracion', label: 'Configuración', title: 'Configuración · Conexiones', crumb: 'Administración', icon: 'settings', section: 'admin', module: 'configuracion' },
+  { key: 'configuracion', href: '/configuracion', label: 'Configuración', title: 'Configuración', crumb: 'Administración', icon: 'settings', section: 'admin', module: 'configuracion' },
 ];
 
 export function routeFor(pathname: string): RouteDef | undefined {

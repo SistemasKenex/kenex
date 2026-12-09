@@ -213,3 +213,17 @@ export function LoadMore({ hasMore, loading, onMore }: { hasMore: boolean; loadi
     </div>
   );
 }
+
+export type SortDir = 'asc' | 'desc';
+/** Sortable table header (Reparto, Alertas): click sorts by the column; another click flips the order. */
+export function SortTh<K extends string>({ k, label, sort, onSort, right }: { k: K; label: string; sort: { key: K; dir: SortDir }; onSort: (k: K) => void; right?: boolean }) {
+  const on = sort.key === k;
+  return (
+    <th aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={right ? 'r' : undefined} style={right ? { textAlign: 'right' } : undefined}>
+      <button type="button" className={`th-sort ${on ? 'on' : ''}`} onClick={() => onSort(k)} title="Ordenar">
+        {label}
+        <Icon name={on ? (sort.dir === 'asc' ? 'up' : 'down') : 'sort'} size="xs" />
+      </button>
+    </th>
+  );
+}

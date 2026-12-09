@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
-import { Avatar, BrandTag, Empty, ErrorState, Loading, SkeletonRows, Vert, useToast } from '../ui';
+import { Avatar, BrandTag, Empty, ErrorState, Loading, SkeletonRows, SortTh, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { useRealtime } from '@/lib/realtime';
@@ -36,19 +36,6 @@ export const PRESENCE_PILL = { online: 'ok', away: 'warn', offline: '' } as cons
 type SortKey = 'name' | 'status' | 'load' | 'queues';
 const PRESENCE_RANK = { online: 2, away: 1, offline: 0 } as const;
 const ROLE_ORDER = ['admin', 'supervisor', 'agent', 'campaigns'];
-
-/** Sortable header: first click on a column sorts it descending (numbers) or A→Z (text); next click flips it. */
-function SortTh({ k, label, sort, onSort, right }: { k: SortKey; label: string; sort: { key: SortKey; dir: 'asc' | 'desc' }; onSort: (k: SortKey) => void; right?: boolean }) {
-  const on = sort.key === k;
-  return (
-    <th aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} style={right ? { textAlign: 'right' } : undefined}>
-      <button type="button" className={`th-sort ${on ? 'on' : ''}`} onClick={() => onSort(k)} title="Ordenar">
-        {label}
-        <Icon name={on ? (sort.dir === 'asc' ? 'up' : 'down') : 'sort'} size="xs" />
-      </button>
-    </th>
-  );
-}
 
 export function EquipoView() {
   const s = useSession();

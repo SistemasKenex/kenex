@@ -2,7 +2,7 @@
 // Configuración → Conexiones (Gabriel, 9-dic-2026): the WhatsApp numbers and every platform Kenex is connected to, with
 // their state. The overview is local data (integrations_overview); «Probar conexiones» asks each platform live
 // (integrations-check). Read only and admins only. Data: lib/data/integrations.ts (0476).
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Icon } from '../Icon';
 import { BrandTag, Chan, ErrorState, Loading } from '../ui';
 import { useSession } from '@/lib/session';
@@ -54,7 +54,7 @@ function LivePill({ check, running }: { check: LiveCheck | undefined; running: b
   );
 }
 
-export function ConexionesView() {
+export function ConexionesView({ tabs }: { tabs?: ReactNode } = {}) {
   const s = useSession();
   const now = useNow(30_000) || undefined; // 0 until mounted
   const ov = useAsync<IntegrationsOverview>(() => fetchIntegrations(s.country), [s.country], null);
@@ -73,7 +73,7 @@ export function ConexionesView() {
     <div className="page cx">
       <div className="ph-title">
         <div>
-          <h2>Conexiones</h2>
+          <h2>{tabs ? 'Configuración' : 'Conexiones'}</h2>
           <p>
             Los canales por donde escriben los clientes y las plataformas de las que Kenex lee datos. Kenex solo lee de Odoo, Shopify y Cashea; en
             WhatsApp e Instagram recibe y envía mensajes. Los tokens viven en los secretos del servidor y no se muestran aquí.
@@ -93,6 +93,7 @@ export function ConexionesView() {
           </button>
         </div>
       </div>
+      {tabs}
       {ov.error ? <ErrorState error={ov.error} onRetry={ov.reload} /> : null}
       {checkErr ? <ErrorState compact error={`No se pudo hacer la prueba en vivo: ${checkErr}`} onRetry={test} /> : null}
       {ov.loading && !d ? <Loading /> : null}
