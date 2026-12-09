@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 9-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0528** (0440–0528 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 9-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0529** (0440–0529 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -10,7 +10,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### 9-dic, tarde: reparto por alcance de cola y aviso discreto (publicado; 0527 y 0528 aplicadas; wa-templates v7 y guardian v40)
+### 9-dic, tarde: reparto por alcance de cola y aviso discreto (publicado; 0527–0529 aplicadas; wa-templates v7 y guardian v40)
 - **«916 leads por asignar»** (cliente): eran **pedidos** (Pedidos → Pendientes), no conversaciones. Conversaciones que
   esperaban asesor: 8, todas en «VE · Información general», cuyos conectados (Sofía Cabrita, Kevin Bellingham) solo tienen
   Ventas y Pedidos en su alcance. `assign_conversation` ya respetaba el alcance; lo engañoso era `eligible_members`
@@ -29,6 +29,9 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - **0528** + `_shared/wa_conversation.ts`: las conversaciones que abre un asesor con plantilla nacían sin `assigned_at`
   (59 al 9-dic); ya se pone al crear y se rellenan con `created_at`. Barbara Tovar con 61/50: 48 las abrió ella con
   plantilla (suyas; el tope solo frena el reparto automático), no es fallo.
+- **0529**: la IA a veces entrega conversaciones sin clasificar (embudo vacío); iban a «Información general» pero el
+  alcance no coincidía con nadie salvo «todos los embudos». Ahora, al ubicarla en una cola, adopta el embudo de la cola
+  (`kenex_meta.adopt_queue_vertical`, en `assign_conversation` y en el barrido). Al publicar: 0 esperando asesor.
 - Capturas: `web/tests/tutoriales/out/capturas-0527/` (script `capturas_0527.mjs`: entra con admin@kenex.test por
   enlace de un solo uso, solo lectura).
 
