@@ -17,6 +17,8 @@ export interface WarehouseRequest {
   country: string;
   brand: string | null;
   source: 'manual' | 'odoo';
+  /** 0517: to_almacen (advisors and Odoo → almacén) | to_ventas (almacén → advisors, from the order) */
+  direction?: 'to_almacen' | 'to_ventas';
   kind: string;
   status: WarehouseStatus;
   title: string;
@@ -66,18 +68,20 @@ export const WH_KIND_LABEL: Record<string, string> = {
 export interface WarehouseFilters {
   status: WarehouseStatus | 'open' | 'all';
   source: 'all' | 'manual' | 'odoo';
+  direction?: 'to_almacen' | 'to_ventas';
   brand: string | null;
   q: string;
 }
 
 const COLS =
-  'id, number, country, brand, source, kind, status, title, detail, order_ref, odoo_order_id, odoo_model, odoo_res_id, odoo_author, changes, notes, conversation_id, created_by, status_by, status_at, created_at, updated_at';
+  'id, number, country, brand, source, direction, kind, status, title, detail, order_ref, odoo_order_id, odoo_model, odoo_res_id, odoo_author, changes, notes, conversation_id, created_by, status_by, status_at, created_at, updated_at';
 
 export async function fetchWarehouseRequests(country: string, f: WarehouseFilters, limit = 300): Promise<WarehouseRequest[]> {
   let q = supabase().from('warehouse_requests').select(COLS).eq('country', country).order('created_at', { ascending: false }).limit(limit);
   if (f.status === 'open') q = q.in('status', ['pending', 'verified']);
   else if (f.status !== 'all') q = q.eq('status', f.status);
   if (f.source !== 'all') q = q.eq('source', f.source);
+  if (f.direction) q = q.eq('direction', f.direction);
   if (f.brand) q = q.or(`brand.eq.${f.brand},brand.is.null`);
   const t = f.q.trim().replace(/[%,()]/g, ' ');
   if (t) q = /^\d+$/.test(t) ? q.or(`number.eq.${t},order_ref.ilike.%${t}%,title.ilike.%${t}%`) : q.or(`order_ref.ilike.%${t}%,title.ilike.%${t}%,odoo_author.ilike.%${t}%`);
@@ -86,8 +90,9 @@ export async function fetchWarehouseRequests(country: string, f: WarehouseFilter
   return (data ?? []) as unknown as WarehouseRequest[];
 }
 
-export async function fetchWarehouseCounts(country: string): Promise<Record<string, number>> {
-  const { data, error } = await supabase().rpc('warehouse_request_counts', { p_country: country });
+export async function fetchWarehouseCounts(country: string, direction?: 'to_almacen' | 'to_ventas'): Promise<Record<string, number>> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_direction is newer than database.types.ts
+  const { data, error } = await (supabase().rpc as any)('warehouse_request_counts', { p_country: country, p_direction: direction ?? null });
   if (error) throw error;
   return (data ?? {}) as Record<string, number>;
 }
@@ -160,4 +165,26 @@ export function warehouseTypes(r: Pick<WarehouseRequest, 'source' | 'kind' | 'ch
   if (notes.some((n) => /proveedor bancario|tasa bcv|referencia(_c)?\s*:/i.test(n.text ?? ''))) out.add('pago');
   if (r.kind === 'odoo_cambio' && !real.length && !out.size) out.add('sin_antes');
   return out;
+}
+
+/** 0517: almacén → ventas, from the order detail (product out of stock, offer another one, customer data…). */
+export const WH_SALES_KINDS: { key: string; label: string }[] = [
+  { key: 'sin_stock', label: 'Producto agotado (no va a haber)' },
+  { key: 'ofrecer_otro', label: 'Ofrecer otro producto o color' },
+  { key: 'datos_cliente', label: 'Faltan o están mal los datos del cliente' },
+  { key: 'direccion', label: 'Confirmar dirección o agencia' },
+  { key: 'pago', label: 'Problema con el pago' },
+  { key: 'otro', label: 'Otra solicitud' },
+];
+for (const k of WH_SALES_KINDS) WH_KIND_LABEL[k.key] ??= k.label;
+export async function createSalesRequest(orderKey: string, kind: string, detail: string): Promise<WarehouseRequest> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- function newer than database.types.ts
+  const { data, error } = await (supabase().rpc as any)('warehouse_request_to_sales', { p_order_key: orderKey, p_kind: kind, p_detail: detail });
+  if (error) throw error;
+  return data as WarehouseRequest;
+}
+export async function fetchOrderWarehouse(odooOrderId: number): Promise<WarehouseRequest[]> {
+  const { data, error } = await supabase().from('warehouse_requests').select(COLS).eq('odoo_order_id', odooOrderId).order('created_at', { ascending: false }).limit(20);
+  if (error) throw error;
+  return (data ?? []) as unknown as WarehouseRequest[];
 }

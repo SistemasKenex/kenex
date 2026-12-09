@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { NewLeadModal } from '../inbox/NewLead';
 import { OrderProductsPanel } from './OrderProducts';
+import { OrderRequests } from '../almacen/OrderRequests';
 import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { useSession } from '@/lib/session';
@@ -187,29 +188,44 @@ export function PedidosView() {
       </div>
       {meta.data?.last_error ? <ErrorState compact error={`La última sincronización falló: ${meta.data.last_error}`} /> : null}
 
-      <div className="oq-kpis" role="group" aria-label="Etapas de la cola">
+      <div className="oq-kpis grouped" role="group" aria-label="Etapas de la cola">
         <button className={`kpi ${stage === 'pending' ? 'on' : ''}`} onClick={() => setStage('pending')} aria-pressed={stage === 'pending'}>
           <span className="k">Pendientes</span>
           <span className="v">{fmt(pendingTotal)}</span>
           <span className={`oq-sub ${late ? 'bad' : ''}`}>{late ? `${fmt(late)} con más de 48 h` : 'Ninguno con más de 48 h'}</span>
           {counts.get('stale')?.n ? <span className="oq-sub">Últimos 7 días · {fmt(counts.get('stale')!.n)} más viejos aparte</span> : null}
         </button>
-        {PENDING.map((k) => {
-          const c = counts.get(k);
-          const age = c?.oldest ? minutesSince(c.oldest, now) : 0;
-          return (
-            <button key={k} className={`kpi ${stage === k ? 'on' : ''}`} onClick={() => setStage(k)} aria-pressed={stage === k} title={STAGE_HINT[k]}>
-              <span className="k">{STAGE_LABEL[k]}</span>
-              <span className="v">{fmt(c?.n ?? 0)}</span>
-              <span className={`oq-sub ${c?.n ? ageClass(age) : ''}`}>{c?.n ? `El más antiguo: ${waitTxt(age)}` : '—'}</span>
-            </button>
-          );
-        })}
-        <button className={`kpi ${stage === 'shipped_today' ? 'on' : ''}`} onClick={() => setStage('shipped_today')} aria-pressed={stage === 'shipped_today'} title={STAGE_HINT.shipped_today}>
-          <span className="k">Listos hoy</span>
-          <span className="v ok">{fmt(counts.get('shipped_today')?.n ?? 0)}</span>
-          <span className="oq-sub">Salieron con guía</span>
-        </button>
+        {/* 9-dic (Gabriel): Ventas responde por Falta en Odoo y Por confirmar; Almacén por En preparación, Sin despacho y Listos hoy */}
+        {(
+          [
+            ['ventas', 'Ventas', ['missing', 'draft']],
+            ['almacen', 'Almacén', ['preparing', 'confirmed']],
+          ] as const
+        ).map(([area, title, keys]) => (
+          <div key={area} className={`oq-area ${area}`} role="group" aria-label={title}>
+            <span className="oq-area-h">{title}</span>
+            <div className="oq-area-cards">
+              {keys.map((k) => {
+                const c = counts.get(k);
+                const age = c?.oldest ? minutesSince(c.oldest, now) : 0;
+                return (
+                  <button key={k} className={`kpi ${stage === k ? 'on' : ''}`} onClick={() => setStage(k)} aria-pressed={stage === k} title={STAGE_HINT[k]}>
+                    <span className="k">{STAGE_LABEL[k]}</span>
+                    <span className="v">{fmt(c?.n ?? 0)}</span>
+                    <span className={`oq-sub ${c?.n ? ageClass(age) : ''}`}>{c?.n ? `El más antiguo: ${waitTxt(age)}` : '—'}</span>
+                  </button>
+                );
+              })}
+              {area === 'almacen' ? (
+                <button className={`kpi ${stage === 'shipped_today' ? 'on' : ''}`} onClick={() => setStage('shipped_today')} aria-pressed={stage === 'shipped_today'} title={STAGE_HINT.shipped_today}>
+                  <span className="k">Listos hoy</span>
+                  <span className="v ok">{fmt(counts.get('shipped_today')?.n ?? 0)}</span>
+                  <span className="oq-sub">Salieron con guía</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="row oq-filters">
@@ -446,6 +462,7 @@ export function OrderDrawer({
           {d.error ? <ErrorState compact error={d.error} onRetry={d.reload} /> : null}
           {d.data?.errors?.length ? <ErrorState compact error={`No respondió: ${d.data.errors.join(' · ')}`} onRetry={d.reload} /> : null}
 
+          {row?.key ? <OrderRequests orderKey={row.key} odooId={row.odoo_id ?? null} /> : null}
           {o ? (
             <section className="oq-sec">
               <h4>

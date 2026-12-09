@@ -3642,6 +3642,7 @@ export type Database = {
           followups: number
           key: string
           label_at: string | null
+          odoo_delivery: string | null
           odoo_id: number | null
           odoo_name: string | null
           odoo_state: string | null
@@ -3660,6 +3661,7 @@ export type Database = {
           tracking_code: string | null
           tracking_status: string | null
           urgent: boolean
+          wms_state: string | null
         }
         ComputedFields: never
         Insert: {
@@ -3684,6 +3686,7 @@ export type Database = {
           followups?: number
           key: string
           label_at?: string | null
+          odoo_delivery?: string | null
           odoo_id?: number | null
           odoo_name?: string | null
           odoo_state?: string | null
@@ -3702,6 +3705,7 @@ export type Database = {
           tracking_code?: string | null
           tracking_status?: string | null
           urgent?: boolean
+          wms_state?: string | null
         }
         Update: {
           agency?: string | null
@@ -3725,6 +3729,7 @@ export type Database = {
           followups?: number
           key?: string
           label_at?: string | null
+          odoo_delivery?: string | null
           odoo_id?: number | null
           odoo_name?: string | null
           odoo_state?: string | null
@@ -3743,6 +3748,29 @@ export type Database = {
           tracking_code?: string | null
           tracking_status?: string | null
           urgent?: boolean
+          wms_state?: string | null
+        }
+        Relationships: []
+      }
+      order_queue_lines: {
+        Row: {
+          country: string
+          lines: NonNullable<Json>
+          odoo_id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          country?: string
+          lines?: NonNullable<Json>
+          odoo_id: number
+          updated_at?: string
+        }
+        Update: {
+          country?: string
+          lines?: NonNullable<Json>
+          odoo_id?: number
+          updated_at?: string
         }
         Relationships: []
       }
@@ -4790,6 +4818,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           detail: string | null
+          direction: string
           id: string
           kind: string
           notes: NonNullable<Json>
@@ -4816,6 +4845,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           detail?: string | null
+          direction?: string
           id?: string
           kind?: string
           notes?: NonNullable<Json>
@@ -4841,6 +4871,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           detail?: string | null
+          direction?: string
           id?: string
           kind?: string
           notes?: NonNullable<Json>
@@ -5239,6 +5270,7 @@ export type Database = {
           stage_name: string
         }[]
       }
+      admin_team_breakdown: { Args: { p_country: string }; Returns: Json }
       admin_team_load: {
         Args: { p_country: string }
         Returns: {
@@ -5627,9 +5659,14 @@ export type Database = {
         Returns: undefined
       }
       motor_warehouse_odoo_upsert: { Args: { p: Json }; Returns: Json }
+      motor_warehouse_seed: { Args: { p_rows: Json }; Returns: number }
       motor_warehouse_snapshot: {
         Args: { p_model: string; p_res_id: number }
         Returns: Json
+      }
+      motor_warehouse_snapshot_set: {
+        Args: { p_data: Json; p_model: string; p_res_id: number }
+        Returns: undefined
       }
       motor_webchat_poll: {
         Args: { p_after?: string; p_limit?: number; p_token_hash: string }
@@ -5720,7 +5757,22 @@ export type Database = {
       order_queue_apply_shopify: { Args: { p_rows: Json }; Returns: number }
       order_queue_find: { Args: { p_ref: string }; Returns: Json }
       order_queue_get: { Args: { p_key: string }; Returns: Json }
+      order_queue_lines_missing: {
+        Args: { p_country: string; p_limit?: number }
+        Returns: number[]
+      }
+      order_queue_set_lines: { Args: { p_rows: Json }; Returns: number }
       order_queue_sync_cashea: { Args: { p_country?: string }; Returns: number }
+      orders_products: {
+        Args: {
+          p_brand?: string
+          p_channel?: string
+          p_country?: string
+          p_q?: string
+          p_stage?: string
+        }
+        Returns: Json
+      }
       orders_queue: {
         Args: {
           p_brand?: string
@@ -5851,7 +5903,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
-      warehouse_request_counts: { Args: { p_country: string }; Returns: Json }
+      warehouse_request_counts: {
+        Args: { p_country: string; p_direction?: string }
+        Returns: Json
+      }
       warehouse_request_create: {
         Args: {
           p_conversation_id: string
@@ -5867,6 +5922,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           detail: string | null
+          direction: string
           id: string
           kind: string
           notes: NonNullable<Json>
@@ -5901,6 +5957,42 @@ export type Database = {
           created_at: string
           created_by: string | null
           detail: string | null
+          direction: string
+          id: string
+          kind: string
+          notes: NonNullable<Json>
+          number: number
+          odoo_author: string | null
+          odoo_message_ids: number[]
+          odoo_model: string | null
+          odoo_order_id: number | null
+          odoo_res_id: number | null
+          order_ref: string | null
+          source: string
+          status: string
+          status_at: string | null
+          status_by: string | null
+          title: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "warehouse_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      warehouse_request_to_sales: {
+        Args: { p_detail: string; p_kind: string; p_order_key: string }
+        Returns: {
+          brand: string | null
+          changes: NonNullable<Json>
+          conversation_id: string | null
+          country: string
+          created_at: string
+          created_by: string | null
+          detail: string | null
+          direction: string
           id: string
           kind: string
           notes: NonNullable<Json>

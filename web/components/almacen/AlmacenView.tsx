@@ -40,19 +40,29 @@ export function AlmacenView() {
   const s = useSession();
   const [status, setStatus] = useState<WarehouseFilters['status']>('open');
   const [source, setSource] = useState<WarehouseFilters['source']>('all');
+  // 0517: requests for almacén (advisors, Odoo) and requests from almacén to sales
+  const [dir, setDir] = useState<'to_almacen' | 'to_ventas'>('to_almacen');
   const [q, setQ] = useState('');
   const [type, setType] = useState<string | null>(null);
   const dq = useDebounced(q, 300);
   const [openId, setOpenId] = useState<string | null>(null);
   const brand = s.brand !== 'all' ? s.brand : null;
-  const list = useAsync(() => fetchWarehouseRequests(s.country, { status, source, brand, q: dq }), [s.country, status, source, brand, dq], [], s.status === 'ready');
-  const counts = useAsync(() => fetchWarehouseCounts(s.country), [s.country], {}, s.status === 'ready');
+  const list = useAsync(
+    () => fetchWarehouseRequests(s.country, { status, source: dir === 'to_ventas' ? 'all' : source, direction: dir, brand, q: dq }),
+    [s.country, status, source, dir, brand, dq],
+    [],
+    s.status === 'ready',
+  );
+  const counts = useAsync(() => fetchWarehouseCounts(s.country, dir), [s.country, dir], {}, s.status === 'ready');
+  const other = useAsync(() => fetchWarehouseCounts(s.country, dir === 'to_almacen' ? 'to_ventas' : 'to_almacen'), [s.country, dir], {}, s.status === 'ready');
+  const openOf = (c: Record<string, number>) => (c.pending ?? 0) + (c.verified ?? 0);
   // almacén works with the screen open: refresh every 30 s
   useEffect(() => {
     const t = setInterval(() => {
       if (document.hidden) return;
       list.reload();
       counts.reload();
+      other.reload();
     }, 30000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stable reload handles
@@ -86,6 +96,18 @@ export function AlmacenView() {
           <Icon name="refresh" size="sm" />
         </button>
       </div>
+      <div className="seg" role="group" aria-label="Para quién" style={{ marginBottom: 12 }}>
+        {(
+          [
+            ['to_almacen', 'Para almacén', 'Lo que piden los asesores y los cambios en Odoo'],
+            ['to_ventas', 'Para ventas', 'Lo que almacén les pide a los asesores desde el pedido (producto agotado, datos…)'],
+          ] as const
+        ).map(([k, l, hint]) => (
+          <button key={k} aria-pressed={dir === k} onClick={() => setDir(k)} title={hint}>
+            {l} <span className="tnum faint">{fmt(dir === k ? openOf(counts.data ?? {}) : openOf(other.data ?? {}))} abiertas</span>
+          </button>
+        ))}
+      </div>
       <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div className="seg" role="group" aria-label="Estado">
           {TABS.map((t) => (
@@ -94,6 +116,7 @@ export function AlmacenView() {
             </button>
           ))}
         </div>
+        {dir === 'to_almacen' ? (
         <div className="seg" role="group" aria-label="Origen">
           {(
             [
@@ -107,6 +130,7 @@ export function AlmacenView() {
             </button>
           ))}
         </div>
+        ) : null}
         <input className="inp" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por pedido, n.º o texto…" style={{ maxWidth: 260 }} aria-label="Buscar" />
       </div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 12 }} role="group" aria-label="Tipo de cambio">
@@ -213,7 +237,8 @@ export function RequestDrawer({ r, creator, onClose, onChanged }: { r: Warehouse
   const evNames = useNames((ev.data ?? []).map((e) => e.author_id), s.country);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const canEdit = s.can('almacen', 'edit');
+  // 0517: a request to sales is closed by the advisors too
+  const canEdit = s.can('almacen', 'edit') || (r.direction === 'to_ventas' && s.can('conversaciones', 'edit'));
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', k);
