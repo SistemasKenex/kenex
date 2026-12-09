@@ -1,6 +1,6 @@
 'use client';
 // Alerta de quiebre en Pedidos (0519, Gabriel 9-dic): productos de los pedidos pendientes que ya no alcanzan con el
-// inventario de Odoo (toda la empresa) o están por no alcanzar; aparte, los que alcanzan en la empresa pero no en ONLINE.
+// inventario del almacén ONLINE de Odoo (0520) o están por no alcanzar; el total de la empresa dice si se puede reponer.
 import { useState } from 'react';
 import { Icon } from '../Icon';
 import { useAsync } from '@/lib/hooks';
@@ -26,7 +26,7 @@ export function StockAlert({ country, brand, onShowProducts }: { country: string
           {!serious ? 'Inventario' : null}
           <span className="faint" style={{ fontWeight: 400 }}>
             {' '}
-            · {fmt(d.restock)} alcanzan en la empresa pero no en ONLINE (hay que reponer)
+            · contra el almacén ONLINE
           </span>
         </b>
         <button className="btn xs" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
@@ -46,7 +46,7 @@ export function StockAlert({ country, brand, onShowProducts }: { country: string
                 <th>Alerta</th>
                 <th style={{ textAlign: 'right' }}>Pedido (pendientes)</th>
                 <th style={{ textAlign: 'right' }}>En ONLINE</th>
-                <th style={{ textAlign: 'right' }}>Total empresa</th>
+                <th style={{ textAlign: 'right' }} title="Para saber si se puede reponer desde otro almacén">Total empresa</th>
                 <th style={{ textAlign: 'right' }}>Queda</th>
               </tr>
             </thead>

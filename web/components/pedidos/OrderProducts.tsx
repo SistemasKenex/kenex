@@ -16,7 +16,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
   const total = items.reduce((a, i) => a + Number(i.q), 0);
   const missing = d.data ? d.data.orders - d.data.with_lines : 0;
   const exportXlsx = () => {
-    const blob = buildXlsx([{ name: 'Productos', rows: [['Producto', 'Cantidad pedida', 'Pedidos', 'En ONLINE', 'Libre ONLINE', 'Total empresa', 'Queda (empresa − pedido)'], ...items.map((i) => [i.p, Number(i.q), Number(i.n), i.on_hand ?? '', i.free ?? '', i.total ?? '', i.total != null ? Number(i.total) - Number(i.q) : ''])], widths: [40, 14, 10, 12, 12, 14, 22] }]);
+    const blob = buildXlsx([{ name: 'Productos', rows: [['Producto', 'Cantidad pedida', 'Pedidos', 'En ONLINE', 'Libre ONLINE', 'Total empresa', 'Queda (ONLINE − pedido)'], ...items.map((i) => [i.p, Number(i.q), Number(i.n), i.on_hand ?? '', i.free ?? '', i.total ?? '', i.on_hand != null ? Number(i.on_hand) - Number(i.q) : ''])], widths: [40, 14, 10, 12, 12, 14, 22] }]);
     downloadBlob(blob, `productos-${label.toLowerCase().replace(/\s+/g, '-')}.xlsx`);
   };
   return (
@@ -41,7 +41,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
       {d.loading && !d.data ? <Loading inline /> : null}
       {d.data?.stock_at ? (
         <p className="faint" style={{ fontSize: 11.5, margin: '0 16px 6px' }}>
-          Inventario de Odoo al {dateTime(d.data.stock_at)} (se actualiza cada 10 min). «Queda» = total de la empresa menos lo pedido aquí; en naranja, lo que no alcanza en ONLINE.
+          Inventario de Odoo al {dateTime(d.data.stock_at)} (se actualiza cada 10 min). «Queda» = lo que hay en ONLINE menos lo pedido aquí (negativo = quiebre). «Total empresa» dice si se puede reponer desde otro almacén.
         </p>
       ) : null}
       {missing > 0 ? (
@@ -59,7 +59,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
                 <th style={{ textAlign: 'right' }}>Pedidos</th>
                 <th style={{ textAlign: 'right' }} title="A mano en el almacén (0114) ONLINE · entre paréntesis lo libre (no reservado)">En ONLINE</th>
                 <th style={{ textAlign: 'right' }} title="A mano en todos los almacenes de la empresa">Total empresa</th>
-                <th style={{ textAlign: 'right' }} title="Total empresa menos lo pedido en este filtro: negativo = quiebre">Queda</th>
+                <th style={{ textAlign: 'right' }} title="En ONLINE menos lo pedido en este filtro: negativo = quiebre">Queda</th>
               </tr>
             </thead>
             <tbody>
@@ -72,7 +72,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
                   <td className="tnum faint" style={{ textAlign: 'right' }}>
                     {fmt(Number(i.n))}
                   </td>
-                  <td className="tnum" style={{ textAlign: 'right', color: i.on_hand != null && Number(i.on_hand) < Number(i.q) ? 'var(--warn, #b45309)' : undefined }}>
+                  <td className="tnum" style={{ textAlign: 'right', color: undefined }}>
                     {i.on_hand != null ? fmt(Number(i.on_hand)) : '—'}
                     {i.free != null ? <span className="faint"> ({fmt(Number(i.free))})</span> : null}
                   </td>
@@ -80,9 +80,9 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
                     {i.total != null ? fmt(Number(i.total)) : '—'}
                   </td>
                   <td className="tnum" style={{ textAlign: 'right' }}>
-                    {i.total != null ? (
-                      <b style={{ color: Number(i.total) - Number(i.q) < 0 ? 'var(--bad)' : Number(i.total) - Number(i.q) <= Math.max(2, Math.ceil(Number(i.q) * 0.2)) ? 'var(--warn, #b45309)' : 'var(--ok)' }}>
-                        {fmt(Number(i.total) - Number(i.q))}
+                    {i.on_hand != null ? (
+                      <b style={{ color: Number(i.on_hand) - Number(i.q) < 0 ? 'var(--bad)' : Number(i.on_hand) - Number(i.q) <= Math.max(2, Math.ceil(Number(i.q) * 0.2)) ? 'var(--warn, #b45309)' : 'var(--ok)' }}>
+                        {fmt(Number(i.on_hand) - Number(i.q))}
                       </b>
                     ) : (
                       '—'
