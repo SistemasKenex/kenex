@@ -413,3 +413,16 @@ export async function fetchTeamBreakdown(country: string): Promise<Record<string
   if (error) throw error;
   return (data ?? {}) as Record<string, TeamBreakdown>;
 }
+
+/** 0522: automatic load rebalance every 30 min (who has more than `high` gives unanswered chats to who has fewer than `low`). */
+export type Rebalance = { enabled: boolean; low: number; high: number; fill: number };
+export async function setRebalance(r: Rebalance): Promise<void> {
+  const { error } = await supabase().rpc('admin_rebalance_set' as never, { p_enabled: r.enabled, p_low: r.low, p_high: r.high, p_fill: r.fill } as never);
+  if (error) throw error;
+}
+export type RebalancePreview = { moved: number; pairs: { from: string; to: string; n: number }[] };
+export async function fetchRebalancePreview(): Promise<RebalancePreview> {
+  const { data, error } = await supabase().rpc('admin_rebalance_preview' as never);
+  if (error) throw error;
+  return data as unknown as RebalancePreview;
+}

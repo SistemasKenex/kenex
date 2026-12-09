@@ -29,7 +29,7 @@ export type KbAudience = 'cliente' | 'interno';
 export type KbAssetKind = 'video' | 'image' | 'pdf';
 export type CommerceKind = 'shopify' | 'odoo';
 export type AiOutcome = 'answered' | 'handoff' | 'silent' | 'blocked' | 'error' | 'shadow';
-export type AssignmentReason = 'ai_handoff' | 'new' | 'returning' | 'reassign_idle' | 'manual' | 'shift_end';
+export type AssignmentReason = 'ai_handoff' | 'new' | 'returning' | 'reassign_idle' | 'manual' | 'shift_end' | 'take' | 'rebalance';
 export type AssignmentResult = 'assigned' | 'queued' | 'failed';
 export type BrandCode = 'cubitt' | 'casio';
 

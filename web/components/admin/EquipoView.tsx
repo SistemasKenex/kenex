@@ -7,7 +7,7 @@ import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { LoadBreakdown } from '../shell/LoadBreakdown';
 import { useRealtime } from '@/lib/realtime';
-import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, fetchTeamBreakdown, setTeamMinutes, type TeamMember } from '@/lib/data/admin';
+import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, fetchTeamBreakdown, fetchRebalancePreview, setRebalance, setTeamMinutes, type Rebalance, type TeamMember } from '@/lib/data/admin';
 import { useNames } from '@/lib/data/profiles';
 import { errMsg, fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
@@ -21,6 +21,7 @@ const REASON_LABEL: Record<string, string> = {
   manual: 'Asignación manual',
   shift_end: 'Fin de turno',
   take: 'La tomó el asesor',
+  rebalance: 'Reordenamiento de carga',
 };
 const RESULT_PILL: Record<string, string> = { assigned: 'ok', queued: 'warn', failed: 'bad' };
 const RESULT_LABEL: Record<string, string> = { assigned: 'Asignada', queued: 'En cola', failed: 'Falló' };
@@ -85,6 +86,7 @@ export function EquipoView() {
         </span>
       </div>
       <InactivityCard />
+      <RebalanceCard />
       <h3 style={{ fontSize: 14, margin: '0 0 8px' }}>Le toca · por cola</h3>
       {queues.error ? <ErrorState error={`No se pudieron cargar las colas: ${queues.error}`} onRetry={queues.reload} /> : null}
       {queues.loading ? <Loading inline /> : null}
@@ -317,6 +319,79 @@ function InactivityCard() {
           </small>
         </label>
       </div>
+    </section>
+  );
+}
+
+/**
+ * Reordenamiento de carga (0522, Gabriel 9-dic): cada 30 min, en horario, quien tiene más de «high» abiertas cede las
+ * que no ha respondido a quien tiene menos de «low» (misma cola, conectado, en turno), hasta que llegue a «fill».
+ */
+function RebalanceCard() {
+  const s = useSession();
+  const toast = useToast();
+  const st = useAsync(() => fetchSettings(['rebalance']), [], []);
+  const stored = (st.data ?? []).find((x) => x.key === 'rebalance')?.value as Partial<Rebalance> | undefined;
+  const [f, setF] = useState<Rebalance | null>(null);
+  const [saving, setSaving] = useState(false);
+  const preview = useAsync(() => fetchRebalancePreview(), [], null);
+  useEffect(() => {
+    if (!st.data) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the stored values into the inputs
+    setF({ enabled: stored?.enabled ?? false, low: Number(stored?.low ?? 5), high: Number(stored?.high ?? 35), fill: Number(stored?.fill ?? 15) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [st.data]);
+  const canEdit = s.can('equipo', 'edit');
+  const changed = f && stored && (f.enabled !== stored.enabled || f.low !== Number(stored.low) || f.high !== Number(stored.high) || f.fill !== Number(stored.fill));
+  const save = async () => {
+    if (!f) return;
+    setSaving(true);
+    try {
+      await setRebalance(f);
+      toast('Reordenamiento guardado');
+      st.reload();
+      preview.reload();
+    } catch (e) {
+      toast(`No se pudo guardar: ${errMsg(e)}`, 'err');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const num = (k: 'low' | 'high' | 'fill', label: string, hint: string) => (
+    <label className="fld">
+      <span>{label}</span>
+      <span className="inact-in">
+        <input className="inp" type="number" min={1} max={200} value={f?.[k] ?? ''} onChange={(e) => f && setF({ ...f, [k]: Number(e.target.value) })} disabled={!canEdit} />
+        abiertas
+      </span>
+      <small className="faint">{hint}</small>
+    </label>
+  );
+  return (
+    <section className="card inact" data-testid="reordenamiento">
+      <div className="card-h">
+        <h3 style={{ flex: 1 }}>Reordenamiento de carga (cada 30 min)</h3>
+        <label className="row" style={{ gap: 6 }}>
+          <input type="checkbox" checked={!!f?.enabled} onChange={(e) => f && setF({ ...f, enabled: e.target.checked })} disabled={!canEdit} />
+          {f?.enabled ? 'Encendido' : 'Apagado'}
+        </label>
+        {canEdit ? (
+          <button type="button" className="btn pri" onClick={save} disabled={saving || !changed}>
+            {saving ? 'Guardando…' : 'Guardar'}
+          </button>
+        ) : null}
+      </div>
+      {st.error ? <ErrorState compact error={st.error} onRetry={st.reload} /> : null}
+      <div className="inact-grid">
+        {num('high', 'Cede quien tiene más de', 'Entrega las que no ha respondido, la que más espera primero, sin bajar de este número.')}
+        {num('low', 'Recibe quien tiene menos de', 'Solo si está en la misma cola, conectado, en turno y con alcance sobre esa conversación.')}
+        {num('fill', 'Le llegan hasta', 'Tope por ronda para quien recibe.')}
+      </div>
+      {preview.data ? (
+        <p className="faint" style={{ fontSize: 12.5, margin: '4px 16px 12px' }}>
+          Si corriera ahora: {preview.data.moved ? `${fmt(preview.data.moved)} conversaciones (${preview.data.pairs.map((p) => `${p.from} → ${p.to}: ${p.n}`).join(' · ')})` : 'nada que mover (nadie con poca carga conectado en las colas de quienes están llenos)'}.
+        </p>
+      ) : null}
     </section>
   );
 }
