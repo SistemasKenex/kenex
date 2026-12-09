@@ -23,9 +23,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - **Web**: Usuarios con «Carga / tope» (abiertas / tope) y «En colas»; en Editar, aviso en cada cola que su alcance no
   cubre. Pedidos: «Pedidos pendientes». Aviso «sin respuesta del asesor» en la esquina inferior derecha (`Notice` en
   ui.tsx), como máximo cada `TEAM_POPUP_EVERY_MIN` (20) por usuario, compartido entre pestañas.
-- **Decisión pendiente de Gabriel**: quién atiende «Información general» (agregar el embudo Información a quienes están en
-  esa cola, o meter a otras personas). Además hay colas con miembros fuera de alcance (Gustavo Hernandez en Ventas e
-  Información, Sofía en Casio · Ventas y Garantías). Barbara Tovar tiene 61/50 abiertas (asignaciones manuales).
+- **Colas alineadas con el alcance** (en 0527, una sola vez): sale de cada cola quien no la cubre (nunca recibía de
+  ella) y entra quien eligió expresamente ese embudo en su alcance (filas inactivas se respetan). «Información general»
+  pasa de 0 a 5 disponibles (Yeisy, Gianfranco, Sebastián, McKervin, Andrés Moguea). Probado en transacción deshecha.
+- **0528** + `_shared/wa_conversation.ts`: las conversaciones que abre un asesor con plantilla nacían sin `assigned_at`
+  (59 al 9-dic); ya se pone al crear y se rellenan con `created_at`. Barbara Tovar con 61/50: 48 las abrió ella con
+  plantilla (suyas; el tope solo frena el reparto automático), no es fallo.
+- **Al publicar**: unir la rama, aplicar 0527 y 0528, y desplegar las funciones que usan `wa_conversation.ts`
+  (`wa-templates` y `guardian`).
 - Capturas: `web/tests/tutoriales/out/capturas-0527/` (script `capturas_0527.mjs`: entra con admin@kenex.test por
   enlace de un solo uso, solo lectura).
 

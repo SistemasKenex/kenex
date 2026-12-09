@@ -107,3 +107,26 @@ begin
 end $$;
 revoke all on function public.admin_round_robin_queues(text) from public, anon;
 grant execute on function public.admin_round_robin_queues(text) to authenticated, service_role;
+
+-- Colas alineadas con el alcance de cada persona (una sola vez; el alcance es lo que se configuró a mano del 6 al 9-dic).
+-- Al 9-dic «Información general» tenía como miembros a quienes no atienden Información, y quienes sí la atienden
+-- (Yeisy, Gianfranco, Sebastián, McKervin, Andrés Moguea) no estaban en la cola. En adelante Usuarios → Editar avisa en
+-- cada cola que el alcance de la persona no cubre.
+-- 1) Fuera de las colas que su alcance no cubre (nunca recibían de ellas: assign_conversation ya filtraba por alcance).
+update public.queue_members qm
+   set active = false
+  from public.queues q
+ where q.id = qm.queue_id and q.active and qm.active
+   and not kenex_meta.member_covers_queue(qm.user_id, q.country, q.brand, q.vertical);
+-- 2) Dentro de las colas cuyo embudo eligió expresamente en su alcance (asesores y supervisores que ven conversaciones).
+--    Quien fue sacado a propósito de una cola (fila inactiva) se respeta.
+insert into public.queue_members (queue_id, user_id, active)
+select q.id, m.user_id, true
+  from public.queues q
+  join public.memberships m on m.active and m.country = q.country and m.role in ('agent','supervisor')
+                           and m.verticals is not null and q.vertical = any (m.verticals)
+  join public.roles r on r.id = m.role_id and coalesce((r.permissions->'conversaciones'->>'view')::boolean, false)
+  join public.profiles p on p.id = m.user_id and p.active
+ where q.active
+   and kenex_meta.member_covers_queue(m.user_id, q.country, q.brand, q.vertical)
+on conflict (queue_id, user_id) do nothing;

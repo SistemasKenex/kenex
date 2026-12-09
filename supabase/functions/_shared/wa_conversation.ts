@@ -68,9 +68,10 @@ export async function ensureWaConversation(accountId: string, inbox: WaInbox, wa
     stageId = st?.id ?? null;
   }
   const now = new Date().toISOString();
+  const assignee = opts.closed ? null : (opts.assignee ?? null);
   const { data: conv, error } = await db.from("conversations").insert({
     country: inbox.country, brand: inbox.brand, inbox_id: inbox.id, contact_id: contactId, channel_kind: "whatsapp",
-    handled_by: opts.closed ? "ai" : "human", assignee_user_id: opts.closed ? null : (opts.assignee ?? null),
+    handled_by: opts.closed ? "ai" : "human", assignee_user_id: assignee, assigned_at: assignee ? now : null,
     vertical, stage_id: stageId, stage_entered_at: now, stage_actor: opts.closed ? "rule" : "user",
     status: opts.closed ? "resolved" : "open", resolved_at: opts.closed ? now : null,
     summary: opts.summary ?? null, labels: opts.labels ?? [],
