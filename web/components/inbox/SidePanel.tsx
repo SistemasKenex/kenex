@@ -5,6 +5,7 @@ import { Chan, ErrorState, Loading, useToast } from '../ui';
 import { CartBlock } from './CartBlock';
 import { OrderLinker } from './OrderLinker';
 import { TemplateVarsTab } from './TemplateVarsTab';
+import { WarehouseBlock } from '../almacen/WarehouseBlock';
 import { OrderDrawer } from '../pedidos/PedidosView';
 import { ContactCard, ConversationLabelsEditor, ConversationMetaEditor, MemoryBlock, removeProduct } from './ContactCard';
 import { LabelChip, useLabelDefs } from '../LabelChip';
@@ -226,6 +227,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
               />
             ) : null}
           </div>
+          <WarehouseBlock conversationId={conv.id} orderRefs={[...new Set((orders.data ?? []).map((o) => o.ref.toUpperCase()))]} />
         </>
       ) : tab === 'info' ? (
         <>

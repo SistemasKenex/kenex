@@ -60,6 +60,48 @@ export type Database = {
           },
         ]
       }
+      advisor_idle_marks: {
+        Row: {
+          cleared_at: string | null
+          cleared_by: string | null
+          country: string
+          created_at: string
+          id: string
+          minutes: number
+          released: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cleared_at?: string | null
+          cleared_by?: string | null
+          country: string
+          created_at?: string
+          id?: string
+          minutes: number
+          released?: number
+          user_id: string
+        }
+        Update: {
+          cleared_at?: string | null
+          cleared_by?: string | null
+          country?: string
+          created_at?: string
+          id?: string
+          minutes?: number
+          released?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "advisor_idle_marks_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_profiles: {
         Row: {
           active: boolean
@@ -338,6 +380,34 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      asistente_sesiones: {
+        Row: {
+          created_at: string
+          session_id: string
+          titulo: string
+          ultimo_contexto: string | null
+          ultimo_uso: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          session_id: string
+          titulo?: string
+          ultimo_contexto?: string | null
+          ultimo_uso?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          session_id?: string
+          titulo?: string
+          ultimo_contexto?: string | null
+          ultimo_uso?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       assignment_events: {
         Row: {
@@ -816,6 +886,58 @@ export type Database = {
           },
         ]
       }
+      campaign_settings: {
+        Row: {
+          consent_rule: string
+          country: string
+          frequency_days: number
+          marketing_cost_usd: number | null
+          quiet_from: string
+          quiet_to: string
+          updated_at: string
+          updated_by: string | null
+          utility_cost_usd: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          consent_rule?: string
+          country: string
+          frequency_days?: number
+          marketing_cost_usd?: number | null
+          quiet_from?: string
+          quiet_to?: string
+          updated_at?: string
+          updated_by?: string | null
+          utility_cost_usd?: number | null
+        }
+        Update: {
+          consent_rule?: string
+          country?: string
+          frequency_days?: number
+          marketing_cost_usd?: number | null
+          quiet_from?: string
+          quiet_to?: string
+          updated_at?: string
+          updated_by?: string | null
+          utility_cost_usd?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campaign_settings_country_fkey"
+            columns: ["country"]
+            isOneToOne: true
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "campaign_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       campaign_variants: {
         Row: {
           campaign_id: string
@@ -1023,6 +1145,64 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      cashea_orders: {
+        Row: {
+          amount: number | null
+          brand: string
+          cancellation_origin: string | null
+          cancellation_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          channel: string | null
+          country: string
+          created_at: string
+          delivery_status: string | null
+          delivery_type: string | null
+          order_id: number
+          products: NonNullable<Json>
+          status: string | null
+          store: string | null
+          synced_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number | null
+          brand: string
+          cancellation_origin?: string | null
+          cancellation_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          channel?: string | null
+          country?: string
+          created_at: string
+          delivery_status?: string | null
+          delivery_type?: string | null
+          order_id: number
+          products?: NonNullable<Json>
+          status?: string | null
+          store?: string | null
+          synced_at?: string
+        }
+        Update: {
+          amount?: number | null
+          brand?: string
+          cancellation_origin?: string | null
+          cancellation_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          channel?: string | null
+          country?: string
+          created_at?: string
+          delivery_status?: string | null
+          delivery_type?: string | null
+          order_id?: number
+          products?: NonNullable<Json>
+          status?: string | null
+          store?: string | null
+          synced_at?: string
+        }
+        Relationships: []
       }
       catalog_products: {
         Row: {
@@ -1533,6 +1713,53 @@ export type Database = {
           },
         ]
       }
+      contact_template_vars: {
+        Row: {
+          contact_id: string
+          template_id: string
+          updated_at: string
+          updated_by: string | null
+          vars: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          contact_id: string
+          template_id: string
+          updated_at?: string
+          updated_by?: string | null
+          vars?: NonNullable<Json>
+        }
+        Update: {
+          contact_id?: string
+          template_id?: string
+          updated_at?: string
+          updated_by?: string | null
+          vars?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contact_template_vars_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_template_vars_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "wa_templates"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contact_template_vars_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contacts: {
         Row: {
           attrs: NonNullable<Json>
@@ -1684,6 +1911,60 @@ export type Database = {
           },
         ]
       }
+      conversation_label_defs: {
+        Row: {
+          active: boolean
+          auto_rule: string | null
+          color: string
+          country: string
+          created_at: string
+          description: string | null
+          id: string
+          key: string
+          name: string
+          position: number
+          sees_unlabeled: boolean
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          auto_rule?: string | null
+          color?: string
+          country: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          key: string
+          name: string
+          position?: number
+          sees_unlabeled?: boolean
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          auto_rule?: string | null
+          color?: string
+          country?: string
+          created_at?: string
+          description?: string | null
+          id?: string
+          key?: string
+          name?: string
+          position?: number
+          sees_unlabeled?: boolean
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversation_label_defs_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
       conversation_orders: {
         Row: {
           conversation_id: string
@@ -1728,6 +2009,7 @@ export type Database = {
           agent_due_at: string | null
           agent_lock_until: string | null
           ai_paused: boolean
+          ai_seen_until: string | null
           assigned_at: string | null
           assignee_user_id: string | null
           awaiting_advisor: boolean | null
@@ -1776,6 +2058,7 @@ export type Database = {
           agent_due_at?: string | null
           agent_lock_until?: string | null
           ai_paused?: boolean
+          ai_seen_until?: string | null
           assigned_at?: string | null
           assignee_user_id?: string | null
           awaiting_advisor?: never
@@ -1823,6 +2106,7 @@ export type Database = {
           agent_due_at?: string | null
           agent_lock_until?: string | null
           ai_paused?: boolean
+          ai_seen_until?: string | null
           assigned_at?: string | null
           assignee_user_id?: string | null
           awaiting_advisor?: never
@@ -2902,10 +3186,13 @@ export type Database = {
           country: string | null
           created_at: string
           id: string
+          labels: string[] | null
           max_concurrent: number
           role: string
+          role_id: string | null
           updated_at: string
           user_id: string
+          verticals: string[] | null
         }
         ComputedFields: never
         Insert: {
@@ -2914,10 +3201,13 @@ export type Database = {
           country?: string | null
           created_at?: string
           id?: string
+          labels?: string[] | null
           max_concurrent?: number
           role: string
+          role_id?: string | null
           updated_at?: string
           user_id: string
+          verticals?: string[] | null
         }
         Update: {
           active?: boolean
@@ -2925,10 +3215,13 @@ export type Database = {
           country?: string | null
           created_at?: string
           id?: string
+          labels?: string[] | null
           max_concurrent?: number
           role?: string
+          role_id?: string | null
           updated_at?: string
           user_id?: string
+          verticals?: string[] | null
         }
         Relationships: [
           {
@@ -2937,6 +3230,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "countries"
             referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "memberships_role_id_fkey"
+            columns: ["role_id"]
+            isOneToOne: false
+            referencedRelation: "roles"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "memberships_user_id_fkey"
@@ -3020,6 +3320,28 @@ export type Database = {
           },
         ]
       }
+      order_cashea_map: {
+        Row: {
+          cashea_order_id: number | null
+          checked_at: string
+          odoo_state: string | null
+          ref: string
+        }
+        ComputedFields: never
+        Insert: {
+          cashea_order_id?: number | null
+          checked_at?: string
+          odoo_state?: string | null
+          ref: string
+        }
+        Update: {
+          cashea_order_id?: number | null
+          checked_at?: string
+          odoo_state?: string | null
+          ref?: string
+        }
+        Relationships: []
+      }
       order_lookups: {
         Row: {
           connection_id: string | null
@@ -3075,6 +3397,339 @@ export type Database = {
             referencedColumns: ["code"]
           },
         ]
+      }
+      order_notifications: {
+        Row: {
+          attempts: number
+          brand: string | null
+          contact_id: string | null
+          conversation_id: string | null
+          cost_usd: number | null
+          country: string
+          created_at: string
+          delivered_at: string | null
+          dispatch_id: number | null
+          error: string | null
+          error_code: number | null
+          kind: string
+          message_id: string | null
+          next_attempt_at: string | null
+          odoo_name: string | null
+          order_key: string
+          order_number: string | null
+          phone_e164: string | null
+          read_at: string | null
+          replied_at: string | null
+          sent_at: string | null
+          skip_reason: string | null
+          status: string
+          template_id: string | null
+          variables: NonNullable<Json>
+          wamid: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          brand?: string | null
+          contact_id?: string | null
+          conversation_id?: string | null
+          cost_usd?: number | null
+          country: string
+          created_at?: string
+          delivered_at?: string | null
+          dispatch_id?: number | null
+          error?: string | null
+          error_code?: number | null
+          kind?: string
+          message_id?: string | null
+          next_attempt_at?: string | null
+          odoo_name?: string | null
+          order_key: string
+          order_number?: string | null
+          phone_e164?: string | null
+          read_at?: string | null
+          replied_at?: string | null
+          sent_at?: string | null
+          skip_reason?: string | null
+          status?: string
+          template_id?: string | null
+          variables?: NonNullable<Json>
+          wamid?: string | null
+        }
+        Update: {
+          attempts?: number
+          brand?: string | null
+          contact_id?: string | null
+          conversation_id?: string | null
+          cost_usd?: number | null
+          country?: string
+          created_at?: string
+          delivered_at?: string | null
+          dispatch_id?: number | null
+          error?: string | null
+          error_code?: number | null
+          kind?: string
+          message_id?: string | null
+          next_attempt_at?: string | null
+          odoo_name?: string | null
+          order_key?: string
+          order_number?: string | null
+          phone_e164?: string | null
+          read_at?: string | null
+          replied_at?: string | null
+          sent_at?: string | null
+          skip_reason?: string | null
+          status?: string
+          template_id?: string | null
+          variables?: NonNullable<Json>
+          wamid?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_notifications_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_notifications_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "order_notifications_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "order_notifications_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "wa_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      order_notify_settings: {
+        Row: {
+          agencies: string[]
+          country: string
+          daily_cap: number
+          enabled: boolean
+          received_enabled: boolean
+          received_start_at: string
+          received_templates: NonNullable<Json>
+          start_at: string
+          templates: NonNullable<Json>
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          agencies?: string[]
+          country: string
+          daily_cap?: number
+          enabled?: boolean
+          received_enabled?: boolean
+          received_start_at?: string
+          received_templates?: NonNullable<Json>
+          start_at?: string
+          templates?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          agencies?: string[]
+          country?: string
+          daily_cap?: number
+          enabled?: boolean
+          received_enabled?: boolean
+          received_start_at?: string
+          received_templates?: NonNullable<Json>
+          start_at?: string
+          templates?: NonNullable<Json>
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "order_notify_settings_country_fkey"
+            columns: ["country"]
+            isOneToOne: true
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "order_notify_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      order_queue: {
+        Row: {
+          agency: string | null
+          amount: number | null
+          brand: string | null
+          cashea_delivery: string | null
+          cashea_order_id: number | null
+          cashea_ref: string | null
+          cashea_status: string | null
+          channel: string
+          client_ref: string | null
+          country: string
+          currency: string | null
+          customer_name: string | null
+          customer_vat: string | null
+          delivery_address: string | null
+          dispatch_date: string | null
+          dispatch_id: number | null
+          dispatch_name: string | null
+          email: string | null
+          followups: number
+          key: string
+          label_at: string | null
+          odoo_id: number | null
+          odoo_name: string | null
+          odoo_state: string | null
+          odoo_write_at: string | null
+          ordered_at: string | null
+          paid: boolean | null
+          phone: string | null
+          phone_e164: string | null
+          shipped: boolean
+          shop_financial_status: string | null
+          shop_gateways: string[] | null
+          source: string | null
+          stage: string
+          stage_since: string
+          synced_at: string
+          tracking_code: string | null
+          tracking_status: string | null
+          urgent: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          agency?: string | null
+          amount?: number | null
+          brand?: string | null
+          cashea_delivery?: string | null
+          cashea_order_id?: number | null
+          cashea_ref?: string | null
+          cashea_status?: string | null
+          channel?: string
+          client_ref?: string | null
+          country?: string
+          currency?: string | null
+          customer_name?: string | null
+          customer_vat?: string | null
+          delivery_address?: string | null
+          dispatch_date?: string | null
+          dispatch_id?: number | null
+          dispatch_name?: string | null
+          email?: string | null
+          followups?: number
+          key: string
+          label_at?: string | null
+          odoo_id?: number | null
+          odoo_name?: string | null
+          odoo_state?: string | null
+          odoo_write_at?: string | null
+          ordered_at?: string | null
+          paid?: boolean | null
+          phone?: string | null
+          phone_e164?: string | null
+          shipped?: boolean
+          shop_financial_status?: string | null
+          shop_gateways?: string[] | null
+          source?: string | null
+          stage?: string
+          stage_since?: string
+          synced_at?: string
+          tracking_code?: string | null
+          tracking_status?: string | null
+          urgent?: boolean
+        }
+        Update: {
+          agency?: string | null
+          amount?: number | null
+          brand?: string | null
+          cashea_delivery?: string | null
+          cashea_order_id?: number | null
+          cashea_ref?: string | null
+          cashea_status?: string | null
+          channel?: string
+          client_ref?: string | null
+          country?: string
+          currency?: string | null
+          customer_name?: string | null
+          customer_vat?: string | null
+          delivery_address?: string | null
+          dispatch_date?: string | null
+          dispatch_id?: number | null
+          dispatch_name?: string | null
+          email?: string | null
+          followups?: number
+          key?: string
+          label_at?: string | null
+          odoo_id?: number | null
+          odoo_name?: string | null
+          odoo_state?: string | null
+          odoo_write_at?: string | null
+          ordered_at?: string | null
+          paid?: boolean | null
+          phone?: string | null
+          phone_e164?: string | null
+          shipped?: boolean
+          shop_financial_status?: string | null
+          shop_gateways?: string[] | null
+          source?: string | null
+          stage?: string
+          stage_since?: string
+          synced_at?: string
+          tracking_code?: string | null
+          tracking_status?: string | null
+          urgent?: boolean
+        }
+        Relationships: []
+      }
+      order_queue_meta: {
+        Row: {
+          backfill_until: string | null
+          changed: number
+          country: string
+          cursor: NonNullable<Json>
+          last_error: string | null
+          running_until: string | null
+          synced_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          backfill_until?: string | null
+          changed?: number
+          country: string
+          cursor?: NonNullable<Json>
+          last_error?: string | null
+          running_until?: string | null
+          synced_at?: string | null
+        }
+        Update: {
+          backfill_until?: string | null
+          changed?: number
+          country?: string
+          cursor?: NonNullable<Json>
+          last_error?: string | null
+          running_until?: string | null
+          synced_at?: string | null
+        }
+        Relationships: []
       }
       pipeline_stages: {
         Row: {
@@ -3328,6 +3983,124 @@ export type Database = {
           },
         ]
       }
+      quick_replies: {
+        Row: {
+          active: boolean
+          body: string
+          brand: string | null
+          country: string
+          created_at: string
+          created_by: string | null
+          id: string
+          last_used_at: string | null
+          shortcut: string
+          title: string
+          updated_at: string
+          updated_by: string | null
+          uses: number
+        }
+        ComputedFields: never
+        Insert: {
+          active?: boolean
+          body: string
+          brand?: string | null
+          country: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          last_used_at?: string | null
+          shortcut: string
+          title: string
+          updated_at?: string
+          updated_by?: string | null
+          uses?: number
+        }
+        Update: {
+          active?: boolean
+          body?: string
+          brand?: string | null
+          country?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          last_used_at?: string | null
+          shortcut?: string
+          title?: string
+          updated_at?: string
+          updated_by?: string | null
+          uses?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "quick_replies_brand_fkey"
+            columns: ["brand"]
+            isOneToOne: false
+            referencedRelation: "brands"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "quick_replies_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "quick_replies_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "quick_replies_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      roles: {
+        Row: {
+          base_role: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          is_system: boolean
+          key: string | null
+          name: string
+          permissions: NonNullable<Json>
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          base_role?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_system?: boolean
+          key?: string | null
+          name: string
+          permissions?: NonNullable<Json>
+          updated_at?: string
+        }
+        Update: {
+          base_role?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_system?: boolean
+          key?: string | null
+          name?: string
+          permissions?: NonNullable<Json>
+          updated_at?: string
+        }
+        Relationships: []
+      }
       settings: {
         Row: {
           key: string
@@ -3382,6 +4155,43 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      shopify_order_refs: {
+        Row: {
+          brand: string
+          cashea_order_id: number | null
+          country: string
+          financial_status: string | null
+          gateways: string[] | null
+          name: string
+          shop_created_at: string | null
+          shop_updated_at: string | null
+          synced_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          brand: string
+          cashea_order_id?: number | null
+          country?: string
+          financial_status?: string | null
+          gateways?: string[] | null
+          name: string
+          shop_created_at?: string | null
+          shop_updated_at?: string | null
+          synced_at?: string
+        }
+        Update: {
+          brand?: string
+          cashea_order_id?: number | null
+          country?: string
+          financial_status?: string | null
+          gateways?: string[] | null
+          name?: string
+          shop_created_at?: string | null
+          shop_updated_at?: string | null
+          synced_at?: string
+        }
+        Relationships: []
       }
       stage_events: {
         Row: {
@@ -3854,6 +4664,317 @@ export type Database = {
           },
         ]
       }
+      warehouse_odoo_snapshots: {
+        Row: {
+          data: NonNullable<Json>
+          model: string
+          res_id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          data: NonNullable<Json>
+          model: string
+          res_id: number
+          updated_at?: string
+        }
+        Update: {
+          data?: NonNullable<Json>
+          model?: string
+          res_id?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      warehouse_request_events: {
+        Row: {
+          author_id: string | null
+          body: string | null
+          created_at: string
+          from_status: string | null
+          id: string
+          kind: string
+          request_id: string
+          to_status: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          author_id?: string | null
+          body?: string | null
+          created_at?: string
+          from_status?: string | null
+          id?: string
+          kind: string
+          request_id: string
+          to_status?: string | null
+        }
+        Update: {
+          author_id?: string | null
+          body?: string | null
+          created_at?: string
+          from_status?: string | null
+          id?: string
+          kind?: string
+          request_id?: string
+          to_status?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouse_request_events_author_id_fkey"
+            columns: ["author_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_request_events_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "warehouse_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      warehouse_requests: {
+        Row: {
+          brand: string | null
+          changes: NonNullable<Json>
+          conversation_id: string | null
+          country: string
+          created_at: string
+          created_by: string | null
+          detail: string | null
+          id: string
+          kind: string
+          notes: NonNullable<Json>
+          number: number
+          odoo_author: string | null
+          odoo_message_ids: number[]
+          odoo_model: string | null
+          odoo_order_id: number | null
+          odoo_res_id: number | null
+          order_ref: string | null
+          source: string
+          status: string
+          status_at: string | null
+          status_by: string | null
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          brand?: string | null
+          changes?: NonNullable<Json>
+          conversation_id?: string | null
+          country: string
+          created_at?: string
+          created_by?: string | null
+          detail?: string | null
+          id?: string
+          kind?: string
+          notes?: NonNullable<Json>
+          number?: never
+          odoo_author?: string | null
+          odoo_message_ids?: number[]
+          odoo_model?: string | null
+          odoo_order_id?: number | null
+          odoo_res_id?: number | null
+          order_ref?: string | null
+          source: string
+          status?: string
+          status_at?: string | null
+          status_by?: string | null
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          brand?: string | null
+          changes?: NonNullable<Json>
+          conversation_id?: string | null
+          country?: string
+          created_at?: string
+          created_by?: string | null
+          detail?: string | null
+          id?: string
+          kind?: string
+          notes?: NonNullable<Json>
+          number?: never
+          odoo_author?: string | null
+          odoo_message_ids?: number[]
+          odoo_model?: string | null
+          odoo_order_id?: number | null
+          odoo_res_id?: number | null
+          order_ref?: string | null
+          source?: string
+          status?: string
+          status_at?: string | null
+          status_by?: string | null
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouse_requests_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_requests_country_fkey"
+            columns: ["country"]
+            isOneToOne: false
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+          {
+            foreignKeyName: "warehouse_requests_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "warehouse_requests_status_by_fkey"
+            columns: ["status_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      warehouse_settings: {
+        Row: {
+          country: string
+          last_message_id: number | null
+          merge_minutes: number
+          odoo_enabled: boolean
+          odoo_models: string[]
+          odoo_users: NonNullable<Json>
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          country: string
+          last_message_id?: number | null
+          merge_minutes?: number
+          odoo_enabled?: boolean
+          odoo_models?: string[]
+          odoo_users?: NonNullable<Json>
+          updated_at?: string
+        }
+        Update: {
+          country?: string
+          last_message_id?: number | null
+          merge_minutes?: number
+          odoo_enabled?: boolean
+          odoo_models?: string[]
+          odoo_users?: NonNullable<Json>
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "warehouse_settings_country_fkey"
+            columns: ["country"]
+            isOneToOne: true
+            referencedRelation: "countries"
+            referencedColumns: ["code"]
+          },
+        ]
+      }
+      watchdog_audits: {
+        Row: {
+          audited_at: string
+          audited_through: string
+          conversation_id: string
+          cost_usd: number
+          model: string | null
+          result: NonNullable<Json>
+          signals: string[]
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          audited_at?: string
+          audited_through: string
+          conversation_id: string
+          cost_usd?: number
+          model?: string | null
+          result?: NonNullable<Json>
+          signals?: string[]
+          status: string
+        }
+        Update: {
+          audited_at?: string
+          audited_through?: string
+          conversation_id?: string
+          cost_usd?: number
+          model?: string | null
+          result?: NonNullable<Json>
+          signals?: string[]
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "watchdog_audits_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: true
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      watchdog_events: {
+        Row: {
+          action: string
+          anchor_at: string
+          conversation_id: string
+          country: string
+          created_at: string
+          detail: NonNullable<Json>
+          id: string
+          kind: string
+          resolution: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          anchor_at: string
+          conversation_id: string
+          country: string
+          created_at?: string
+          detail?: NonNullable<Json>
+          id?: string
+          kind: string
+          resolution?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+        }
+        Update: {
+          action?: string
+          anchor_at?: string
+          conversation_id?: string
+          country?: string
+          created_at?: string
+          detail?: NonNullable<Json>
+          id?: string
+          kind?: string
+          resolution?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "watchdog_events_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       webchat_sessions: {
         Row: {
           chat_link_id: string
@@ -3919,6 +5040,11 @@ export type Database = {
         Args: { p_brand: string; p_country: string; p_days: number }
         Returns: Json
       }
+      admin_alert_settings: { Args: { p_country: string }; Returns: Json }
+      admin_alert_settings_set: {
+        Args: { p_country: string; p_values: Json }
+        Returns: undefined
+      }
       admin_alerts: { Args: { p_country: string }; Returns: Json }
       admin_analytics: {
         Args: {
@@ -3948,6 +5074,7 @@ export type Database = {
           p_brand?: string
           p_channel?: string
           p_country: string
+          p_label?: string
           p_stage_id?: string
           p_vertical?: string
         }
@@ -3982,6 +5109,10 @@ export type Database = {
           reason: string
         }[]
       }
+      admin_release_user: {
+        Args: { p_country: string; p_user_id: string }
+        Returns: Json
+      }
       admin_round_robin: {
         Args: { p_country: string }
         Returns: {
@@ -4005,6 +5136,23 @@ export type Database = {
           user_id: string
         }[]
       }
+      admin_round_robin_queues: {
+        Args: { p_country: string }
+        Returns: {
+          brand: string
+          eligible: number
+          free_slots: number
+          member_ids: string[]
+          members: number
+          members_online: number
+          name: string
+          next_names: string[]
+          oldest_wait_at: string
+          queue_id: string
+          vertical: string
+          waiting: number
+        }[]
+      }
       admin_set_round_robin: {
         Args: { p_active: boolean; p_country: string; p_user_id: string }
         Returns: number
@@ -4013,6 +5161,7 @@ export type Database = {
         Args: {
           p_brand?: string
           p_country: string
+          p_label?: string
           p_owner?: string
           p_vertical?: string
         }
@@ -4051,9 +5200,34 @@ export type Database = {
           user_id: string
         }[]
       }
+      admin_team_settings_set: {
+        Args: { p_key: string; p_minutes: number }
+        Returns: undefined
+      }
+      asistente_columnas_ocultas: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          columna: string
+          tabla: string
+        }[]
+      }
+      asistente_consultar: {
+        Args: { p_limite?: number; p_sql: string }
+        Returns: Json
+      }
+      asistente_esquema: { Args: { p_tablas?: string[] }; Returns: Json }
+      asistente_puede: { Args: Record<PropertyKey, never>; Returns: boolean }
+      asistente_revisar_consulta: {
+        Args: { p_envuelta: string; p_original: string }
+        Returns: undefined
+      }
       assign_conversation: {
         Args: { p_conversation_id: string; p_reason?: string }
         Returns: string
+      }
+      audience_preview: {
+        Args: { p_brand: string; p_country: string; p_definition: Json }
+        Returns: Json
       }
       business_hours_info: {
         Args: { p_at?: string; p_brand?: string; p_country: string }
@@ -4077,6 +5251,29 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      campaign_approve: { Args: { p_id: string }; Returns: Json }
+      campaign_save: { Args: { p: Json }; Returns: string }
+      campaign_set_status: {
+        Args: { p_action: string; p_id: string; p_reason?: string }
+        Returns: undefined
+      }
+      campaign_stats: { Args: { p_id: string }; Returns: Json }
+      campaign_submit: { Args: { p_id: string }; Returns: undefined }
+      cards_cashea: {
+        Args: { p_ids: string[] }
+        Returns: {
+          cancellation_origin: string
+          conversation_id: string
+          delivery_status: string
+          odoo_ref: string
+          odoo_state: string
+          order_id: number
+          orders: number
+          status: string
+          synced_at: string
+        }[]
+      }
+      cashea_map_pending: { Args: { p_limit?: number }; Returns: string[] }
       close_conversation: {
         Args: {
           p_conversation_id: string
@@ -4086,6 +5283,10 @@ export type Database = {
         Returns: Json
       }
       contact_private: { Args: { p_contact_id: string }; Returns: Json }
+      conversation_change_brand: {
+        Args: { p_brand: string; p_conversation_id: string }
+        Returns: undefined
+      }
       conversation_transfer_targets: {
         Args: { p_conversation_id: string }
         Returns: {
@@ -4163,6 +5364,8 @@ export type Database = {
         }
         Returns: string
       }
+      idle_mark_clear: { Args: { p_user_id?: string }; Returns: number }
+      integrations_overview: { Args: { p_country: string }; Returns: Json }
       is_business_open: {
         Args: { p_at?: string; p_brand?: string; p_country: string }
         Returns: boolean
@@ -4206,6 +5409,28 @@ export type Database = {
       motor_call: {
         Args: { p_body?: Json; p_function: string; p_timeout_ms?: number }
         Returns: number
+      }
+      motor_campaign_claim: { Args: { p_limit?: number }; Returns: Json[] }
+      motor_campaign_sent: {
+        Args: {
+          p_error: string
+          p_error_code: number
+          p_recipient: string
+          p_wamid: string
+        }
+        Returns: undefined
+      }
+      motor_campaign_status: {
+        Args: {
+          p_billable: boolean
+          p_error: string
+          p_error_code: number
+          p_pricing_category: string
+          p_status: string
+          p_ts: string
+          p_wamid: string
+        }
+        Returns: undefined
       }
       motor_cart_change: {
         Args: {
@@ -4269,6 +5494,28 @@ export type Database = {
         }
         Returns: boolean
       }
+      motor_notice_conversation: {
+        Args: { p_contact_id: string; p_inbox_id: string }
+        Returns: string
+      }
+      motor_order_notify_candidates: {
+        Args: { p_dry?: boolean; p_limit?: number }
+        Returns: Json[]
+      }
+      motor_order_notify_claim: {
+        Args: {
+          p_brand: string
+          p_country: string
+          p_key: string
+          p_kind: string
+        }
+        Returns: boolean
+      }
+      motor_order_notify_record: { Args: { p: Json }; Returns: undefined }
+      motor_order_received_candidates: {
+        Args: { p_dry?: boolean; p_limit?: number }
+        Returns: Json[]
+      }
       motor_outbox_claim: {
         Args: { p_limit?: number }
         Returns: unknown[]
@@ -4308,6 +5555,19 @@ export type Database = {
       }
       motor_save_turn: { Args: { p: Json }; Returns: Json }
       motor_sweep: { Args: Record<PropertyKey, never>; Returns: number }
+      motor_template_event: {
+        Args: { p_field: string; p_meta_id: string; p_value: Json }
+        Returns: undefined
+      }
+      motor_warehouse_cursor: {
+        Args: { p_country: string; p_last: number }
+        Returns: undefined
+      }
+      motor_warehouse_odoo_upsert: { Args: { p: Json }; Returns: Json }
+      motor_warehouse_snapshot: {
+        Args: { p_model: string; p_res_id: number }
+        Returns: Json
+      }
       motor_webchat_poll: {
         Args: { p_after?: string; p_limit?: number; p_token_hash: string }
         Returns: Json
@@ -4364,6 +5624,8 @@ export type Database = {
         }
         Returns: string
       }
+      my_idle_mark: { Args: Record<PropertyKey, never>; Returns: Json }
+      my_permissions: { Args: { p_country: string }; Returns: Json }
       next_business_open: {
         Args: { p_at?: string; p_brand?: string; p_country: string }
         Returns: string
@@ -4379,6 +5641,81 @@ export type Database = {
           user_id: string
         }[]
       }
+      order_notify_overview: { Args: { p_country?: string }; Returns: Json }
+      order_notify_set: {
+        Args: { p_country: string; p_enabled: boolean }
+        Returns: undefined
+      }
+      order_queue_apply: {
+        Args: { p_dispatches: Json; p_orders: Json }
+        Returns: Json
+      }
+      order_queue_apply_shopify: { Args: { p_rows: Json }; Returns: number }
+      order_queue_find: { Args: { p_ref: string }; Returns: Json }
+      order_queue_get: { Args: { p_key: string }; Returns: Json }
+      order_queue_sync_cashea: { Args: { p_country?: string }; Returns: number }
+      orders_queue: {
+        Args: {
+          p_brand?: string
+          p_channel?: string
+          p_country?: string
+          p_limit?: number
+          p_q?: string
+          p_stage?: string
+        }
+        Returns: {
+          agency: string
+          amount: number
+          assignee_name: string
+          brand: string
+          cashea_order_id: number
+          channel: string
+          client_ref: string
+          conversation_id: string
+          conversation_number: number
+          conversation_status: string
+          currency: string
+          customer_name: string
+          customer_vat: string
+          delivery_address: string
+          dispatch_name: string
+          email: string
+          followups: number
+          key: string
+          label_at: string
+          notice_at: string
+          notice_conversation_id: string
+          notice_guide: string
+          notice_replied: boolean
+          notice_status: string
+          odoo_id: number
+          odoo_name: string
+          odoo_state: string
+          ordered_at: string
+          paid: boolean
+          phone: string
+          shipped: boolean
+          shop_financial_status: string
+          shop_gateways: string[]
+          source: string
+          stage: string
+          stage_since: string
+          synced_at: string
+          tracking_code: string
+          tracking_status: string
+          urgent: boolean
+        }[]
+      }
+      orders_queue_summary: {
+        Args: { p_brand?: string; p_channel?: string; p_country?: string }
+        Returns: {
+          n: number
+          oldest: string
+          over_48h: number
+          stage: string
+        }[]
+      }
+      quick_reply_used: { Args: { p_id: string }; Returns: undefined }
       reassign_conversation: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: string
@@ -4391,14 +5728,30 @@ export type Database = {
         Args: { p_contact_id: string; p_note?: string; p_other_id: string }
         Returns: string
       }
+      role_delete: { Args: { p_id: string }; Returns: undefined }
+      role_save: {
+        Args: {
+          p_description: string
+          p_id: string
+          p_name: string
+          p_permissions: Json
+        }
+        Returns: string
+      }
+      roles_list: { Args: Record<PropertyKey, never>; Returns: Json }
       search: {
         Args: { p_filters?: Json; p_limit?: number; p_q: string }
+        Returns: Json
+      }
+      search_orders: {
+        Args: { p_country?: string; p_limit?: number; p_q: string }
         Returns: Json
       }
       take_conversation: {
         Args: { p_conversation_id: string }
         Returns: string
       }
+      team_popups: { Args: { p_country: string }; Returns: Json }
       unlink_conversation_order: {
         Args: { p_conversation_id: string; p_ref: string }
         Returns: Json
@@ -4411,7 +5764,110 @@ export type Database = {
         Args: { p_conversation_id: string; p_patch: Json }
         Returns: Json
       }
+      wa_templates_list: { Args: { p_country?: string }; Returns: Json }
+      warehouse_request_comment: {
+        Args: { p_body: string; p_id: string }
+        Returns: {
+          author_id: string | null
+          body: string | null
+          created_at: string
+          from_status: string | null
+          id: string
+          kind: string
+          request_id: string
+          to_status: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "warehouse_request_events"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      warehouse_request_counts: { Args: { p_country: string }; Returns: Json }
+      warehouse_request_create: {
+        Args: {
+          p_conversation_id: string
+          p_detail: string
+          p_kind: string
+          p_order_ref?: string
+        }
+        Returns: {
+          brand: string | null
+          changes: NonNullable<Json>
+          conversation_id: string | null
+          country: string
+          created_at: string
+          created_by: string | null
+          detail: string | null
+          id: string
+          kind: string
+          notes: NonNullable<Json>
+          number: number
+          odoo_author: string | null
+          odoo_message_ids: number[]
+          odoo_model: string | null
+          odoo_order_id: number | null
+          odoo_res_id: number | null
+          order_ref: string | null
+          source: string
+          status: string
+          status_at: string | null
+          status_by: string | null
+          title: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "warehouse_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      warehouse_request_set_status: {
+        Args: { p_comment?: string; p_id: string; p_status: string }
+        Returns: {
+          brand: string | null
+          changes: NonNullable<Json>
+          conversation_id: string | null
+          country: string
+          created_at: string
+          created_by: string | null
+          detail: string | null
+          id: string
+          kind: string
+          notes: NonNullable<Json>
+          number: number
+          odoo_author: string | null
+          odoo_message_ids: number[]
+          odoo_model: string | null
+          odoo_order_id: number | null
+          odoo_res_id: number | null
+          order_ref: string | null
+          source: string
+          status: string
+          status_at: string | null
+          status_by: string | null
+          title: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "warehouse_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      watchdog_audit_candidates: {
+        Args: { p_limit?: number; p_since?: string }
+        Returns: {
+          conversation_id: string
+          last_at: string
+          signals: string[]
+        }[]
+      }
       watchdog_resolve: { Args: { p_event_id: string }; Returns: undefined }
+      watchdog_sweep: { Args: Record<PropertyKey, never>; Returns: Json }
     }
     Enums: {
       [_ in never]: never

@@ -1,0 +1,126 @@
+'use client';
+// Solicitudes de almacén (0506): manual ones from the conversation and automatic ones from Odoo (what the listed Odoo
+// users did on orders and dispatches, with «before → after» against our last snapshot). RLS decides who sees what;
+// status and comments go through RPCs that check the «almacen» permission.
+import { supabase } from '../supabase/client';
+
+export type WarehouseStatus = 'pending' | 'verified' | 'executed' | 'rejected';
+export interface WarehouseChange {
+  field: string;
+  label: string;
+  before: string | null;
+  after: string;
+}
+export interface WarehouseRequest {
+  id: string;
+  number: number;
+  country: string;
+  brand: string | null;
+  source: 'manual' | 'odoo';
+  kind: string;
+  status: WarehouseStatus;
+  title: string;
+  detail: string | null;
+  order_ref: string | null;
+  odoo_order_id: number | null;
+  odoo_model: string | null;
+  odoo_res_id: number | null;
+  odoo_author: string | null;
+  changes: WarehouseChange[];
+  notes: { at: string | null; author: string; text: string }[];
+  conversation_id: string | null;
+  created_by: string | null;
+  status_by: string | null;
+  status_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface WarehouseEvent {
+  id: string;
+  request_id: string;
+  kind: 'created' | 'status' | 'comment' | 'odoo';
+  from_status: string | null;
+  to_status: string | null;
+  body: string | null;
+  author_id: string | null;
+  created_at: string;
+}
+
+export const WH_STATUS_LABEL: Record<WarehouseStatus, string> = { pending: 'Pendiente', verified: 'Verificada', executed: 'Ejecutada', rejected: 'Rechazada' };
+export const WH_STATUS_PILL: Record<WarehouseStatus, string> = { pending: 'warn', verified: 'info', executed: 'ok', rejected: 'bad' };
+export const WH_KINDS: { key: string; label: string }[] = [
+  { key: 'cambio_producto', label: 'Cambio de producto o color' },
+  { key: 'cambio_direccion', label: 'Cambio de dirección o agencia' },
+  { key: 'cancelacion', label: 'Cancelación' },
+  { key: 'urgente', label: 'Despacho urgente' },
+  { key: 'inventario', label: 'Verificar inventario' },
+  { key: 'devolucion', label: 'Devolución o garantía' },
+  { key: 'otro', label: 'Otra solicitud' },
+];
+export const WH_KIND_LABEL: Record<string, string> = {
+  ...Object.fromEntries(WH_KINDS.map((k) => [k.key, k.label])),
+  odoo_creado: 'Creado en Odoo',
+  odoo_cambio: 'Cambio en Odoo',
+};
+
+export interface WarehouseFilters {
+  status: WarehouseStatus | 'open' | 'all';
+  source: 'all' | 'manual' | 'odoo';
+  brand: string | null;
+  q: string;
+}
+
+const COLS =
+  'id, number, country, brand, source, kind, status, title, detail, order_ref, odoo_order_id, odoo_model, odoo_res_id, odoo_author, changes, notes, conversation_id, created_by, status_by, status_at, created_at, updated_at';
+
+export async function fetchWarehouseRequests(country: string, f: WarehouseFilters, limit = 300): Promise<WarehouseRequest[]> {
+  let q = supabase().from('warehouse_requests').select(COLS).eq('country', country).order('created_at', { ascending: false }).limit(limit);
+  if (f.status === 'open') q = q.in('status', ['pending', 'verified']);
+  else if (f.status !== 'all') q = q.eq('status', f.status);
+  if (f.source !== 'all') q = q.eq('source', f.source);
+  if (f.brand) q = q.or(`brand.eq.${f.brand},brand.is.null`);
+  const t = f.q.trim().replace(/[%,()]/g, ' ');
+  if (t) q = /^\d+$/.test(t) ? q.or(`number.eq.${t},order_ref.ilike.%${t}%,title.ilike.%${t}%`) : q.or(`order_ref.ilike.%${t}%,title.ilike.%${t}%,odoo_author.ilike.%${t}%`);
+  const { data, error } = await q;
+  if (error) throw error;
+  return (data ?? []) as unknown as WarehouseRequest[];
+}
+
+export async function fetchWarehouseCounts(country: string): Promise<Record<string, number>> {
+  const { data, error } = await supabase().rpc('warehouse_request_counts', { p_country: country });
+  if (error) throw error;
+  return (data ?? {}) as Record<string, number>;
+}
+
+export async function fetchConversationWarehouse(conversationId: string): Promise<WarehouseRequest[]> {
+  const { data, error } = await supabase().from('warehouse_requests').select(COLS).eq('conversation_id', conversationId).order('created_at', { ascending: false }).limit(20);
+  if (error) throw error;
+  return (data ?? []) as unknown as WarehouseRequest[];
+}
+
+export async function fetchWarehouseEvents(requestId: string): Promise<WarehouseEvent[]> {
+  const { data, error } = await supabase().from('warehouse_request_events').select('*').eq('request_id', requestId).order('created_at');
+  if (error) throw error;
+  return (data ?? []) as unknown as WarehouseEvent[];
+}
+
+export async function createWarehouseRequest(a: { conversationId: string; kind: string; detail: string; orderRef?: string | null }): Promise<WarehouseRequest> {
+  const { data, error } = await supabase().rpc('warehouse_request_create', {
+    p_conversation_id: a.conversationId,
+    p_kind: a.kind,
+    p_detail: a.detail,
+    p_order_ref: a.orderRef || undefined,
+  });
+  if (error) throw error;
+  return data as unknown as WarehouseRequest;
+}
+
+export async function setWarehouseStatus(id: string, status: WarehouseStatus, comment?: string): Promise<void> {
+  const { error } = await supabase().rpc('warehouse_request_set_status', { p_id: id, p_status: status, p_comment: comment || undefined });
+  if (error) throw error;
+}
+
+export async function commentWarehouse(id: string, body: string): Promise<void> {
+  const { error } = await supabase().rpc('warehouse_request_comment', { p_id: id, p_body: body });
+  if (error) throw error;
+}

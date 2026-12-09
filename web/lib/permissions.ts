@@ -19,6 +19,7 @@ export const PERM_CATALOG: PermModule[] = [
   { key: 'etapas', name: 'Etapas', actions: ['view', 'edit'], extra: { close: 'Mover a etapas de cierre (ganada, perdida, respondida, resuelta)' } },
   { key: 'etiquetas', name: 'Etiquetas', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'pedidos', name: 'Pedidos', actions: ['view'] },
+  { key: 'almacen', name: 'Solicitudes de almacén', actions: ['view', 'create', 'edit'] },
   { key: 'conocimiento', name: 'Base de conocimiento', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'novedades', name: 'Novedades', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'respuestas', name: 'Respuestas rápidas', actions: ['view', 'create', 'edit', 'delete'] },

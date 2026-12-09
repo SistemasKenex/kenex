@@ -25,6 +25,7 @@ export const ODOO_ALLOWED_MODELS = new Set([
   "pos.order",
   "pos.order.line",
   "account.move",
+  "mail.message", // 0506: chatter of orders/dispatches (who did what), never tracking values (admin only)
 ]);
 export const ODOO_MAX_LIMIT = 50;
 
