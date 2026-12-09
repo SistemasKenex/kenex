@@ -238,18 +238,71 @@ export async function processPendingWebhooks(limit = 20): Promise<number> {
 }
 
 /** Sends pending outbox rows (WhatsApp/Instagram). */
-export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: number }> {
-  const db = serviceClient();
-  const rows = await rpc<any[]>("motor_outbox_claim", { p_limit: limit });
+/** Sends pending outbox rows to Meta. 0525: `messageIds` claims only those messages (send-message: the advisor's own);
+ *  conversations go out 4 at a time (each one in order) instead of one row at a time, and every Meta call has a 20 s timeout so a hung request cannot
+ *  freeze the batch. */
+export async function flushOutbox(limit = 20, opts: { messageIds?: string[]; debug?: boolean } = {}): Promise<{ sent: number; failed: number; timings?: unknown[] }> {
+  const rows = opts.messageIds?.length
+    ? await rpc<any[]>("motor_outbox_claim_messages", { p_message_ids: opts.messageIds })
+    : await rpc<any[]>("motor_outbox_claim", { p_limit: limit });
   let sent = 0, failed = 0;
-  for (const o of rows ?? []) {
+  // one queue per conversation, in creation order, so the bubbles of a reply arrive in order; up to 4 conversations at a time
+  const byConv = new Map<string, any[]>();
+  for (const o of [...(rows ?? [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))) {
+    byConv.set(o.conversation_id, [...(byConv.get(o.conversation_id) ?? []), o]);
+  }
+  const queues = [...byConv.values()];
+  // recipient and channel account of the whole batch in one round trip
+  const targets = new Map<string, Target>();
+  if (rows?.length) {
+    const { data: ts, error: te } = await serviceClient().rpc("motor_outbox_targets", { p_ids: rows.map((o: any) => o.id) });
+    if (te) console.error("outbox targets:", te.message);
+    for (const t of (ts ?? []) as Target[]) targets.set(t.outbox_id, t);
+  }
+  const worker = async () => {
+    for (let q = queues.shift(); q; q = queues.shift()) {
+      for (const o of q) {
+        const r = await sendOutboxRow(o, targets.get(o.id));
+        if (r) sent++; else failed++;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, queues.length) }, worker));
+  const done = pendingDone;
+  pendingDone = [];
+  await Promise.all(done);
+  return { sent, failed, ...(opts.debug ? { timings: (rows ?? []).map((o: any) => o.__t) } : {}) };
+}
+
+interface Target { outbox_id: string; account_id: string; kind: string; external_id: string; token_secret_name: string | null; status: string; recipient: string | null }
+
+let pendingDone: Promise<unknown>[] = [];
+
+async function sendOutboxRow(o: any, target?: Target): Promise<boolean> {
+  const db = serviceClient();
+  const t0 = performance.now();
+  const T: Record<string, number> = {};
+  o.__t = T;
+  const mark = (k: string) => (T[k] = Math.round(performance.now() - t0));
+  {
     try {
-      const { data: conv } = await db.from("conversations").select("contact_id,inbox_id").eq("id", o.conversation_id).single();
-      const { data: inbox } = await db.from("inboxes").select("channel_account_id").eq("id", conv!.inbox_id).single();
-      const { data: account } = await db.from("channel_accounts").select("id,kind,external_id,token_secret_name,status").eq("id", inbox!.channel_account_id).single();
+      let account: { id: string; kind: string; external_id: string; token_secret_name: string | null; status: string };
+      let ident: { external_id: string } | null;
+      if (target) {
+        account = { id: target.account_id, kind: target.kind, external_id: target.external_id, token_secret_name: target.token_secret_name, status: target.status };
+        ident = target.recipient ? { external_id: target.recipient } : null;
+      } else {
+        const { data: conv } = await db.from("conversations").select("contact_id,inbox_id").eq("id", o.conversation_id).single();
+        const { data: inbox } = await db.from("inboxes").select("channel_account_id").eq("id", conv!.inbox_id).single();
+        const { data: acc } = await db.from("channel_accounts").select("id,kind,external_id,token_secret_name,status").eq("id", inbox!.channel_account_id).single();
+        account = acc!;
+        const { data: idn } = await db.from("contact_identities").select("external_id").eq("contact_id", conv!.contact_id).eq("channel_account_id", account.id).single();
+        ident = idn;
+      }
+      mark("lookup");
       const token = tokenFor(account!);
       if (!token || account!.status !== "active") throw new Error("Canal de Meta sin token configurado o no activo");
-      const { data: ident } = await db.from("contact_identities").select("external_id").eq("contact_id", conv!.contact_id).eq("channel_account_id", account!.id).single();
+      if (!ident?.external_id) throw new Error("El contacto no tiene identidad en este canal");
       const p = o.payload ?? {};
       // Images sent from the inbox carry a storage path: sign it now (24 h) so a retry never sends an expired link.
       if (p.payload?.storage_path && !p.payload?.url) {
@@ -288,13 +341,16 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
           const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : (p.body ?? "");
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: toWhatsAppText(text), preview_url: true } };
         }
-        const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
         const j = await res.json();
+        mark("meta");
         if (!res.ok) throw new Error(`WhatsApp ${res.status}: ${j?.error?.message ?? "error"}`);
-        await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: j.messages?.[0]?.id ?? null, p_error: null });
+        // 0525: recording it costs a round trip (~1–2 s); the next bubble of the conversation does not wait for it
+        pendingDone.push(rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: j.messages?.[0]?.id ?? null, p_error: null })
+          .then(() => void mark("done")).catch((e) => console.error("outbox_done failed:", (e as Error).message)));
       } else {
         const igSend = async (message: Record<string, unknown>) => {
-          const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: ident!.external_id }, message }) });
+          const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: ident!.external_id }, message }), signal: AbortSignal.timeout(20_000) });
           const j = await res.json();
           if (!res.ok) throw new Error(`Instagram ${res.status}: ${j?.error?.message ?? "error"}`);
           return j.message_id ?? null;
@@ -312,11 +368,11 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
         }
         await rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: externalId, p_error: null });
       }
-      sent++;
+      return true;
     } catch (e) {
-      failed++;
-      await rpc("motor_outbox_done", { p_id: o.id, p_ok: false, p_external_id: null, p_error: String((e as Error).message).slice(0, 300) });
+      await rpc("motor_outbox_done", { p_id: o.id, p_ok: false, p_external_id: null, p_error: String((e as Error).message).slice(0, 300) })
+        .catch((e2) => console.error("outbox_done failed:", (e2 as Error).message));
+      return false;
     }
   }
-  return { sent, failed };
 }

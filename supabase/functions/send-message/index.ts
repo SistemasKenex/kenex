@@ -10,7 +10,7 @@
 //  · image:      {conversation_id, client_msg_id, kind:'image', storage_path, text?} (text = optional caption)
 //  · document/video (9-dic): upload_url with kind:'document'|'video'; then {conversation_id, client_msg_id, kind, storage_path,
 //                file_name?, text?}. WhatsApp only.
-import { json, preflight } from "../_shared/http.ts";
+import { background, hasInternalSecret, json, preflight } from "../_shared/http.ts";
 import { flushOutbox } from "../_shared/meta.ts";
 import { checkInboxFile, checkUpload, INBOX_FILE_LIMITS, inboxMediaPath, isInboxMediaPath, MEDIA_LIMITS, signedUpload, storedObjectInfo } from "../_shared/media.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
@@ -22,6 +22,11 @@ Deno.serve(async (req) => {
   const pre = preflight(req);
   if (pre) return pre;
   if (req.method !== "POST") return json(req, { error: "Método no permitido" }, 405);
+  // 0525: the sweep (every 10 s) drains the outbox here, apart from the AI turns, so nothing waits behind them
+  if (hasInternalSecret(req)) {
+    const b = await req.clone().json().catch(() => ({}));
+    if (b.flush) return json(req, await flushOutbox(Math.min(Number(b.limit ?? 30), 60), { debug: !!b.debug }));
+  }
   const db = userClient(req);
   if (!db) return json(req, { error: "Inicia sesión" }, 401);
   const { data: auth } = await db.auth.getUser();
@@ -147,8 +152,8 @@ Deno.serve(async (req) => {
       p_payload: image ? { kind: msgKind, body: text || null, payload: { storage_path: image.path, ...(fileName ? { filename: fileName } : {}) } } : { kind: "text", body: text },
     });
     if (e2) return json(req, { error: `Mensaje guardado, pero no se pudo encolar el envío: ${e2.message}` }, 500);
-    const r = await flushOutbox(5);
-    if (r.failed) return json(req, { message: msg, warning: "El envío a Meta falló; se reintentará." }, 202);
+    // 0525: send only this message, after answering (the advisor no longer waits for the queue); the status arrives by realtime
+    background(flushOutbox(1, { messageIds: [msg.id] }));
   }
   return json(req, { message: msg });
 });

@@ -179,7 +179,15 @@ export async function fetchLatestHandoff(conversationId: string): Promise<Handof
 // ---------- Actions ----------
 /** Manual reply through Edge Function `send-message` (validates JWT and permissions, writes outbox). */
 export async function sendReply(conversationId: string, text: string, via?: string | null): Promise<void> {
-  await invokeFn('send-message', { conversation_id: conversationId, text, client_msg_id: uuid(), ...(via ? { via } : {}) });
+  const clientMsgId = uuid();
+  // 0525 (Gabriel, 9-dic: «se queda en Enviando»): never wait forever. After 20 s, if the message is already saved it
+  // counts as sent (it goes out by itself); otherwise the advisor gets an error and the text stays in the box.
+  const call = invokeFn('send-message', { conversation_id: conversationId, text, client_msg_id: clientMsgId, ...(via ? { via } : {}) });
+  const timedOut = await Promise.race([call.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 20_000))]);
+  if (!timedOut) return;
+  call.catch(() => undefined); // a late failure is answered by the check below
+  const { data } = await supabase().from('messages').select('id').eq('conversation_id', conversationId).eq('client_msg_id', clientMsgId).limit(1).maybeSingle();
+  if (!data) throw new Error('El envío no respondió. Revisa la conversación antes de volver a enviarlo.');
 }
 /** 0507: channels this conversation has used (web chat, WhatsApp…); the composer lets the advisor pick one. */
 export async function fetchConversationChannels(conversationId: string): Promise<{ channel_kind: string; last_at: string }[]> {

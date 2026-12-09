@@ -2,7 +2,7 @@
 // webchat after the debounce window and by pg_cron (motor_sweep) every 10 s. Also flushes the Meta
 // outbox and pending webhook events on sweeps. Deployed with --no-verify-jwt (own secret check).
 import { hasInternalSecret, json } from "../_shared/http.ts";
-import { flushOutbox, processPendingWebhooks } from "../_shared/meta.ts";
+import { processPendingWebhooks } from "../_shared/meta.ts";
 import { rpc } from "../_shared/supa.ts";
 import { runConversationTurn, type TurnSummary } from "../_shared/turn.ts";
 
@@ -34,9 +34,11 @@ Deno.serve(async (req) => {
     p_limit: body.conversation_id ? 1 : 6,
     p_lock_seconds: 120,
   });
+  // 0525: the sweep drains the outbox through send-message ({flush}); here only the replies of these turns go out
   const results = await Promise.all((claimed ?? []).map((c) => safeTurn(c.conversation_id, c.due_at)));
-  if (body.sweep || results.some((r) => r.outcome === "answered" || r.outcome === "handoff")) {
-    extra.outbox = await flushOutbox(20).catch((e) => `error: ${e.message}`);
+  if (results.some((r) => r.outcome === "answered" || r.outcome === "handoff")) {
+    // 0525: the replies go out from a fresh send-message call (this isolate is busy with the AI turns)
+    extra.outbox = await rpc("motor_outbox_kick", {}).then(() => "kicked").catch((e) => `error: ${e.message}`);
   }
   return json(req, { claimed: results.length, results, ...extra, ms: Math.round(performance.now() - t0) });
 });
