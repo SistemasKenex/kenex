@@ -49,7 +49,7 @@ const STAGE_HINT: Record<string, string> = {
   notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
   stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
 };
-const STAGE_PILL: Record<OrderStage, string> = {
+export const STAGE_PILL: Record<OrderStage, string> = {
   missing: 'bad',
   draft: 'warn',
   confirmed: 'warn',

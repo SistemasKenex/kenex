@@ -8,6 +8,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
 import { useSession } from '@/lib/session';
+import { PrintJobsPanel } from './PrintJobs';
+import { fetchPrintJobsCount } from '@/lib/data/print_jobs';
 import { useAsync, useDebounced } from '@/lib/hooks';
 import { useNames } from '@/lib/data/profiles';
 import { dateTime, errMsg, fmt, shortTime } from '@/lib/format';
@@ -42,6 +44,9 @@ export function AlmacenView() {
   const [source, setSource] = useState<WarehouseFilters['source']>('all');
   // 0517: requests for almacén (advisors, Odoo) and requests from almacén to sales
   const [dir, setDir] = useState<'to_almacen' | 'to_ventas'>('to_almacen');
+  // 0521: orders with the printing service (personalization) and what to print
+  const [printTab, setPrintTab] = useState(false);
+  const printCount = useAsync(() => fetchPrintJobsCount(s.country), [s.country], 0, s.status === 'ready');
   const [q, setQ] = useState('');
   const [type, setType] = useState<string | null>(null);
   const dq = useDebounced(q, 300);
@@ -75,39 +80,56 @@ export function AlmacenView() {
   const c = counts.data ?? {};
   const countFor = (k: WarehouseFilters['status']) => (k === 'open' ? (c.pending ?? 0) + (c.verified ?? 0) : k === 'all' ? Object.values(c).reduce((a, b) => a + b, 0) : (c[k] ?? 0));
 
+  const top = (
+    <>
+      <div className="ph-title">
+          <div>
+            <h2>Solicitudes de almacén</h2>
+            <p>
+              Lo que piden los asesores desde la conversación y lo que cambian en Odoo los usuarios de la lista (pedidos y despachos), con el antes y el después. Almacén las marca como
+              verificadas, ejecutadas o rechazadas y comenta; el asesor lo ve en la conversación.
+            </p>
+          </div>
+          <button
+            className="iconbtn"
+            onClick={() => {
+              list.reload();
+              counts.reload();
+            }}
+            aria-label="Actualizar"
+          >
+            <Icon name="refresh" size="sm" />
+          </button>
+        </div>
+        <div className="seg" role="group" aria-label="Para quién" style={{ marginBottom: 12 }}>
+          {(
+            [
+              ['to_almacen', 'Para almacén', 'Lo que piden los asesores y los cambios en Odoo'],
+              ['to_ventas', 'Para ventas', 'Lo que almacén les pide a los asesores desde el pedido (producto agotado, datos…)'],
+            ] as const
+          ).map(([k, l, hint]) => (
+            <button key={k} aria-pressed={!printTab && dir === k} onClick={() => { setDir(k); setPrintTab(false); }} title={hint}>
+              {l} <span className="tnum faint">{fmt(dir === k ? openOf(counts.data ?? {}) : openOf(other.data ?? {}))} abiertas</span>
+            </button>
+          ))}
+          <button aria-pressed={printTab} onClick={() => setPrintTab(true)} title="Pedidos con servicio de impresión (personalización): qué imprimir en cada producto">
+            <Icon name="edit" size="xs" /> Impresión <span className="tnum faint">{fmt(printCount.data ?? 0)} pendientes</span>
+          </button>
+        </div>
+    </>
+  );
+  if (printTab) {
+    return (
+      <div className="page">
+        {top}
+        <PrintJobsPanel country={s.country} />
+      </div>
+    );
+  }
+
   return (
     <div className="page">
-      <div className="ph-title">
-        <div>
-          <h2>Solicitudes de almacén</h2>
-          <p>
-            Lo que piden los asesores desde la conversación y lo que cambian en Odoo los usuarios de la lista (pedidos y despachos), con el antes y el después. Almacén las marca como
-            verificadas, ejecutadas o rechazadas y comenta; el asesor lo ve en la conversación.
-          </p>
-        </div>
-        <button
-          className="iconbtn"
-          onClick={() => {
-            list.reload();
-            counts.reload();
-          }}
-          aria-label="Actualizar"
-        >
-          <Icon name="refresh" size="sm" />
-        </button>
-      </div>
-      <div className="seg" role="group" aria-label="Para quién" style={{ marginBottom: 12 }}>
-        {(
-          [
-            ['to_almacen', 'Para almacén', 'Lo que piden los asesores y los cambios en Odoo'],
-            ['to_ventas', 'Para ventas', 'Lo que almacén les pide a los asesores desde el pedido (producto agotado, datos…)'],
-          ] as const
-        ).map(([k, l, hint]) => (
-          <button key={k} aria-pressed={dir === k} onClick={() => setDir(k)} title={hint}>
-            {l} <span className="tnum faint">{fmt(dir === k ? openOf(counts.data ?? {}) : openOf(other.data ?? {}))} abiertas</span>
-          </button>
-        ))}
-      </div>
+      {top}
       <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div className="seg" role="group" aria-label="Estado">
           {TABS.map((t) => (
