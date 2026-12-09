@@ -13,10 +13,11 @@ export interface QuickReply {
   uses: number;
   last_used_at: string | null;
   updated_at: string;
+  created_by?: string | null;
 }
 export type QuickReplyInput = Pick<QuickReply, 'brand' | 'title' | 'shortcut' | 'body' | 'active'>;
 
-const COLS = 'id,country,brand,title,shortcut,body,active,uses,last_used_at,updated_at';
+const COLS = 'id,country,brand,title,shortcut,body,active,uses,last_used_at,updated_at,created_by';
 // The table is newer than the generated database types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const table = () => (supabase() as any).from('quick_replies');

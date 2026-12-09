@@ -14,6 +14,8 @@ export function QuickRepliesView() {
   const s = useSession();
   const toast = useToast();
   const editable = s.can('respuestas', 'edit');
+  // 0510: advisors edit the replies they wrote
+  const canEdit = (r: { created_by?: string | null }) => editable || (!!r.created_by && r.created_by === s.userId);
   const creatable = s.can('respuestas', 'create');
   const list = useAsync(() => fetchQuickReplies(s.country), [s.country], [], s.status === 'ready');
   const [q, setQ] = useState('');
@@ -96,10 +98,10 @@ export function QuickRepliesView() {
                       {fmt(r.uses)}
                     </td>
                     <td data-label="Activa">
-                      <Toggle checked={r.active} onChange={(v) => toggle(r, v)} label={`Activar /${r.shortcut}`} disabled={!editable} />
+                      <Toggle checked={r.active} onChange={(v) => toggle(r, v)} label={`Activar /${r.shortcut}`} disabled={!canEdit(r)} />
                     </td>
                     <td data-m="acts">
-                      {editable ? (
+                      {canEdit(r) ? (
                         <button className="btn xs" onClick={() => setEditing(r)}>
                           <Icon name="edit" size="xs" />
                           Editar
@@ -232,7 +234,7 @@ function EditModal({ reply, brands, onClose, onSaved }: { reply: QuickReply | nu
         </div>
       </div>
       <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
-        {reply && s.can('respuestas', 'delete') ? (
+        {reply && (s.can('respuestas', 'delete') || (!!reply.created_by && reply.created_by === s.userId)) ? (
           <button className={`btn ${confirmDel ? 'danger' : 'ghost'}`} style={{ marginRight: 'auto' }} onClick={remove} onBlur={() => setConfirmDel(false)} disabled={busy}>
             <Icon name="trash" size="sm" />
             {confirmDel ? '¿Seguro? Eliminar' : 'Eliminar'}
