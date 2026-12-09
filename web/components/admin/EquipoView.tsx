@@ -5,8 +5,9 @@ import { Icon } from '../Icon';
 import { Avatar, BrandTag, Empty, ErrorState, Loading, SkeletonRows, SortTh, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
+import { LoadBreakdown } from '../shell/LoadBreakdown';
 import { useRealtime } from '@/lib/realtime';
-import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, setTeamMinutes, type TeamMember } from '@/lib/data/admin';
+import { fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, fetchTeamBreakdown, setTeamMinutes, type TeamMember } from '@/lib/data/admin';
 import { useNames } from '@/lib/data/profiles';
 import { errMsg, fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
@@ -42,6 +43,8 @@ export function EquipoView() {
   const now = useNow(30000);
   const queues = useAsync(() => fetchQueues(s.country), [s.country], []);
   const team = useAsync(() => fetchTeam(s.country), [s.country], []);
+  // 0508: alert / channel / funnel per advisor (refreshes with the team)
+  const breakdown = useAsync(() => fetchTeamBreakdown(s.country), [s.country, team.data], {});
   // click on someone in «Equipo en vivo» → only their assignments
   const [who, setWho] = useState<string | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'load', dir: 'desc' });
@@ -150,6 +153,9 @@ export function EquipoView() {
                         <td data-label="Carga" style={{ textAlign: 'right' }}>
                           <b>{fmt(m.load)}</b>
                           <span className="faint"> / {fmt(cap)}</span>
+                          <div style={{ textAlign: 'left' }}>
+                            <LoadBreakdown b={breakdown.data?.[m.profile.id]} compact />
+                          </div>
                         </td>
                         <td data-label="Colas" style={{ fontSize: 12 }}>{qs.length ? qs.join(', ') : <span className="faint">Ninguna</span>}</td>
                       </tr>

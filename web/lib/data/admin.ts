@@ -393,3 +393,23 @@ export async function saveAlertSettings(
   const { error } = await supabase().rpc('admin_alert_settings_set' as never, { p_country: country, p_values: values } as never);
   if (error) throw error;
 }
+
+/** 0508: per advisor, open conversations split by alert (customer waiting past the queue SLA), sales channel and funnel. */
+export interface LoadCell {
+  n: number;
+  alerta: number;
+}
+export interface TeamBreakdown {
+  total: number;
+  alerta: number;
+  espera: number;
+  al_dia: number;
+  canal: Record<string, LoadCell>;
+  embudo: Record<string, LoadCell>;
+}
+export async function fetchTeamBreakdown(country: string): Promise<Record<string, TeamBreakdown>> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- function newer than database.types.ts
+  const { data, error } = await (supabase().rpc as any)('admin_team_breakdown', { p_country: country });
+  if (error) throw error;
+  return (data ?? {}) as Record<string, TeamBreakdown>;
+}

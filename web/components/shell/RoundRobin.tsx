@@ -8,6 +8,8 @@ import {
   countUnassigned,
   fetchRoundRobin,
   fetchRoundRobinQueues,
+  fetchTeamBreakdown,
+  type TeamBreakdown,
   releaseUser,
   setRoundRobin,
   type RoundRobinQueue,
@@ -16,6 +18,7 @@ import {
 import { errMsg, fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { ROLE_LABEL } from '@/lib/labels';
 import { useSession } from '@/lib/session';
+import { LoadBreakdown } from './LoadBreakdown';
 import type { Role } from '@/lib/types';
 
 const firstName = (r: RoundRobinRow) => (r.full_name || r.email || '—').split(' ')[0];
@@ -80,7 +83,9 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
   const [unassigned, setUnassigned] = useState<number | null>(null);
   const [queues, setQueues] = useState<RoundRobinQueue[] | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [bd, setBd] = useState<Record<string, TeamBreakdown>>({});
   const load = useCallback(() => {
+    fetchTeamBreakdown(s.country).then(setBd, () => undefined);
     fetchRoundRobin(s.country).then(
       (r) => (setRows(r), setErr('')),
       (e) => setErr(errMsg(e)),
@@ -280,6 +285,7 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
                     {ROLE_LABEL[r.role as Role] ?? r.role} · {fmt(r.open_count)}/{fmt(r.max_concurrent ?? 0)} abiertas
                     {r.last_assigned_at ? ` · última ${shortTime(r.last_assigned_at)}` : ''}
                   </span>
+                  <LoadBreakdown b={bd[r.user_id]} compact />
                 </span>
                 <span className={`pill ${r.eligible ? 'ok' : r.rr_active ? 'warn' : ''}`} style={{ height: 20, fontSize: 11 }}>
                   {r.eligible ? (r.next_pos === 1 ? 'Le toca' : 'Disponible') : r.reason}
