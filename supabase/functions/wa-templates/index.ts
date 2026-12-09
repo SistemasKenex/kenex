@@ -10,7 +10,7 @@
 import { json, preflight } from "../_shared/http.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
 import { ensureWaConversation, waDigits } from "../_shared/wa_conversation.ts";
-import { deleteTemplate, missingVars, type NewButton, type NewTemplate, placeholders, render, sendTemplate, submitTemplate, syncTemplates, TPL_SELECT, type Tpl } from "../_shared/campaigns.ts";
+import { deleteTemplate, missingVars, type NewButton, type NewTemplate, placeholders, sendTemplate, submitTemplate, syncTemplates, templateText, TPL_SELECT, type Tpl } from "../_shared/campaigns.ts";
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -225,7 +225,7 @@ Deno.serve(async (req) => {
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (t.category === "marketing" && optout?.status === "opted_out") throw new HttpError(409, "El cliente se dio de baja de las promociones: usa una plantilla de servicio");
       const wamid = await sendTemplate(account, waId, t as Tpl, vars);
-      const text = [t.header_text ? `*${render(t.header_text, vars)}*` : null, render(t.body_text, vars).replace(/\r\n/g, "\n")].filter(Boolean).join("\n");
+      const text = templateText(t as Tpl, vars);
       const { data: msg, error } = await svc.from("messages").insert({
         conversation_id: r.conversationId, country: t.country, direction: "out", author_type: "user", author_id: uid, kind: "template",
         body: text, payload: { template: t.name, language: t.language, template_id: t.id, variables: vars, new_lead: true, ...(order ? { order: order.ref } : {}) },
@@ -295,7 +295,7 @@ Deno.serve(async (req) => {
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (t.category === "marketing" && optout?.status === "opted_out") throw new HttpError(409, "El cliente se dio de baja de las promociones: usa una plantilla de servicio");
       const wamid = await sendTemplate(account, waId, t as Tpl, vars);
-      const text = [t.header_text ? `*${render(t.header_text, vars)}*` : null, render(t.body_text, vars).replace(/\r\n/g, "\n")].filter(Boolean).join("\n");
+      const text = templateText(t as Tpl, vars);
       const { data: msg, error } = await svc.from("messages").insert({
         conversation_id: targetId, country: conv.country, direction: "out", author_type: "user", author_id: uid, kind: "template",
         body: text, payload: { template: t.name, language: t.language, template_id: t.id, variables: vars, ...(targetId !== conv.id ? { from_conversation: conv.id } : {}) },

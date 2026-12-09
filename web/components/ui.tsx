@@ -1,7 +1,8 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 import { avColor, fmt, initials } from '@/lib/format';
+import type { PasswordRule } from '@/lib/password';
 import { brandLabel, CHANNEL_CLASS, CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL } from '@/lib/labels';
 import type { ChannelKind, Vertical } from '@/lib/types';
 
@@ -55,6 +56,52 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
       style={disabled ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
       onClick={() => !disabled && onChange(!checked)}
     />
+  );
+}
+
+type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & {
+  id: string;
+  /** Controlled visibility, for forms that reveal the value on their own (e.g. after generating one). */
+  visible?: boolean;
+  onVisibleChange?: (v: boolean) => void;
+};
+
+/** Password field with an eye button to show or hide what was typed. The button is a real button: Tab reaches it and
+ *  Enter or Space toggles it; it keeps the caret in the field when clicked with the mouse. */
+export function PasswordInput({ id, visible, onVisibleChange, className, ...rest }: PasswordInputProps) {
+  const [own, setOwn] = useState(false);
+  const shown = visible ?? own;
+  const toggle = () => (onVisibleChange ? onVisibleChange(!shown) : setOwn(!shown));
+  return (
+    <span className="pw-field">
+      <input {...rest} id={id} className={className} type={shown ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <button
+        type="button"
+        className="pw-eye"
+        aria-label={shown ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+        aria-pressed={shown}
+        aria-controls={id}
+        title={shown ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={toggle}
+      >
+        <Icon name={shown ? 'eyeOff' : 'eye'} size="sm" />
+      </button>
+    </span>
+  );
+}
+
+/** Checklist of what a new password still needs (rules come from `passwordRules`). */
+export function PasswordRules({ id, rules }: { id: string; rules: PasswordRule[] }) {
+  return (
+    <ul id={id} className="pw-rules" aria-label="Requisitos de la contraseña">
+      {rules.map((r) => (
+        <li key={r.label} className={r.ok ? 'ok' : undefined}>
+          <Icon name={r.ok ? 'check' : 'info'} size="xs" />
+          <span>{r.label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

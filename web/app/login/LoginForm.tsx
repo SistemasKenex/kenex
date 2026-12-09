@@ -2,6 +2,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Icon } from '@/components/Icon';
 import { Watch } from '@/components/Watch';
+import { PasswordInput } from '@/components/ui';
 import { supabase } from '@/lib/supabase/client';
 import { SUPABASE_CONFIGURED } from '@/lib/env';
 import { errMsg } from '@/lib/format';
@@ -167,10 +168,8 @@ export function LoginForm() {
                     <input id="lg-email" type="email" autoComplete="username" placeholder="nombre@empresa.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
                   </div>
                   <div className="fld">
-                    <div className="between">
-                      <label htmlFor="lg-pw">Contraseña</label>
-                    </div>
-                    <input id="lg-pw" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
+                    <label htmlFor="lg-pw">Contraseña</label>
+                    <PasswordInput id="lg-pw" autoComplete="current-password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
                   </div>
                   {err ? (
                     <div className="auth-err" role="alert">

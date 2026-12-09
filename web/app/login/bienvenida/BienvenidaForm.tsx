@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { Icon } from '@/components/Icon';
 import { Watch } from '@/components/Watch';
+import { PasswordInput, PasswordRules } from '@/components/ui';
+import { passwordOk, passwordRules } from '@/lib/password';
 import { supabase } from '@/lib/supabase/client';
 import { SUPABASE_CONFIGURED } from '@/lib/env';
 import { errMsg } from '@/lib/format';
@@ -17,7 +19,6 @@ import { errMsg } from '@/lib/format';
 //   #error=…&error_code=otp_expired      (expired/used link redirected by Supabase)
 
 type Phase = 'checking' | 'form' | 'invalid' | 'done';
-const MIN_LEN = 10;
 const OTP_TYPES: EmailOtpType[] = ['invite', 'recovery', 'magiclink', 'signup', 'email'];
 
 function friendly(e: unknown): string {
@@ -36,7 +37,6 @@ export function BienvenidaForm() {
   const [email, setEmail] = useState<string | null>(null);
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
-  const [show, setShow] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const router = useRouter();
@@ -90,13 +90,8 @@ export function BienvenidaForm() {
     };
   }, []);
 
-  const rules = [
-    { ok: pw.length >= MIN_LEN, label: `Mínimo ${MIN_LEN} caracteres` },
-    { ok: /\p{L}/u.test(pw), label: 'Al menos una letra' },
-    { ok: /\d/.test(pw), label: 'Al menos un número' },
-    { ok: pw.length > 0 && pw === pw2, label: 'Las dos contraseñas coinciden' },
-  ];
-  const valid = rules.every((r) => r.ok);
+  const rules = passwordRules(pw, pw2);
+  const valid = passwordOk(pw, pw2);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -188,26 +183,14 @@ export function BienvenidaForm() {
                 <form onSubmit={onSubmit} noValidate>
                   {email ? <input type="email" name="username" autoComplete="username" value={email} readOnly hidden /> : null}
                   <div className="fld">
-                    <div className="between">
-                      <label htmlFor="bv-pw">Contraseña</label>
-                      <button type="button" className="lnk" onClick={() => setShow((v) => !v)} style={{ fontSize: 12 }}>
-                        {show ? 'Ocultar' : 'Mostrar'}
-                      </button>
-                    </div>
-                    <input id="bv-pw" type={show ? 'text' : 'password'} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus aria-describedby="bv-rules" />
+                    <label htmlFor="bv-pw">Contraseña</label>
+                    <PasswordInput id="bv-pw" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus aria-describedby="bv-rules" />
                   </div>
                   <div className="fld">
                     <label htmlFor="bv-pw2">Repite la contraseña</label>
-                    <input id="bv-pw2" type={show ? 'text' : 'password'} autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+                    <PasswordInput id="bv-pw2" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
                   </div>
-                  <ul id="bv-rules" aria-label="Requisitos de la contraseña" style={{ listStyle: 'none', padding: 0, margin: '0 0 14px', display: 'grid', gap: 4 }}>
-                    {rules.map((r) => (
-                      <li key={r.label} className="row" style={{ gap: 7, fontSize: 12.5, color: r.ok ? 'var(--ok)' : 'var(--text-3)' }}>
-                        <Icon name={r.ok ? 'check' : 'info'} size="xs" />
-                        <span>{r.label}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <PasswordRules id="bv-rules" rules={rules} />
                   {err ? (
                     <div className="auth-err" role="alert">
                       <Icon name="alert" size="sm" />

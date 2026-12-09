@@ -12,7 +12,8 @@ source_file:
   - https://cubitt.com.ve/policies/terms-of-service
   - Documento de Kenex «VENTAS SHOPIFY IA» (6-dic-2026)
   - Shopify Admin de cubitt.com.ve (6-dic-2026) - el checkout no exige iniciar sesión; producto «Item Personalization»
-source_version: páginas consultadas el 5-dic-2026; documento de Kenex y Shopify del 6-dic-2026
+  - Tutorial de Kenex «Cómo identificar tu número de pedido en Cubitt desde Cashea» (9-dic-2026)
+source_version: páginas consultadas el 5-dic-2026; documento de Kenex y Shopify del 6-dic-2026; tutorial de Cashea del 9-dic-2026
 tags: [pedido, orden, cambiar pedido, factura, confirmacion, corporativo, personalizacion, cuenta]
 ---
 
@@ -57,4 +58,16 @@ Con esos datos, un asesor del equipo te atiende con prioridad.
 ## ¿Puedo personalizar (rotular) mi termo comprado en la web?
 <!-- key: personalizacion-termo | tags: rotular, rotulado, grabar, grabado, personalizar, personalizacion, nombre en el termo, item personalization -->
 Sí. En compras online, agrega al carrito el producto de personalización («Item Personalization») **antes de pagar**. Al hacer el pedido nos indicas el texto o detalle que quieres grabar.
+
+## ¿Dónde veo mi número de pedido de Cashea?
+<!-- key: numero-pedido-cashea | tags: numero de orden cashea, numero de pedido cashea, no se mi numero de orden, donde esta mi numero de pedido, no encuentro el numero, orden cashea, mis compras, perfil cashea, tutorial cashea -->
+Si compraste en Cubitt con Cashea, tu número de pedido está en la app de Cashea:
+
+1. Entra a la app de **Cashea**.
+2. Ve a **Perfil**, en el menú de abajo.
+3. Entra a **Mis compras**.
+4. Busca tu compra en **Cubitt** y tócala.
+5. Arriba verás **«Orden #…»**: tu número de pedido es el que sigue al «#» (por ejemplo, #104957049).
+
+Envíanos ese número por este chat para revisar tu pedido más rápido. Si en «Mis compras» no aparece la compra en Cubitt, dinos el nombre y la cédula del titular de la cuenta de Cashea y la fecha de la compra.
 

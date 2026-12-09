@@ -20,6 +20,16 @@
       "section": "log-sin-sesion",
       "title": "Enviar el reporte (log) desde la app Cubitt Pro sin iniciar sesión",
       "send_caption": "Si no puedes iniciar sesión: en la pantalla de inicio de la app Cubitt Pro toca Feedback (arriba a la derecha) → elige la categoría → describe la falla → Submit. (El video no tiene audio y la app se ve en inglés.)"
+    },
+    {
+      "file": "_fuentes/Tutoriales de Kenex/numero-de-orden-cashea.jpg",
+      "path": "cubitt/cashea/numero-de-orden-cashea.jpg",
+      "kind": "image",
+      "mime": "image/jpeg",
+      "document": "ve-cubitt-pedidos",
+      "section": "numero-pedido-cashea",
+      "title": "Cómo identificar tu número de pedido en Cubitt desde Cashea",
+      "send_caption": "Así encuentras tu número de pedido en la app de Cashea: Perfil → Mis compras → tu compra en Cubitt. Es el número que sigue a «Orden #» (por ejemplo, #104957049). Envíanoslo por aquí para agilizar tu orden."
     }
   ]
 }

@@ -13,6 +13,8 @@ interface Form {
   watchdog_minutes: string;
   advisor_idle_minutes: string;
   advisor_inactive_release_minutes: string;
+  followup_hours: string;
+  followup_max: string;
   sla: Record<string, string>;
 }
 const toForm = (d: AlertSettings): Form => ({
@@ -20,6 +22,8 @@ const toForm = (d: AlertSettings): Form => ({
   watchdog_minutes: String(d.watchdog_minutes),
   advisor_idle_minutes: String(d.advisor_idle_minutes),
   advisor_inactive_release_minutes: String(d.advisor_inactive_release_minutes),
+  followup_hours: d.followup?.interval_hours.join(', ') ?? '',
+  followup_max: d.followup ? String(d.followup.max_followups) : '',
   sla: Object.fromEntries(d.queues.map((q) => [q.id, q.sla_first_reply_min == null ? '' : String(q.sla_first_reply_min)])),
 });
 
@@ -46,6 +50,9 @@ export function AlertasConfig({ tabs }: { tabs: ReactNode }) {
         watchdog_minutes: Number(f.watchdog_minutes),
         advisor_idle_minutes: Number(f.advisor_idle_minutes),
         advisor_inactive_release_minutes: Number(f.advisor_inactive_release_minutes),
+        ...(f.followup_hours !== orig.followup_hours || f.followup_max !== orig.followup_max
+          ? { followup: { interval_hours: f.followup_hours.split(/[\s,;]+/).filter(Boolean).map(Number), max_followups: Number(f.followup_max) } }
+          : {}),
         queues: d.queues.filter((q) => f.sla[q.id] !== orig.sla[q.id]).map((q) => ({ id: q.id, sla_first_reply_min: f.sla[q.id] === '' ? null : Number(f.sla[q.id]) })),
       });
       toast('Tiempos guardados');
@@ -176,6 +183,29 @@ export function AlertasConfig({ tabs }: { tabs: ReactNode }) {
                   min
                 </span>
                 <small className="faint">{Number(f.advisor_inactive_release_minutes) === 0 ? 'Apagado.' : 'Solo cuenta dentro del horario de atención. 0 = apagado. Es el mismo ajuste que en Reparto.'}</small>
+              </label>
+            </div>
+          </section>
+          <section className="card ac-card">
+            <div className="card-h">
+              <h3 style={{ flex: 1 }}>Posponer con seguimiento</h3>
+            </div>
+            <div className="inact-grid">
+              <label className="fld">
+                <span>Opciones de «cada cuánto» que elige el asesor</span>
+                <span className="inact-in">
+                  <input className="inp" inputMode="numeric" value={f.followup_hours} onChange={(e) => set('followup_hours', e.target.value)} disabled={!canEdit} placeholder="24, 42, 72" />
+                  h
+                </span>
+                <small className="faint">Horas separadas por coma, de menor a mayor (hasta 6 opciones, máximo 168 h).</small>
+              </label>
+              <label className="fld">
+                <span>Seguimientos como máximo</span>
+                <span className="inact-in">
+                  <input className="inp" type="number" min={1} max={10} value={f.followup_max} onChange={(e) => set('followup_max', e.target.value)} disabled={!canEdit} />
+                  envíos
+                </span>
+                <small className="faint">Si el cliente responde antes, los que faltan se cancelan. Después del último, la conversación vuelve a la bandeja del asesor.</small>
               </label>
             </div>
           </section>

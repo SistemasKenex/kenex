@@ -1,13 +1,14 @@
 'use client';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Icon } from '../Icon';
-import { Avatar, Empty, ErrorState, Modal, Ratio, SkeletonRows, Toggle, useToast } from '../ui';
+import { Avatar, Empty, ErrorState, Modal, PasswordInput, Ratio, SkeletonRows, Toggle, useToast } from '../ui';
 import { effectiveRole, useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { capOf, fetchQueues, fetchTeam, queueNamesOf, ROLE_ORDER, setQueueMember, updateMembership, type TeamMember } from '@/lib/data/admin';
 import { dateTime, errMsg, fmt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL, brandLabel } from '@/lib/labels';
 import { supabase } from '@/lib/supabase/client';
+import { PASSWORD_MIN, passwordOk } from '@/lib/password';
 import { VERTICALS, type Membership, type Queue, type Role } from '@/lib/types';
 import { VERTICAL_LABEL } from '@/lib/labels';
 import { fetchRoles, type LabelDef, type RoleRow } from '@/lib/data/roles';
@@ -451,9 +452,6 @@ function ShareLink({ email, url, ttl, reason, onClose }: ShareState & { onClose:
   );
 }
 
-function pwOk(pw: string): boolean {
-  return pw.length >= 10 && pw.length <= 72 && /[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(pw) && /\d/.test(pw);
-}
 function genPassword(): string {
   // Unambiguous characters; 14 long with at least one letter of each case and one digit.
   const al = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -497,7 +495,7 @@ function InviteUser({ roles, onClose, onDone }: { roles: RoleRow[]; onClose: () 
     const em = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return setErr('Escribe un correo válido.');
     if (name.trim().length < 2) return setErr('Escribe el nombre completo.');
-    if (withPw && !pwOk(pw)) return setErr('La contraseña debe tener al menos 10 caracteres, con letras y números.');
+    if (withPw && !passwordOk(pw)) return setErr(`La contraseña debe tener al menos ${PASSWORD_MIN} caracteres, con letras y números.`);
     setBusy(true);
     try {
       const r = await adminUsers<InviteResult>({
@@ -597,19 +595,17 @@ function InviteUser({ roles, onClose, onDone }: { roles: RoleRow[]; onClose: () 
           {withPw ? (
             <>
               <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                <input
+                <PasswordInput
                   id="inv-pw"
                   className="inp"
-                  type={showPw ? 'text' : 'password'}
                   autoComplete="new-password"
-                  placeholder="Mínimo 10 caracteres, letras y números"
+                  placeholder={`Mínimo ${PASSWORD_MIN} caracteres, letras y números`}
                   value={pw}
                   onChange={(e) => setPw(e.target.value)}
                   aria-label="Contraseña inicial"
+                  visible={showPw}
+                  onVisibleChange={setShowPw}
                 />
-                <button type="button" className="btn" onClick={() => setShowPw((v) => !v)}>
-                  {showPw ? 'Ocultar' : 'Ver'}
-                </button>
                 <button
                   type="button"
                   className="btn"

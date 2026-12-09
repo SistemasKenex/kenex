@@ -5,7 +5,7 @@
 import { DispatchLabels } from "./dispatch_label.ts";
 import type { OdooCommerce } from "./odoo.ts";
 import { rpc, serviceClient } from "./supa.ts";
-import { render, sendTemplate, TPL_SELECT, type Tpl } from "./campaigns.ts";
+import { approvedTemplateSender, sendTemplate, templateText, type TemplateSender } from "./campaigns.ts";
 import { ensureWaConversation } from "./wa_conversation.ts";
 
 type Cand = {
@@ -39,7 +39,7 @@ export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolea
   const test = opts.testPhone ? `+${opts.testPhone.replace(/\D/g, "")}` : null;
   const cands = await rpc<Cand[]>("motor_order_notify_candidates", { p_limit: test ? 1 : opts.limit ?? 30, p_dry: !!opts.dryRun || !!test });
   const labels = new DispatchLabels(odoo, "VE");
-  const tpls = new Map<string, { t: Tpl; account: any; inbox: any }>();
+  const tpls = new Map<string, TemplateSender>();
   const out = { candidates: cands?.length ?? 0, sent: 0, waiting: 0, skipped: 0, failed: 0, preview: [] as Record<string, unknown>[] };
 
   for (const c0 of cands ?? []) {
@@ -78,13 +78,7 @@ export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolea
     try {
       let entry = tpls.get(c.template_id);
       if (!entry) {
-        const { data: t } = await db.from("wa_templates").select(`${TPL_SELECT},status,header_text`).eq("id", c.template_id).single();
-        if (!t || t.status !== "approved") throw new Error("La plantilla del aviso no está aprobada en Meta");
-        const [{ data: account }, { data: inbox }] = await Promise.all([
-          db.from("channel_accounts").select("id,external_id,token_secret_name,status").eq("id", t.channel_account_id).single(),
-          db.from("inboxes").select("id,country,brand").eq("channel_account_id", t.channel_account_id).eq("active", true).limit(1).single(),
-        ]);
-        entry = { t: t as Tpl, account, inbox };
+        entry = await approvedTemplateSender(db, c.template_id, "La plantilla del aviso no está aprobada en Meta");
         tpls.set(c.template_id, entry);
       }
       if (entry.account.status !== "active") throw new Error("El número de WhatsApp no está activo");
@@ -98,7 +92,7 @@ export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolea
           closed: true, contactName: c.customer_name, summary: `Aviso de envío por MRW del pedido ${c.odoo_name ?? ""}`.trim(),
           labels: c.key.startsWith("test:") ? ["test"] : [],
         });
-        const body = [entry.t.header_text ? `*${render(entry.t.header_text, vars)}*` : null, render(entry.t.body_text, vars).replace(/\r\n/g, "\n")].filter(Boolean).join("\n");
+        const body = templateText(entry.t, vars);
         const { data: msg } = await db.from("messages").insert({
           conversation_id: conv.conversationId, country: c.country, direction: "out", author_type: "system", kind: "template", body,
           payload: { template: entry.t.name, template_id: entry.t.id, variables: vars, notice: "shipped_mrw", order: c.odoo_name }, external_id: wamid, delivery_status: "sent",

@@ -25,6 +25,7 @@ import type {
   UserPresence,
 } from '../types';
 import type { BrandFilter } from '../session';
+import type { FollowupOptions } from './conversations';
 
 // ---------- Inboxes ----------
 export async function fetchInboxes(country: string): Promise<Inbox[]> {
@@ -388,6 +389,8 @@ export interface AlertSettings {
   watchdog_minutes: number;
   advisor_idle_minutes: number;
   advisor_inactive_release_minutes: number;
+  /** 0530: «Posponer» options of the country (null = not configured) */
+  followup: FollowupOptions | null;
   default_sla: number;
   queues: { id: string; name: string; brand: string | null; sla_first_reply_min: number | null }[];
 }

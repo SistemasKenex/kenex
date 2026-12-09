@@ -60,7 +60,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
       {d.loading && !d.data ? <Loading inline /> : null}
       {d.data?.stock_at ? (
         <p className="faint" style={{ fontSize: 11.5, margin: '0 16px 6px' }}>
-          Inventario de Odoo al {dateTime(d.data.stock_at)} (cada 10 min). «En ONLINE» = a mano en el almacén ONLINE; entre paréntesis, lo libre: lo que no está apartado para ningún pedido o traslado. «Queda» = ONLINE menos lo pedido aquí (negativo = quiebre). «Total empresa» dice si se puede reponer desde otro almacén.
+          Inventario de Odoo al {dateTime(d.data.stock_at)} (cada minuto). «En ONLINE» = a mano en el almacén ONLINE; entre paréntesis, lo libre: lo que no está apartado para ningún pedido o traslado. «Queda» = ONLINE menos lo pedido aquí (negativo = quiebre). «Total empresa» dice si se puede reponer desde otro almacén.
         </p>
       ) : null}
       {missing > 0 ? (
