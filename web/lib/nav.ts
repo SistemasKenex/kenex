@@ -1,7 +1,7 @@
 import type { IconName } from '@/components/Icon';
 import type { Role } from './types';
 
-export type RouteKey = 'inbox' | 'etapas' | 'pedidos' | 'conocimiento' | 'novedades' | 'respuestas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios';
+export type RouteKey = 'inbox' | 'etapas' | 'pedidos' | 'conocimiento' | 'novedades' | 'respuestas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios' | 'configuracion';
 
 export interface RouteDef {
   key: RouteKey;
@@ -27,13 +27,14 @@ export const ROUTES: RouteDef[] = [
   { key: 'analitica', href: '/analitica', label: 'Analítica', title: 'Analítica', crumb: 'Supervisión', icon: 'chart', section: 'admin' },
   { key: 'encuestas', href: '/encuestas', label: 'Encuestas', title: 'Encuestas de satisfacción', crumb: 'Supervisión', icon: 'star', section: 'admin' },
   { key: 'usuarios', href: '/usuarios', label: 'Usuarios y roles', title: 'Usuarios y roles', crumb: 'Administración', icon: 'key', section: 'admin' },
+  { key: 'configuracion', href: '/configuracion', label: 'Configuración', title: 'Configuración · Conexiones', crumb: 'Administración', icon: 'settings', section: 'admin' },
 ];
 
 /** What each role sees in the menu. The database (RLS) is the real gate; this only hides screens. */
 export const ACCESS: Record<Role, RouteKey[]> = {
   agent: ['inbox', 'etapas', 'pedidos', 'conocimiento', 'novedades'],
   supervisor: ['inbox', 'etapas', 'pedidos', 'conocimiento', 'novedades', 'respuestas', 'agente', 'catalogo', 'chat-links', 'equipo', 'analitica', 'encuestas'],
-  admin: ['inbox', 'etapas', 'pedidos', 'conocimiento', 'novedades', 'respuestas', 'agente', 'catalogo', 'chat-links', 'equipo', 'analitica', 'encuestas', 'usuarios'],
+  admin: ['inbox', 'etapas', 'pedidos', 'conocimiento', 'novedades', 'respuestas', 'agente', 'catalogo', 'chat-links', 'equipo', 'analitica', 'encuestas', 'usuarios', 'configuracion'],
   campaigns: ['catalogo', 'novedades'],
 };
 
