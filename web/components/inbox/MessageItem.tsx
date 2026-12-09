@@ -143,6 +143,8 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(false);
+  // The media row lands a moment after the message: while it is fresh, a missing path means "still loading".
+  const [recent] = useState(() => Date.now() - new Date(m.created_at).getTime() < 120000);
   // Private bucket: sign on mount (1 h). Images and audio load directly; documents/video keep the button.
   useEffect(() => {
     if (!path || !['image', 'audio'].includes(m.kind)) return;
@@ -207,7 +209,7 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
         ) : (
           <div className="mthumb ph">
             <Icon name="image" size="lg" />
-            <span>{!path || failed ? 'Imagen no disponible' : 'Cargando…'}</span>
+            <span>{failed || (!path && !recent) ? 'Imagen no disponible' : 'Cargando…'}</span>
           </div>
         )}
         {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{m.body}</div> : null}

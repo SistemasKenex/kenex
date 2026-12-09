@@ -176,8 +176,13 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     const m = row as unknown as Message;
     if (!m.id || m.conversation_id !== conv.id) return;
     mergeMsgs([m]);
-    if (op === 'INSERT') addMedia([m]);
-    else if (['audio', 'image'].includes(m.kind)) addMedia([m]); // e.g. transcript ready
+    if (op === 'INSERT') {
+      addMedia([m]);
+      // The media row is written right after the message (download from Meta + Storage): retry a few times
+      // so the image shows up without waiting for the 60 s poll.
+      if (['audio', 'image', 'video', 'document'].includes(m.kind))
+        for (const ms of [1500, 4000, 10000, 25000]) setTimeout(() => !mediaRef.current[m.id] && addMedia([m]), ms);
+    } else if (['audio', 'image'].includes(m.kind)) addMedia([m]); // e.g. transcript ready
   });
 
   useLayoutEffect(() => {
