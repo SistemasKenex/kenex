@@ -219,3 +219,22 @@ export async function fetchOrderDetail(by: string | OrderLookup): Promise<OrderD
   }
   return data as OrderDetail;
 }
+
+/** 0514: quantity per product of the orders in the current filter (same filters as the table). */
+export interface OrderProducts {
+  orders: number;
+  with_lines: number;
+  items: { p: string; q: number; n: number }[];
+}
+export async function fetchOrderProducts(country: string, f: OrderQueueFilters): Promise<OrderProducts> {
+  const q = f.q.trim();
+  const { data, error } = await rpc('orders_products', {
+    p_country: country,
+    p_stage: q ? 'all' : f.stage === 'pending' ? null : f.stage,
+    p_brand: f.brand,
+    p_channel: f.channel,
+    p_q: q || null,
+  });
+  if (error) throw error;
+  return (data ?? { orders: 0, with_lines: 0, items: [] }) as OrderProducts;
+}

@@ -8,6 +8,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { NewLeadModal } from '../inbox/NewLead';
+import { OrderProductsPanel } from './OrderProducts';
 import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { useSession } from '@/lib/session';
@@ -102,6 +103,7 @@ export function PedidosView() {
     if (urlQ) setQ(urlQ);
   }, [urlQ]);
   const [open, setOpen] = useState<OrderQueueRow | null>(null);
+  const [showProducts, setShowProducts] = useState(false);
   // 9-dic: customers of an order without a conversation → new lead with a template (Inbox «Nuevo lead» flow)
   const [writeTo, setWriteTo] = useState<OrderQueueRow | null>(null);
   const canWrite = s.can('conversaciones', 'create') && s.can('plantillas', 'send');
@@ -227,6 +229,10 @@ export function PedidosView() {
             </option>
           ))}
         </select>
+        <button className={`btn sm ${showProducts ? 'pri' : ''}`} onClick={() => setShowProducts((v) => !v)} aria-pressed={showProducts} title="Suma por producto de los pedidos de este filtro">
+          <Icon name="bag" size="sm" />
+          Productos
+        </button>
         <button className="btn sm" onClick={exportXlsx} disabled={exporting != null} title="Descarga en Excel todos los pedidos del filtro actual (etapa, canal, marca y búsqueda)">
           <Icon name="download" size="sm" />
           {exporting != null ? `Exportando… ${exporting ? fmt(exporting) : ''}` : 'Excel'}
@@ -244,6 +250,9 @@ export function PedidosView() {
       {dq ? <p className="faint oq-note">Buscando en todas las etapas.</p> : null}
       {!dq && stage === 'stale' ? <p className="faint oq-note">{STAGE_HINT.stale}</p> : null}
 
+      {showProducts ? (
+        <OrderProductsPanel country={s.country} filters={{ stage, brand, channel: channel || null, q: dq }} label={dq ? 'búsqueda' : (TABS.find((t) => t.key === stage)?.label ?? STAGE_LABEL[stage as keyof typeof STAGE_LABEL] ?? String(stage))} />
+      ) : null}
       {list.error ? <ErrorState error={`No se pudo cargar la cola: ${list.error}`} onRetry={list.reload} /> : null}
       {list.loading && !list.data?.length ? <Loading /> : null}
       {!list.loading && !list.error && !rows.length ? (

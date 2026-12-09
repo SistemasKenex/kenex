@@ -22,7 +22,7 @@ import { rpc, serviceClient } from "../_shared/supa.ts";
 import { auditConversation } from "../_shared/watchdog_audit.ts";
 import { casheaConfigured, fetchCasheaPage } from "../_shared/cashea.ts";
 import { odooFromEnv } from "../_shared/odoo.ts";
-import { syncOrderQueue } from "../_shared/orders_sync.ts";
+import { backfillOrderLines, syncOrderQueue } from "../_shared/orders_sync.ts";
 
 async function casheaMap(limit: number) {
   const db = serviceClient();
@@ -148,6 +148,9 @@ Deno.serve(async (req) => {
     }
     if (body.action === "warehouse_odoo") {
       return json(req, await runWarehouseOdoo(odooFromEnv().client, { dryRun: !!body.dry_run, budgetMs: Math.min(Number(body.budget_ms ?? 60_000), 100_000) }));
+    }
+    if (body.action === "order_lines_backfill") {
+      return json(req, await backfillOrderLines(odooFromEnv().client, "VE", Math.min(Number(body.budget_ms ?? 60_000), 100_000)));
     }
     if (body.action === "warehouse_seed") {
       return json(req, await seedWarehouseSnapshots(odooFromEnv().client, {

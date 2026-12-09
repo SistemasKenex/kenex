@@ -103,13 +103,47 @@ export async function nextChangedPage(
   return { rows, cursor: rows.length < PAGE ? { at: lastAt, id: 2_147_483_647 } : { at: lastAt, id: 0 } };
 }
 
-const ORDER_FIELDS = ["name", "client_order_ref", "partner_id", "state", "date_order", "amount_total", "currency_id", "source_id", "csh_order_id", "write_date"];
+const ORDER_FIELDS = ["name", "client_order_ref", "partner_id", "state", "date_order", "amount_total", "currency_id", "source_id", "csh_order_id", "write_date", "order_line"];
 const DISPATCH_FIELDS = [
   "name", "sale_order_id", "tracking_status_id", "shipped", "paid", "agency_id", "tracking_code", "urgent", "delivery_address", "date",
   "label_image_date", "followup_count", "brand", "trip_type", "write_date",
 ];
 
+/** 0514: the products of each order (Pedidos → «Productos»: quantities per product of the filter). */
+async function syncLines(odoo: Pick<OdooReadOnlyClient, "read">, rows: Record<string, unknown>[]) {
+  const byOrder = new Map<number, { p: string; q: number }[]>(rows.map((r) => [Number(r.id), []]));
+  const ids = rows.flatMap((r) => (Array.isArray(r.order_line) ? (r.order_line as number[]).slice(0, 80) : []));
+  if (!rows.some((r) => Array.isArray(r.order_line))) return;
+  for (let i = 0; i < ids.length; i += PAGE) {
+    for (const l of await odoo.read<Record<string, unknown>>("sale.order.line", ids.slice(i, i + PAGE), ["order_id", "product_id", "product_uom_qty", "display_type"])) {
+      if (l.display_type || !l.product_id) continue;
+      byOrder.get(m2oId(l.order_id as M2O) ?? 0)?.push({ p: m2oName(l.product_id as M2O) ?? "", q: Number(l.product_uom_qty ?? 0) });
+    }
+  }
+  const { error } = await serviceClient().rpc("order_queue_set_lines", { p_rows: [...byOrder].map(([odoo_id, lines]) => ({ odoo_id, lines })) });
+  if (error) console.warn("order_queue_set_lines", error.message);
+}
+
+/** Backfill of the lines of pending orders (guardian action order_lines_backfill). */
+export async function backfillOrderLines(odoo: OdooReadOnlyClient, country = "VE", budgetMs = 60_000) {
+  const t0 = Date.now();
+  let done = 0;
+  while (Date.now() - t0 < budgetMs) {
+    const { data: ids, error } = await serviceClient().rpc("order_queue_lines_missing", { p_country: country, p_limit: PAGE });
+    if (error) throw new Error(error.message);
+    const want = (ids ?? []) as number[];
+    if (!want.length) return { done, left: 0, ms: Date.now() - t0 };
+    const rows = await odoo.read<Record<string, unknown>>("sale.order", want, ["order_line"]);
+    // orders gone from Odoo get an empty list, so they are not asked again
+    const seen = new Set(rows.map((r) => Number(r.id)));
+    await syncLines(odoo, [...rows, ...want.filter((id) => !seen.has(id)).map((id) => ({ id, order_line: [] }))]);
+    done += want.length;
+  }
+  return { done, left: null, ms: Date.now() - t0 };
+}
+
 async function orderRows(odoo: OdooReadOnlyClient, rows: Record<string, unknown>[]) {
+  await syncLines(odoo, rows);
   const partnerIds = [...new Set(rows.map((r) => m2oId(r.partner_id as M2O)).filter((x): x is number => !!x))];
   const partners = new Map<number, Record<string, unknown>>();
   for (let i = 0; i < partnerIds.length; i += PAGE) {
