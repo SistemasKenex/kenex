@@ -118,6 +118,14 @@ export class DispatchLabels implements LabelPort {
     return row;
   }
 
+  /** Short-lived link to the label photo for the staff (order queue detail, 0473). No OCR. */
+  async signedUrl(d: { id: number; labelAtUtc: string }, ttlSeconds = 600): Promise<string | null> {
+    const row = await this.ensure(d, { needNumber: false });
+    if (!row?.storage_path) return null;
+    const { data } = await serviceClient().storage.from(BUCKET).createSignedUrl(row.storage_path, ttlSeconds);
+    return data?.signedUrl ?? null;
+  }
+
   async trackingNumber(d: { id: number; labelAtUtc: string }): Promise<string | null> {
     const row = await this.ensure(d, { needNumber: true });
     return row?.tracking_number ?? null;

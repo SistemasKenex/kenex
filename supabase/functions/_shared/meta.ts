@@ -25,6 +25,35 @@ function cardCaption(c: any): string {
   return [c?.title, c?.price_usd != null ? `${c.price_usd} USD` : null, c?.bs_label ?? null, c?.url].filter(Boolean).join("\n");
 }
 
+/** WhatsApp bold is *one* asterisk: the model sometimes writes **markdown** (31 of 4.837 replies, 8-dic). */
+export function toWhatsAppText(text: string): string {
+  return text.replace(/\*\*([^*\n]+?)\*\*/g, "*$1*").replace(/__([^_\n]+?)__/g, "_$1_");
+}
+/** Instagram shows no formatting: markdown bold becomes plain text. */
+export function toPlainText(text: string): string {
+  return text.replace(/\*\*([^*\n]+?)\*\*/g, "$1");
+}
+
+/**
+ * What a WhatsApp message says when it is not text: a location, a shared contact or a sticker reach the inbox and Nova as
+ * readable text (they used to arrive as «[location]»). Reactions return null: they are not a message to answer.
+ */
+export function waMessageText(m: any): string | null {
+  if (m.type === "reaction") return null;
+  if (m.type === "location" && m.location) {
+    const l = m.location;
+    const where = [l.name, l.address].filter(Boolean).join(", ");
+    return `📍 Ubicación compartida${where ? `: ${where}` : ""}\nhttps://maps.google.com/?q=${l.latitude},${l.longitude}`;
+  }
+  if (m.type === "contacts" && Array.isArray(m.contacts)) {
+    return m.contacts.map((c: any) => `👤 Contacto compartido: ${c.name?.formatted_name ?? ""} ${(c.phones ?? []).map((ph: any) => ph.phone).join(", ")}`.trim()).join("\n");
+  }
+  if (m.type === "sticker") return "[sticker]";
+  if (m.type === "unsupported" || m.type === "system") return null;
+  return m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? m.image?.caption ?? m.video?.caption ??
+    m.document?.caption ?? null;
+}
+
 function tokenFor(account: { token_secret_name: string | null }): string | null {
   return account.token_secret_name ? Deno.env.get(account.token_secret_name) ?? null : null;
 }
@@ -37,9 +66,18 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
   const { data: ident } = await db.from("contact_identities").select("contact_id").eq("channel_account_id", account.id).eq("external_id", externalId).maybeSingle();
   if (ident) contactId = ident.contact_id;
   else {
-    const { data: ct, error } = await db.from("contacts").insert({ country: inbox.country, name, phone_e164: phoneE164, attrs: { source: account.kind } }).select("id").single();
-    if (error) throw new Error(`contact insert: ${error.message}`);
-    contactId = ct.id;
+    // the same number may already be a contact (web chat, Odoo link, an earlier channel): reuse it so history, orders
+    // and identity stay in one place instead of a duplicate per channel
+    const { data: same } = phoneE164
+      ? await db.from("contacts").select("id").eq("country", inbox.country).eq("phone_e164", phoneE164).is("merged_into", null)
+        .order("created_at", { ascending: true }).limit(1).maybeSingle()
+      : { data: null };
+    if (same) contactId = same.id;
+    else {
+      const { data: ct, error } = await db.from("contacts").insert({ country: inbox.country, name, phone_e164: phoneE164, attrs: { source: account.kind } }).select("id").single();
+      if (error) throw new Error(`contact insert: ${error.message}`);
+      contactId = ct.id;
+    }
     const { error: e2 } = await db.from("contact_identities").insert({ contact_id: contactId, channel_account_id: account.id, external_id: externalId, verified_level: account.kind === "whatsapp" ? 1 : 0 });
     if (e2 && !/duplicate/.test(e2.message)) throw new Error(`identity insert: ${e2.message}`);
   }
@@ -66,6 +104,7 @@ export async function processMetaBody(body: any): Promise<number> {
         const { data: account } = await db.from("channel_accounts").select("id,kind,token_secret_name").eq("kind", "whatsapp").eq("external_id", phoneNumberId).maybeSingle();
         if (!account) continue;
         for (const m of v.messages) {
+          if (m.type === "reaction" || m.type === "unsupported" || m.type === "system") continue;
           const waId = String(m.from);
           const name = v.contacts?.find((c: any) => c.wa_id === waId)?.profile?.name ?? null;
           const { conversationId, inbox } = await findOrCreateConversation(account, waId, name, `+${waId.replace(/\D/g, "")}`);
@@ -82,7 +121,7 @@ export async function processMetaBody(body: any): Promise<number> {
             }
           }
           const kind = m.type === "text" || m.type === "button" || m.type === "interactive" ? "text" : m.type === "audio" ? "audio" : m.type === "image" ? "image" : m.type === "video" ? "video" : m.type === "document" ? "document" : "text";
-          const text = m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? m.image?.caption ?? m.video?.caption ?? m.document?.caption ?? (kind === "text" ? `[${m.type}]` : null);
+          const text = waMessageText(m) ?? (kind === "text" ? `[${m.type}]` : null);
           const r = await rpc<any>("motor_ingest", {
             p_conversation_id: conversationId, p_source: `wa:${phoneNumberId}`, p_external_key: m.id, p_kind: kind, p_body: text,
             p_payload: { wa_type: m.type, media_id: m.audio?.id ?? m.image?.id ?? m.video?.id ?? m.document?.id ?? null, mime: m.audio?.mime_type ?? m.image?.mime_type ?? null },
@@ -173,13 +212,13 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
           const cap = cardCaption(p.payload);
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: "image", image: { link: p.payload.image_url, caption: cap } };
         } else if (p.kind === "product_card") {
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: cardCaption(p.payload), preview_url: true } };
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: toWhatsAppText(cardCaption(p.payload)), preview_url: true } };
         } else if (["video", "image", "document"].includes(p.kind) && p.payload?.url) {
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: p.kind, [p.kind]: { link: p.payload.url, caption: p.body ?? undefined } };
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: p.kind, [p.kind]: { link: p.payload.url, caption: p.body ? toWhatsAppText(p.body) : undefined } };
         } else {
           const co = p.payload?.cart_checkout;
           const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : (p.body ?? "");
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: text, preview_url: true } };
+          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: toWhatsAppText(text), preview_url: true } };
         }
         const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
         const j = await res.json();
@@ -199,7 +238,7 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
           if (p.body) await igSend({ text: String(p.body).slice(0, 1000) });
         } else {
           const co = p.payload?.cart_checkout;
-          const body = p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? "");
+          const body = toPlainText(p.kind === "product_card" ? cardCaption(p.payload) : (p.body ?? ""));
           const text = co?.url && !body.includes(co.url) ? `${body.slice(0, Math.max(0, 975 - co.url.length))}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : body.slice(0, 1000);
           externalId = await igSend({ text });
         }

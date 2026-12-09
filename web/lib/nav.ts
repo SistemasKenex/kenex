@@ -1,7 +1,7 @@
 import type { IconName } from '@/components/Icon';
 import type { Role } from './types';
 
-export type RouteKey = 'inbox' | 'etapas' | 'conocimiento' | 'novedades' | 'respuestas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios';
+export type RouteKey = 'inbox' | 'etapas' | 'pedidos' | 'conocimiento' | 'novedades' | 'respuestas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios';
 
 export interface RouteDef {
   key: RouteKey;
@@ -16,6 +16,7 @@ export interface RouteDef {
 export const ROUTES: RouteDef[] = [
   { key: 'inbox', href: '/inbox', label: 'Inbox', title: 'Inbox', crumb: 'Atención', icon: 'inbox', section: 'trabajo' },
   { key: 'etapas', href: '/etapas', label: 'Etapas', title: 'Etapas', crumb: 'Atención', icon: 'funnel', section: 'trabajo' },
+  { key: 'pedidos', href: '/pedidos', label: 'Pedidos', title: 'Cola de pedidos', crumb: 'Atención', icon: 'truck', section: 'trabajo' },
   { key: 'conocimiento', href: '/conocimiento', label: 'Conocimiento', title: 'Base de conocimiento', crumb: 'Agente IA', icon: 'book', section: 'config' },
   { key: 'novedades', href: '/novedades', label: 'Novedades', title: 'Novedades', crumb: 'Agente IA', icon: 'bell', section: 'config' },
   { key: 'respuestas', href: '/respuestas', label: 'Respuestas rápidas', title: 'Respuestas rápidas', crumb: 'Atención', icon: 'bolt', section: 'config' },
@@ -30,9 +31,9 @@ export const ROUTES: RouteDef[] = [
 
 /** What each role sees in the menu. The database (RLS) is the real gate; this only hides screens. */
 export const ACCESS: Record<Role, RouteKey[]> = {
-  agent: ['inbox', 'etapas', 'conocimiento', 'novedades'],
-  supervisor: ['inbox', 'etapas', 'conocimiento', 'novedades', 'respuestas', 'agente', 'catalogo', 'chat-links', 'equipo', 'analitica', 'encuestas'],
-  admin: ['inbox', 'etapas', 'conocimiento', 'novedades', 'respuestas', 'agente', 'catalogo', 'chat-links', 'equipo', 'analitica', 'encuestas', 'usuarios'],
+  agent: ['inbox', 'etapas', 'pedidos', 'conocimiento', 'novedades'],
+  supervisor: ['inbox', 'etapas', 'pedidos', 'conocimiento', 'novedades', 'respuestas', 'agente', 'catalogo', 'chat-links', 'equipo', 'analitica', 'encuestas'],
+  admin: ['inbox', 'etapas', 'pedidos', 'conocimiento', 'novedades', 'respuestas', 'agente', 'catalogo', 'chat-links', 'equipo', 'analitica', 'encuestas', 'usuarios'],
   campaigns: ['catalogo', 'novedades'],
 };
 

@@ -1372,3 +1372,42 @@ a.cv{color:inherit;text-decoration:none}
 .dict-st i.rec{background:var(--bad);animation:dictPulse 1.2s ease-in-out infinite}
 @keyframes dictPulse{0%,100%{opacity:1}50%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.dict-st i.rec{animation:none}}
+
+/* Cola de pedidos (0473) */
+.oq .oq-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.oq .oq-kpis .kpi{text-align:left;cursor:pointer;font:inherit;color:inherit;display:flex;flex-direction:column;gap:2px;transition:border-color .15s,box-shadow .15s}
+.oq .oq-kpis .kpi:hover{border-color:var(--p200)}
+.oq .oq-kpis .kpi.on{border-color:var(--p600);box-shadow:0 0 0 1px var(--p600) inset;background:color-mix(in srgb,var(--p600) 5%,var(--surface))}
+.oq .oq-kpis .kpi .v{margin:4px 0 0}
+.oq .oq-kpis .kpi .v.ok{color:var(--ok)}
+.oq .oq-sub{font-size:11.5px;color:var(--text-2)}
+.oq .oq-sub.warn,.oq .oq-age.warn{color:var(--warn)}
+.oq .oq-sub.bad,.oq .oq-age.bad{color:var(--bad);font-weight:600}
+.oq .oq-filters{gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.oq .oq-filters select{height:32px}
+.oq .oq-search{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:var(--r-md);padding:0 8px;height:32px;background:var(--surface);flex:1;min-width:240px;max-width:420px}
+.oq .oq-search input{border:0;outline:0;background:transparent;flex:1;font:inherit;min-width:0}
+.oq .oq-note{font-size:12px;margin:6px 0}
+.oq .oq-table{padding:0;overflow:auto;max-height:calc(100vh - 330px)}
+.oq .oq-table table.t td{height:auto;padding-top:7px;padding-bottom:7px}
+.oq .oq-table tbody tr{cursor:pointer}
+.oq .oq-table tbody tr:hover,.oq .oq-table tbody tr.on{background:var(--sunk)}
+.oq .oq-small{font-size:11.5px;margin-top:2px}
+.oq .oq-ref{display:flex;align-items:center;gap:6px}
+.oq .oq-cust{max-width:240px;white-space:normal}
+.oq .oq-lead{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.oq .oq-live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.oq .oq-live .dot{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.oq .oq-live.on .dot{background:var(--ok)}
+.oq-drawer .oq-sec{margin-bottom:18px}
+.oq-drawer .oq-sec h4{margin:0 0 8px;font-size:13.5px}
+.oq-drawer .oq-kv{display:grid;grid-template-columns:170px 1fr;gap:5px 12px;font-size:13px}
+.oq-drawer .oq-kv>span{min-width:0;overflow-wrap:anywhere}
+.oq-drawer .oq-lines{margin:10px 0 0;padding-left:18px;font-size:13px}
+.oq-drawer .oq-lines code{font-size:11px;color:var(--text-2)}
+.oq-drawer .oq-disp{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 12px;margin-top:10px}
+.oq-drawer .oq-note-d{margin-top:10px;font-size:13px}
+.oq-drawer .oq-note-d summary{cursor:pointer;color:var(--text-2);margin-bottom:6px}
+@media (max-width:1100px){.oq .oq-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:767px){.oq .oq-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.oq-drawer .oq-kv{grid-template-columns:120px 1fr}}
+.oq .oq-tabn{margin-left:6px;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--warn-bg);color:var(--warn);font-weight:600}

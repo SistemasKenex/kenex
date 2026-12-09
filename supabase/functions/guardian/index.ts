@@ -4,6 +4,8 @@
 //                                     per brand); with days, every order of the last `days` days (hourly deep job: 15)
 //   {action:"cashea_map", limit?}  → Odoo refs (S…) of recent conversations → their Cashea order number into order_cashea_map
 //                                     (0467, Etapas cards). Odoo read only.
+//   {action:"orders_sync", budget_ms?} → order queue (0473): online orders and dispatches of Odoo changed since the cursor,
+//                                     plus Cashea online orders not yet in Odoo. Odoo read only.
 // The mechanical checks (no answer, blocked turn, closed without answering) run in SQL: public.watchdog_sweep().
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { hasInternalSecret, json } from "../_shared/http.ts";
@@ -11,6 +13,7 @@ import { rpc, serviceClient } from "../_shared/supa.ts";
 import { auditConversation } from "../_shared/watchdog_audit.ts";
 import { casheaConfigured, fetchCasheaPage } from "../_shared/cashea.ts";
 import { odooFromEnv } from "../_shared/odoo.ts";
+import { syncOrderQueue } from "../_shared/orders_sync.ts";
 
 async function casheaMap(limit: number) {
   const db = serviceClient();
@@ -128,9 +131,16 @@ Deno.serve(async (req) => {
       const budget = Math.min(Math.max(Number(body.budget_ms ?? 110_000), 10_000), 120_000);
       return json(req, { synced: await casheaSync(Math.min(Number(body.pages ?? 3), 40), days, budget), ms: Math.round(performance.now() - t0) });
     }
+    if (body.action === "orders_sync") {
+      const budget = Math.min(Math.max(Number(body.budget_ms ?? 45_000), 10_000), 100_000);
+      return json(req, await syncOrderQueue(odooFromEnv().client, "VE", budget));
+    }
     return json(req, { error: "acción desconocida" }, 400);
   } catch (e) {
     console.error("guardian:", body.action, (e as Error).message);
+    if (body.action === "orders_sync") {
+      await serviceClient().from("order_queue_meta").update({ last_error: (e as Error).message.slice(0, 300) }).eq("country", "VE").then(() => null, () => null);
+    }
     return json(req, { error: (e as Error).message.slice(0, 300) }, 500);
   }
 });

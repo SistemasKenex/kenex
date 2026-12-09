@@ -1,0 +1,494 @@
+'use client';
+// Cola de pedidos (Gabriel, 8-dic-2026): every online order of Odoo, Cashea and Shopify in one queue, live for the whole
+// team. A pending order moves through «Falta en Odoo» → «Por confirmar» → «Sin despacho» → «En preparación» and is ready
+// when it leaves with a guide (Enviado). Read only: the list, the link to the customer's conversation and the detail of
+// the three platforms. Data: lib/data/orders.ts (0473).
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../Icon';
+import { BrandTag, Empty, ErrorState, Loading } from '../ui';
+import { useSession } from '@/lib/session';
+import { useAsync, useDebounced, useNow } from '@/lib/hooks';
+import { useRealtime } from '@/lib/realtime';
+import { dateTime, fmt, minutesSince, waitTxt } from '@/lib/format';
+import {
+  fetchOrderDetail,
+  fetchOrderQueue,
+  fetchOrderQueueMeta,
+  fetchOrderSummary,
+  type OrderDetail,
+  type OrderQueueRow,
+  type OrderStage,
+  type OrderStageFilter,
+} from '@/lib/data/orders';
+
+export const STAGE_LABEL: Record<OrderStage, string> = {
+  missing: 'Falta en Odoo',
+  draft: 'Por confirmar',
+  confirmed: 'Sin despacho',
+  preparing: 'En preparación',
+  shipped: 'Enviado',
+  delivered: 'Entregado',
+  returned: 'Devuelto',
+  cancelled: 'Cancelado',
+};
+const STAGE_HINT: Record<string, string> = {
+  missing: 'Cashea lo vendió y todavía no hay pedido en Odoo',
+  draft: 'Pedido en borrador en Odoo',
+  confirmed: 'Confirmado en Odoo, sin despacho creado',
+  preparing: 'Despacho creado, todavía no sale del almacén',
+  shipped_today: 'Salieron hoy con guía',
+  stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
+};
+const STAGE_PILL: Record<OrderStage, string> = {
+  missing: 'bad',
+  draft: 'warn',
+  confirmed: 'warn',
+  preparing: 'info',
+  shipped: 'ok',
+  delivered: 'ok',
+  returned: 'bad',
+  cancelled: 'line',
+};
+export const CHANNEL_LABEL: Record<string, string> = {
+  cashea_app: 'Cashea app',
+  cashea_web: 'Cashea web',
+  cashea_link: 'Link de Cashea',
+  shopify: 'Tienda web',
+  whatsapp: 'WhatsApp',
+  mercadolibre: 'MercadoLibre',
+  corporativo: 'Corporativo',
+  otro: 'Otro',
+};
+const PENDING: OrderStage[] = ['missing', 'draft', 'confirmed', 'preparing'];
+const TABS: { key: OrderStageFilter; label: string }[] = [
+  { key: 'pending', label: 'Pendientes' },
+  { key: 'missing', label: STAGE_LABEL.missing },
+  { key: 'draft', label: STAGE_LABEL.draft },
+  { key: 'confirmed', label: STAGE_LABEL.confirmed },
+  { key: 'preparing', label: STAGE_LABEL.preparing },
+  { key: 'shipped_today', label: 'Listos hoy' },
+  { key: 'shipped', label: 'Enviados' },
+  { key: 'cancelled', label: 'Cancelados' },
+  { key: 'stale', label: 'Más de 7 días' },
+];
+const FIN_LABEL: Record<string, string> = { PAID: 'Pagado', PENDING: 'Pago pendiente', AUTHORIZED: 'Autorizado', PARTIALLY_PAID: 'Pago parcial', REFUNDED: 'Reembolsado', VOIDED: 'Anulado', PARTIALLY_REFUNDED: 'Reembolso parcial' };
+
+/** Age color of a pending stage: under a day fine, 1–2 days warning, more than 2 days late. */
+const ageClass = (m: number) => (m < 1440 ? '' : m < 2880 ? 'warn' : 'bad');
+const money = (n: number | null | undefined, cur: string | null | undefined) =>
+  n == null ? '—' : `${cur === 'USD' ? 'US$' : cur === 'Bs.' || cur === 'VES' ? 'Bs.' : (cur ?? '')} ${fmt(n, 2)}`.trim();
+const orderTitle = (r: Pick<OrderQueueRow, 'odoo_name' | 'client_ref' | 'cashea_order_id'>) =>
+  r.client_ref ?? r.odoo_name ?? (r.cashea_order_id ? `Cashea ${r.cashea_order_id}` : '—');
+
+export function PedidosView() {
+  const s = useSession();
+  const now = useNow(60_000);
+  const [stage, setStage] = useState<OrderStageFilter>('pending');
+  const [channel, setChannel] = useState<string>('');
+  const [q, setQ] = useState('');
+  const dq = useDebounced(q, 350);
+  const [open, setOpen] = useState<OrderQueueRow | null>(null);
+  const brand = s.brand === 'all' ? null : s.brand;
+
+  const list = useAsync(() => fetchOrderQueue(s.country, { stage, brand, channel: channel || null, q: dq }), [s.country, stage, brand, channel, dq], []);
+  const summary = useAsync(() => fetchOrderSummary(s.country, brand, channel || null), [s.country, brand, channel], []);
+  const meta = useAsync(() => fetchOrderQueueMeta(s.country), [s.country], null);
+
+  // the guardian updates order_queue_meta once per sync (every minute): refetch quietly, at most every 20 s
+  const last = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const live = useRealtime('orders-queue', [{ table: 'order_queue_meta', event: 'UPDATE', filter: `country=eq.${s.country}` }], () => {
+    const run = () => {
+      last.current = Date.now();
+      list.reload();
+      summary.reload();
+      meta.reload();
+    };
+    const wait = 20_000 - (Date.now() - last.current);
+    if (timer.current) return;
+    if (wait <= 0) run();
+    else timer.current = setTimeout(() => {
+      timer.current = null;
+      run();
+    }, wait);
+  });
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const counts = useMemo(() => new Map((summary.data ?? []).map((c) => [c.stage, c])), [summary.data]);
+  const pendingTotal = PENDING.reduce((a, k) => a + (counts.get(k)?.n ?? 0), 0);
+  const late = PENDING.reduce((a, k) => a + (counts.get(k)?.over_48h ?? 0), 0);
+  const rows = list.data ?? [];
+  const syncAge = meta.data?.synced_at ? minutesSince(meta.data.synced_at, now) : null;
+
+  return (
+    <div className="page oq">
+      <div className="ph-title">
+        <div>
+          <h2>Pedidos</h2>
+          <p>
+            Todos los pedidos en línea (Cashea, tienda web, WhatsApp y MercadoLibre) en una sola cola, con los datos de Odoo, Cashea y Shopify. Un pedido está listo cuando sale del
+            almacén con guía. Se actualiza solo cada minuto.
+          </p>
+        </div>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <span className={`oq-live ${live === 'live' ? 'on' : ''}`} title={meta.data?.synced_at ? `Última sincronización: ${dateTime(meta.data.synced_at)}` : undefined}>
+            <span className="dot" />
+            {syncAge == null ? 'Sin sincronizar' : syncAge <= 1 ? 'Al día' : `Hace ${waitTxt(syncAge)}`}
+          </span>
+          <button
+            className="iconbtn"
+            onClick={() => {
+              list.reload();
+              summary.reload();
+              meta.reload();
+            }}
+            aria-label="Actualizar pedidos"
+          >
+            <Icon name="refresh" size="sm" />
+          </button>
+        </div>
+      </div>
+      {meta.data?.last_error ? <ErrorState compact error={`La última sincronización falló: ${meta.data.last_error}`} /> : null}
+
+      <div className="oq-kpis" role="group" aria-label="Etapas de la cola">
+        <button className={`kpi ${stage === 'pending' ? 'on' : ''}`} onClick={() => setStage('pending')} aria-pressed={stage === 'pending'}>
+          <span className="k">Pendientes</span>
+          <span className="v">{fmt(pendingTotal)}</span>
+          <span className={`oq-sub ${late ? 'bad' : ''}`}>{late ? `${fmt(late)} con más de 48 h` : 'Ninguno con más de 48 h'}</span>
+          {counts.get('stale')?.n ? <span className="oq-sub">Últimos 7 días · {fmt(counts.get('stale')!.n)} más viejos aparte</span> : null}
+        </button>
+        {PENDING.map((k) => {
+          const c = counts.get(k);
+          const age = c?.oldest ? minutesSince(c.oldest, now) : 0;
+          return (
+            <button key={k} className={`kpi ${stage === k ? 'on' : ''}`} onClick={() => setStage(k)} aria-pressed={stage === k} title={STAGE_HINT[k]}>
+              <span className="k">{STAGE_LABEL[k]}</span>
+              <span className="v">{fmt(c?.n ?? 0)}</span>
+              <span className={`oq-sub ${c?.n ? ageClass(age) : ''}`}>{c?.n ? `El más antiguo: ${waitTxt(age)}` : '—'}</span>
+            </button>
+          );
+        })}
+        <button className={`kpi ${stage === 'shipped_today' ? 'on' : ''}`} onClick={() => setStage('shipped_today')} aria-pressed={stage === 'shipped_today'} title={STAGE_HINT.shipped_today}>
+          <span className="k">Listos hoy</span>
+          <span className="v ok">{fmt(counts.get('shipped_today')?.n ?? 0)}</span>
+          <span className="oq-sub">Salieron con guía</span>
+        </button>
+      </div>
+
+      <div className="row oq-filters">
+        <div className="seg" role="group" aria-label="Etapa">
+          {TABS.map((t) => (
+            <button key={t.key} aria-pressed={!dq && stage === t.key} onClick={() => setStage(t.key)} title={STAGE_HINT[t.key]}>
+              {t.label}
+              {t.key === 'stale' && counts.get('stale')?.n ? <span className="oq-tabn">{fmt(counts.get('stale')!.n)}</span> : null}
+            </button>
+          ))}
+        </div>
+        <select value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="Canal">
+          <option value="">Canal: todos</option>
+          {Object.entries(CHANNEL_LABEL).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+        <label className="oq-search">
+          <Icon name="search" size="sm" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, Cashea, cédula, teléfono, guía o nombre" aria-label="Buscar pedido" />
+          {q ? (
+            <button className="iconbtn" onClick={() => setQ('')} aria-label="Limpiar búsqueda">
+              <Icon name="x" size="xs" />
+            </button>
+          ) : null}
+        </label>
+      </div>
+      {dq ? <p className="faint oq-note">Buscando en todas las etapas.</p> : null}
+      {!dq && stage === 'stale' ? <p className="faint oq-note">{STAGE_HINT.stale}</p> : null}
+
+      {list.error ? <ErrorState error={`No se pudo cargar la cola: ${list.error}`} onRetry={list.reload} /> : null}
+      {list.loading && !list.data?.length ? <Loading /> : null}
+      {!list.loading && !list.error && !rows.length ? (
+        <Empty icon="truck" title={dq ? 'Ningún pedido coincide' : 'No hay pedidos en esta etapa'}>
+          {dq ? 'Prueba con el número de Odoo (S…), el de la tienda (SCU…/SCA…), el de Cashea, la cédula o el teléfono.' : null}
+        </Empty>
+      ) : null}
+      {rows.length ? (
+        <div className="card oq-table">
+          <table className="t">
+            <thead>
+              <tr>
+                <th>Pedido</th>
+                <th>Cliente</th>
+                <th>Canal</th>
+                <th>Etapa</th>
+                <th>Despacho</th>
+                <th className="r">Monto</th>
+                <th>Lead</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const m = minutesSince(r.stage_since, now);
+                const pending = PENDING.includes(r.stage) && stage !== 'stale';
+                return (
+                  <tr key={r.key} className={open?.key === r.key ? 'on' : ''} onClick={() => setOpen(r)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(r)}>
+                    <td>
+                      <div className="oq-ref">
+                        {r.urgent ? <span className="pill bad">Urgente</span> : null}
+                        <b>{orderTitle(r)}</b>
+                      </div>
+                      <div className="faint oq-small">
+                        {[r.client_ref && r.odoo_name ? r.odoo_name : null, r.cashea_order_id && (r.client_ref || r.odoo_name) ? `Cashea ${r.cashea_order_id}` : null, r.ordered_at ? dateTime(r.ordered_at) : null]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                    </td>
+                    <td className="oq-cust">
+                      <div>{r.customer_name ?? <span className="faint">Sin datos (falta en Odoo)</span>}</div>
+                      <div className="faint oq-small">{[r.customer_vat, r.phone].filter(Boolean).join(' · ')}</div>
+                    </td>
+                    <td>
+                      <div className="row" style={{ gap: 6 }}>
+                        <BrandTag brand={r.brand} />
+                        <span>{CHANNEL_LABEL[r.channel] ?? r.channel}</span>
+                      </div>
+                      {r.shop_financial_status ? <div className="faint oq-small">{FIN_LABEL[r.shop_financial_status] ?? r.shop_financial_status}</div> : null}
+                    </td>
+                    <td>
+                      <span className={`pill ${STAGE_PILL[r.stage]}`}>{STAGE_LABEL[r.stage]}</span>
+                      <div className={`oq-small oq-age ${pending ? ageClass(m) : ''}`}>{pending ? `hace ${waitTxt(m)}` : dateTime(r.stage_since)}</div>
+                    </td>
+                    <td>
+                      {r.agency || r.tracking_code ? (
+                        <>
+                          <div>{r.agency ?? '—'}</div>
+                          <div className="faint oq-small">{[r.tracking_code, r.tracking_status].filter(Boolean).join(' · ')}</div>
+                        </>
+                      ) : r.dispatch_name ? (
+                        <span className="faint">{r.tracking_status ?? 'Pendiente'} · sin agencia</span>
+                      ) : (
+                        <span className="faint">—</span>
+                      )}
+                    </td>
+                    <td className="r">{money(r.amount, r.currency)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      {r.conversation_id ? (
+                        <Link className="oq-lead" href={`/inbox?c=${r.conversation_id}`} title="Abrir la conversación del cliente">
+                          <Icon name="msg" size="xs" />#{r.conversation_number}
+                          {r.assignee_name ? <span className="faint"> · {r.assignee_name.split(' ')[0]}</span> : null}
+                        </Link>
+                      ) : (
+                        <span className="faint">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {rows.length >= 300 ? <p className="faint oq-note">Se muestran los 300 más antiguos. Filtra por canal o busca para ver otros.</p> : null}
+        </div>
+      ) : null}
+      {open ? <OrderDrawer row={open} onClose={() => setOpen(null)} /> : null}
+    </div>
+  );
+}
+
+function KV({ rows }: { rows: Array<[string, React.ReactNode]> }) {
+  const shown = rows.filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false);
+  if (!shown.length) return null;
+  return (
+    <div className="oq-kv">
+      {shown.map(([k, v]) => (
+        <div key={k} style={{ display: 'contents' }}>
+          <span className="faint">{k}</span>
+          <span>{v}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const isUrl = (v: string) => /^https?:\/\//i.test(v);
+
+function OrderDrawer({ row, onClose }: { row: OrderQueueRow; onClose: () => void }) {
+  const d = useAsync<OrderDetail>(() => fetchOrderDetail(row.key), [row.key], null);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  const o = d.data?.odoo;
+  const sh = d.data?.shopify;
+  const ca = d.data?.cashea;
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className="drawer oq-drawer" role="dialog" aria-modal="true" aria-label={`Pedido ${orderTitle(row)}`}>
+        <div className="dh">
+          <Icon name="truck" />
+          <h3>
+            {orderTitle(row)} <span className={`pill ${STAGE_PILL[row.stage]}`}>{STAGE_LABEL[row.stage]}</span>
+          </h3>
+          {row.conversation_id ? (
+            <Link className="btn xs" href={`/inbox?c=${row.conversation_id}`}>
+              <Icon name="msg" size="xs" />
+              Conversación #{row.conversation_number}
+            </Link>
+          ) : null}
+          <button className="iconbtn" onClick={onClose} aria-label="Cerrar">
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="db">
+          <section className="oq-sec">
+            <h4>Resumen</h4>
+            <KV
+              rows={[
+                ['Cliente', row.customer_name],
+                ['Cédula / RIF', row.customer_vat],
+                ['Teléfono', row.phone],
+                ['Correo', row.email],
+                ['Canal', [CHANNEL_LABEL[row.channel] ?? row.channel, row.source].filter(Boolean).join(' · ')],
+                ['Fecha de compra', row.ordered_at ? dateTime(row.ordered_at) : null],
+                ['Monto', money(row.amount, row.currency)],
+                ['En esta etapa desde', dateTime(row.stage_since)],
+                ['Asesor del lead', row.assignee_name],
+              ]}
+            />
+          </section>
+          {d.loading ? <Loading label="Consultando Odoo, Shopify y Cashea…" /> : null}
+          {d.error ? <ErrorState compact error={d.error} onRetry={d.reload} /> : null}
+          {d.data?.errors?.length ? <ErrorState compact error={`No respondió: ${d.data.errors.join(' · ')}`} onRetry={d.reload} /> : null}
+
+          {o ? (
+            <section className="oq-sec">
+              <h4>
+                Odoo <span className="faint">· {o.name}</span>
+              </h4>
+              <KV
+                rows={[
+                  ['Estado', o.state],
+                  ['Fecha', o.date],
+                  ['Total', money(o.total, o.currency)],
+                  ['Factura', [o.invoice.status, ...o.invoice.invoices.map((i) => `${i.number} (${i.payment})`)].filter(Boolean).join(' · ')],
+                ]}
+              />
+              {o.lines.length ? (
+                <ul className="oq-lines">
+                  {o.lines.map((l, i) => (
+                    <li key={i}>
+                      <b>{fmt(l.qty)}×</b> {l.name} {l.code ? <code>{l.code}</code> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {o.dispatches.map((x) => (
+                <div key={x.name} className="oq-disp">
+                  <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                    <b>{x.name}</b>
+                    <span className={`pill ${x.shipped ? 'ok' : 'info'}`}>{x.status ?? (x.shipped ? 'Enviado' : 'Pendiente')}</span>
+                    {x.urgent ? <span className="pill bad">Urgente</span> : null}
+                    {x.trip_type && x.trip_type !== 'delivery' ? <span className="pill line">{x.trip_type === 'resend' ? 'Reenvío' : 'Retiro'}</span> : null}
+                  </div>
+                  <KV
+                    rows={[
+                      ['Agencia', [x.agency, x.category].filter(Boolean).join(' · ')],
+                      ['Guía', x.tracking_code],
+                      ['Número MRW', x.mrw_number],
+                      ['Salió', x.left_at],
+                      ['Registrado', x.date],
+                      ['Envía', x.sender],
+                      ['Pagado', x.paid ? 'Sí' : null],
+                      ['Entrega local', x.local ? 'Sí' : null],
+                      ['Motivo', x.followup_reason],
+                      ['Recibe', [x.customer, x.vat, x.phone].filter(Boolean).join(' · ')],
+                      ['Dirección', x.address],
+                      ['Mapa', x.maps_url ? <a href={x.maps_url} target="_blank" rel="noreferrer">Abrir en Google Maps</a> : null],
+                      ['Prioridad', x.priority],
+                      ['Embalaje', x.packaging],
+                      ['Vuelto', x.change],
+                      ['Observaciones', x.note],
+                      ['Etiqueta', x.label_url ? <a href={x.label_url} target="_blank" rel="noreferrer">Ver foto de la guía</a> : null],
+                    ]}
+                  />
+                </div>
+              ))}
+              {!o.dispatches.length && o.pickings.length ? (
+                <p className="faint">Sin despacho. Transferencia {o.pickings.map((p) => `${p.picking} (${p.state})`).join(', ')}.</p>
+              ) : null}
+              {!o.dispatches.length && !o.pickings.length ? <p className="faint">Todavía no tiene despacho en Odoo.</p> : null}
+            </section>
+          ) : !d.loading && row.stage === 'missing' ? (
+            <section className="oq-sec">
+              <h4>Odoo</h4>
+              <p className="faint">Este pedido de Cashea todavía no existe en Odoo.</p>
+            </section>
+          ) : null}
+
+          {sh ? (
+            <section className="oq-sec">
+              <h4>
+                Shopify <span className="faint">· {sh.name}</span>
+              </h4>
+              <KV
+                rows={[
+                  ['Pago', [FIN_LABEL[sh.financial_status ?? ''] ?? sh.financial_status, sh.gateways.join(', ')].filter(Boolean).join(' · ')],
+                  ['Total', sh.total ? money(sh.total.amount, sh.total.currency) : null],
+                  ['Envío', sh.shipping.join(' · ')],
+                  ['Dirección', sh.address],
+                  ['Creado', dateTime(sh.created_at)],
+                ]}
+              />
+              {sh.items.length ? (
+                <ul className="oq-lines">
+                  {sh.items.map((l, i) => (
+                    <li key={i}>
+                      <b>{fmt(l.qty)}×</b> {l.name} {l.sku ? <code>{l.sku}</code> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {sh.note.length ? (
+                <details className="oq-note-d">
+                  <summary>Datos del checkout ({sh.note.length})</summary>
+                  <KV rows={sh.note.map((n) => [n.key, isUrl(n.value) ? <a href={n.value} target="_blank" rel="noreferrer">Abrir</a> : n.value])} />
+                </details>
+              ) : null}
+            </section>
+          ) : null}
+
+          {ca ? (
+            <section className="oq-sec">
+              <h4>
+                Cashea <span className="faint">· {ca.order_id}</span>
+              </h4>
+              <KV
+                rows={[
+                  ['Canal', [ca.channel, ca.store].filter(Boolean).join(' · ')],
+                  ['Estado', ca.status],
+                  ['Entrega en Cashea', [ca.delivery_status, ca.delivery_type].filter(Boolean).join(' · ')],
+                  ['Monto', ca.amount != null ? money(ca.amount, 'USD') : null],
+                  ['Compra', dateTime(ca.created_at)],
+                  ['Anulada', ca.cancelled ? [ca.cancelled.by, ca.cancelled.reason, ca.cancelled.at ? dateTime(ca.cancelled.at) : null].filter(Boolean).join(' · ') : null],
+                  ['Datos de Cashea al', ca.synced_at ? dateTime(ca.synced_at) : null],
+                ]}
+              />
+              {ca.products?.length ? (
+                <ul className="oq-lines">
+                  {ca.products.map((p, i) => (
+                    <li key={i}>
+                      <b>{fmt(p.qty)}×</b> {p.name}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      </aside>
+    </div>
+  );
+}

@@ -10,6 +10,52 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 8-dic, 11:30 p. m.: WhatsApp de Cubitt VE y Casio VE ACTIVO en Kenex (0474) + Pedidos publicado
+- **Pedido de Gabriel:** Mercately detuvo sus flujos; activar WhatsApp de Cubitt VE y Casio VE, que Nova responda, revisar
+  la entrada de mensajes y leads, y publicar todo en `main`.
+- **Hecho:** cuentas `active`, bandejas `active` con `ai_mode='auto'`, cron `kenex-meta-oculto` retirado (0474); la app
+  Kenex Platform quedó suscrita también a la WABA de Casio VE. Mercately sigue suscrito a las dos WABA (sus flujos están
+  detenidos; si alguien responde desde Mercately, el cliente recibe dos voces): desuscribirlo cuando Gabriel lo confirme.
+- **Ajustes de la ruta (meta.ts):** un número que ya existe como contacto se reutiliza (antes se duplicaba por canal);
+  las reacciones no despiertan a Nova; ubicación, contacto compartido y sticker llegan como texto legible; las negritas
+  `**x**` se envían como `*x*` en WhatsApp y sin formato en Instagram.
+- **Verificado en vivo:** primera conversación real (#2029, Cubitt) a las 11:06 p. m.: «Buenos días» → Nova respondió en
+  14 s → entregado y leído.
+- **Pendiente en Meta:** nombre visible DECLINED en los dos números (siguen conectados, calidad verde, envío normal).
+- **Pedidos:** pestaña aparte «Más de 7 días» (decisión de Gabriel): la cola y sus indicadores muestran solo los últimos
+  7 días; ~1.330 pendientes viejos quedan aparte.
+
+### 8-dic, noche: módulo de Pedidos (0473) — base y funciones en producción, publicado 8-dic
+Pedido de Gabriel: una sola cola con los pedidos pendientes de Odoo, Cashea y Shopify, en tiempo real para los asesores,
+con toda la información del pedido. Decisiones (8-dic): solo pedidos en línea (almacén (0114) ONLINE); «listo» = sale con
+guía; todos los roles ven toda la cola; solo consulta (lista, enlace al lead y detalle de las plataformas).
+- **Hallazgos (solo lectura):** Odoo centraliza todo. Shopify llega completo a Odoo (136 de 136 desde el 5-dic) pero nunca
+  marca envío; el envío real está en `logistics.dispatch` (agencia, guía, Salida, seguimiento, etiqueta). Los despachos
+  existen desde el 3-nov (935 de 938 pedidos anteriores no tienen): la cola empieza ese día. Los pedidos web pagados con
+  Cashea no llevan el número de Cashea en Odoo, solo en la nota de Shopify: se cruza por ahí.
+- **0473 (aplicada):** `order_queue` (copia; etapa por trigger: falta en Odoo → por confirmar → sin despacho → en
+  preparación → enviado / entregado / devuelto / cancelado; `stage_since`), `shopify_order_refs`, `order_queue_meta`
+  (cursor, candado de corrida, aviso de tiempo real), RPCs `orders_queue`, `orders_queue_summary`, `order_queue_get`
+  (admin/supervisor/agent del país), crons `kenex-orders-sync` (cada minuto) y `kenex-orders-retention`.
+- **guardian `orders_sync` (desplegado):** pedidos y despachos de Odoo por write_date (página por id dentro de cada segundo:
+  Odoo trunca los microsegundos y una escritura masiva repetía la página), relectura de los últimos 10 min, pedidos de
+  Shopify (nota → número de Cashea, estado del pago) y pedidos de Cashea en línea que aún no están en Odoo.
+- **commerce-lookup `order_detail` (desplegado):** ficha en vivo con Odoo (estado, factura, productos, despachos con
+  dirección, notas, número MRW y foto de la guía), Shopify (pago, envío, dirección, productos, datos del checkout) y Cashea.
+- **Web (local, sin push):** `/pedidos` (menú Atención, todos los roles): indicadores por etapa con el más antiguo,
+  pestañas, canal, búsqueda en todas las etapas, enlace al lead (#conversación y asesor), ficha lateral. Se refresca sola
+  cuando el guardian termina una corrida (Realtime sobre `order_queue_meta`).
+- **Reglas de etapa ajustadas con datos reales:** el despacho manda sobre el borrador (hay borradores cuyo despacho ya
+  salió); sin despacho y Cashea «entregada» = Entregado (salió por la caja: facturado en el PdV con la transferencia
+  cancelada; 247 pedidos). Fechas de etapa = fecha del hecho en Odoo (foto de la guía, día del despacho, última
+  modificación), no la de la sincronización.
+- **Carga inicial (8-dic, 10:55 p. m.):** ~18 mil pedidos desde el 3-nov; corrida normal ~2 s por minuto. Pendientes 2.560:
+  falta en Odoo 36, por confirmar 547, sin despacho 1.096, en preparación 881; listos hoy 553.
+- **Decisión pendiente de Gabriel:** ~1.320 pendientes tienen más de 7 días (774 sin despacho, 357 borradores, 190 en
+  preparación). Muestra de los sin despacho: facturados en el PdV con la transferencia de salida cancelada y sin despacho
+  (probablemente salieron sin registrarse). ¿Se muestran en la cola, aparte o se excluyen?
+- **Para publicar:** commit + push a `main` (la base y las funciones ya están).
+
 ### 8-dic, noche: mejoras PUBLICADAS (Gabriel: «publica todo en main»)
 Aplicado en producción a las 10:15 p. m. aprox.: migraciones 0469 → 0472, funciones `stt-token` y `asistente`, prompt del asistente v2 (`scripts/asistente-setup.ts`), commit y push a `main`.
 Verificado tras 0469–0471: Pedidos · Respondida es `closed`; 0 conversaciones en etapa de cierre sin cerrar; 121 esperan asesor en VE; crons `kenex-close-quiet` y `kenex-meta-oculto` activos; encuesta a 480 min; 4 respuestas rápidas; tilde de «falló» corregida.

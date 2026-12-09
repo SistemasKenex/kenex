@@ -2,12 +2,14 @@
 // the contact. Body {contact_id, conversation_id?} → {orders: [...]}. Staff see amounts (they are logged in).
 // «Asignar orden» (0453): {action:"search", conversation_id, q} → {results} and {action:"link", conversation_id, ref}
 // → the order is looked up again in Odoo and saved with link_conversation_order (permission checked there).
+// Order queue (0473): {action:"order_detail", key} → Odoo + Shopify + Cashea of one queue order (order_detail.ts).
 import { json, preflight } from "../_shared/http.ts";
 import { odooFromEnv, type OdooCommerce, type OrderRecord, parseOrderRef } from "../_shared/odoo.ts";
 import { DbCasheaPort, ShopifyWebOrdersPort } from "../_shared/agent/ports_db.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChannelEs } from "../_shared/cashea.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
 import { DispatchLabels } from "../_shared/dispatch_label.ts";
+import { orderDetail } from "./order_detail.ts";
 
 Deno.serve(async (req) => {
   const pre = preflight(req);
@@ -19,6 +21,7 @@ Deno.serve(async (req) => {
   if (!auth?.user) return json(req, { error: "Sesión inválida" }, 401);
   const body = await req.json().catch(() => ({}));
   if (body.action === "search" || body.action === "link") return await orderLink(req, db, body);
+  if (body.action === "order_detail") return await orderDetail(req, db, body);
   const { data: contact } = await db.from("contacts").select("id,country,phone_e164,odoo_partner_id").eq("id", String(body.contact_id ?? "")).maybeSingle();
   if (!contact) return json(req, { error: "No tienes acceso a este contacto" }, 403);
   if (contact.country !== "VE") return json(req, { orders: [], note: "Este país no tiene Odoo conectado." });

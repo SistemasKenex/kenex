@@ -1,0 +1,182 @@
+'use client';
+// Cola de pedidos (0473): online orders of Odoo, Cashea and Shopify in one queue. The list comes from the local copy
+// (public.orders_queue, refreshed every minute by the guardian); the detail is read live from the three platforms by
+// the Edge Function commerce-lookup (action order_detail). Every staff role of the country sees the whole queue.
+import { supabase } from '../supabase/client';
+
+export type OrderStage = 'missing' | 'draft' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
+export type OrderStageFilter = 'pending' | 'stale' | 'shipped_today' | 'all' | OrderStage;
+
+export interface OrderQueueRow {
+  key: string;
+  brand: string | null;
+  channel: string;
+  source: string | null;
+  odoo_id: number | null;
+  odoo_name: string | null;
+  client_ref: string | null;
+  cashea_order_id: number | null;
+  customer_name: string | null;
+  customer_vat: string | null;
+  phone: string | null;
+  email: string | null;
+  amount: number | null;
+  currency: string | null;
+  ordered_at: string | null;
+  odoo_state: string | null;
+  stage: OrderStage;
+  stage_since: string;
+  dispatch_name: string | null;
+  tracking_status: string | null;
+  shipped: boolean;
+  paid: boolean | null;
+  agency: string | null;
+  tracking_code: string | null;
+  urgent: boolean;
+  delivery_address: string | null;
+  label_at: string | null;
+  followups: number;
+  shop_financial_status: string | null;
+  shop_gateways: string[] | null;
+  conversation_id: string | null;
+  conversation_number: number | null;
+  conversation_status: string | null;
+  assignee_name: string | null;
+  synced_at: string;
+}
+
+export interface OrderStageCount {
+  stage: OrderStage | 'shipped_today' | 'stale';
+  n: number;
+  oldest: string | null;
+  over_48h: number;
+}
+
+export interface OrderQueueFilters {
+  stage: OrderStageFilter;
+  brand: string | null;
+  channel: string | null;
+  q: string;
+}
+
+// The functions are newer than the generated database types.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const rpc = (fn: string, args: Record<string, unknown>) => (supabase() as any).rpc(fn, args);
+
+export async function fetchOrderQueue(country: string, f: OrderQueueFilters, limit = 300): Promise<OrderQueueRow[]> {
+  const q = f.q.trim();
+  const { data, error } = await rpc('orders_queue', {
+    p_country: country,
+    // a search looks in every stage: the advisor is usually looking for one order
+    p_stage: q ? 'all' : f.stage === 'pending' ? null : f.stage,
+    p_brand: f.brand,
+    p_channel: f.channel,
+    p_q: q || null,
+    p_limit: limit,
+  });
+  if (error) throw error;
+  return (data ?? []) as OrderQueueRow[];
+}
+
+export async function fetchOrderSummary(country: string, brand: string | null, channel: string | null): Promise<OrderStageCount[]> {
+  const { data, error } = await rpc('orders_queue_summary', { p_country: country, p_brand: brand, p_channel: channel });
+  if (error) throw error;
+  return ((data ?? []) as OrderStageCount[]).map((r) => ({ ...r, n: Number(r.n), over_48h: Number(r.over_48h) }));
+}
+
+export interface OrderQueueMeta {
+  synced_at: string | null;
+  last_error: string | null;
+}
+export async function fetchOrderQueueMeta(country: string): Promise<OrderQueueMeta | null> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase() as any).from('order_queue_meta').select('synced_at,last_error').eq('country', country).maybeSingle();
+  if (error) throw error;
+  return (data ?? null) as OrderQueueMeta | null;
+}
+
+// ---------- detail (live) ----------
+export interface OdooDispatchDetail {
+  name: string;
+  date: string | null;
+  left_at: string | null;
+  agency: string | null;
+  category: string | null;
+  tracking_code: string | null;
+  mrw_number: string | null;
+  status: string | null;
+  shipped: boolean;
+  label_url: string | null;
+  trip_type: string | null;
+  followup_reason: string | null;
+  urgent: boolean;
+  paid: boolean;
+  local: boolean;
+  sender: string | null;
+  customer: string | null;
+  phone: string | null;
+  vat: string | null;
+  address: string | null;
+  maps_url: string | null;
+  note: string | null;
+  packaging: string | null;
+  priority: string | null;
+  change: string | null;
+}
+export interface OrderDetail {
+  order: OrderQueueRow & Record<string, unknown>;
+  odoo: {
+    name: string;
+    ref: string;
+    state: string;
+    date: string | null;
+    customer: string | null;
+    total: number;
+    currency: string | null;
+    invoice: { status: string; invoices: Array<{ number: string; date: string | null; payment: string }> };
+    lines: Array<{ code: string | null; name: string; qty: number }>;
+    dispatches: OdooDispatchDetail[];
+    pickings: Array<{ picking: string; state: string; scheduledDate: string | null; doneDate: string | null }>;
+  } | null;
+  shopify: {
+    name: string;
+    store: string;
+    created_at: string;
+    financial_status: string | null;
+    fulfillment_status: string | null;
+    gateways: string[];
+    total: { amount: number; currency: string } | null;
+    shipping: string[];
+    address: string | null;
+    items: Array<{ name: string; sku: string | null; qty: number }>;
+    note: Array<{ key: string; value: string }>;
+  } | null;
+  cashea: {
+    order_id: number;
+    brand: string;
+    created_at: string;
+    channel: string | null;
+    store: string | null;
+    status: string | null;
+    delivery_status: string | null;
+    delivery_type: string | null;
+    amount: number | null;
+    products: Array<{ name: string; qty: number }> | null;
+    synced_at: string | null;
+    cancelled: { by: string | null; reason: string | null; at: string | null } | null;
+  } | null;
+  errors: string[];
+}
+
+export async function fetchOrderDetail(key: string): Promise<OrderDetail> {
+  const { data, error } = await supabase().functions.invoke('commerce-lookup', { body: { action: 'order_detail', key } });
+  if (error) {
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx instanceof Response) {
+      const j = (await ctx.json().catch(() => null)) as { error?: string } | null;
+      if (j?.error) throw new Error(j.error);
+    }
+    throw error;
+  }
+  return data as OrderDetail;
+}

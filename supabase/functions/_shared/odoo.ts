@@ -372,6 +372,11 @@ export class OdooCommerce {
   private cache = new TtlCache<unknown>(1000);
   constructor(private odoo: OdooReadOnlyClient) {}
 
+  /** The read-only client underneath (bulk reads such as the order queue sync). */
+  get client(): OdooReadOnlyClient {
+    return this.odoo;
+  }
+
   private cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
     return this.cache.getOrLoad(key, ttlMs, load) as Promise<T>;
   }

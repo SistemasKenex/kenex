@@ -53,7 +53,7 @@ export function EncuestasView() {
         <div>
           <h2>Encuestas de satisfacción</h2>
           <p>
-            Cuando una conversación se cierra (ganada, perdida, respondida, resuelta o cerrada) y lleva 10 minutos sin mensajes, el cliente recibe la pregunta «¿Qué tan probable es que nos recomiendes?», de 0 a 10, con un comentario opcional. Máximo una por cliente cada 7 días.
+            Cuando una conversación se cierra (ganada, perdida, respondida, resuelta o cerrada) y pasan 8 horas sin que el cliente vuelva a escribir, recibe la pregunta «¿Qué tan probable es que nos recomiendes?», de 0 a 10, con un comentario opcional. Si el cliente ya respondió una encuesta, no se le vuelve a enviar.
           </p>
         </div>
         <button className="iconbtn" onClick={reload} aria-label="Actualizar encuestas">
