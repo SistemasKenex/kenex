@@ -57,7 +57,9 @@ const guardarLS = (k: string, v: string | null) => {
 
 export function Asistente() {
   const s = useSession();
-  if (s.status !== 'ready' || !s.can('configuracion', 'edit') || !s.userId) return null;
+  // 0518: admins (configuración) and the Almacén role; the server decides with asistente_puede()
+  const almacen = s.status === 'ready' && s.can('almacen', 'edit') && !s.can('conversaciones', 'view');
+  if (s.status !== 'ready' || !(s.can('configuracion', 'edit') || almacen) || !s.userId) return null;
   return <Widget userId={s.userId} />;
 }
 
