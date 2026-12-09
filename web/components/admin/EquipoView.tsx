@@ -33,21 +33,54 @@ export function presenceOf(m: TeamMember, now: number): 'online' | 'away' | 'off
 export const PRESENCE_LABEL = { online: 'En línea', away: 'Ausente', offline: 'Desconectado' } as const;
 export const PRESENCE_PILL = { online: 'ok', away: 'warn', offline: '' } as const;
 
+type SortKey = 'name' | 'status' | 'load' | 'queues';
+const PRESENCE_RANK = { online: 2, away: 1, offline: 0 } as const;
+const ROLE_ORDER = ['admin', 'supervisor', 'agent', 'campaigns'];
+
+/** Sortable header: first click on a column sorts it descending (numbers) or A→Z (text); next click flips it. */
+function SortTh({ k, label, sort, onSort, right }: { k: SortKey; label: string; sort: { key: SortKey; dir: 'asc' | 'desc' }; onSort: (k: SortKey) => void; right?: boolean }) {
+  const on = sort.key === k;
+  return (
+    <th aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} style={right ? { textAlign: 'right' } : undefined}>
+      <button type="button" className={`th-sort ${on ? 'on' : ''}`} onClick={() => onSort(k)} title="Ordenar">
+        {label}
+        <Icon name={on ? (sort.dir === 'asc' ? 'up' : 'down') : 'sort'} size="xs" />
+      </button>
+    </th>
+  );
+}
+
 export function EquipoView() {
   const s = useSession();
   const now = useNow(30000);
   const queues = useAsync(() => fetchQueues(s.country), [s.country], []);
   const team = useAsync(() => fetchTeam(s.country), [s.country], []);
-  const events = useAsync(() => fetchAssignmentEvents(s.country, 40), [s.country], []);
+  // click on someone in «Equipo en vivo» → only their assignments
+  const [who, setWho] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'load', dir: 'desc' });
+  const onSort = (k: SortKey) => setSort((x) => (x.key === k ? { key: k, dir: x.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'name' ? 'asc' : 'desc' }));
+  const events = useAsync(() => fetchAssignmentEvents(s.country, who ? 60 : 40, who), [s.country, who], []);
   const rt = useRealtime<AssignmentEvent & Record<string, unknown>>('equipo-events', [{ table: 'assignment_events', event: 'INSERT', filter: `country=eq.${s.country}` }], (p) => {
     const row = p.new as AssignmentEvent;
-    if (row?.id) events.setData((xs) => [row, ...(xs ?? []).filter((x) => x.id !== row.id)].slice(0, 60));
+    if (row?.id && (!who || row.user_id === who)) events.setData((xs) => [row, ...(xs ?? []).filter((x) => x.id !== row.id)].slice(0, 60));
     team.reload();
   });
   const names = useNames((events.data ?? []).flatMap((e) => [e.user_id, e.actor_id]), s.country);
   const queueName = useMemo(() => new Map((queues.data ?? []).map((q) => [q.id, q.name])), [queues.data]);
   const people = (team.data ?? []).filter((m) => m.memberships.some((x) => x.role !== 'campaigns'));
   const online = people.filter((m) => presenceOf(m, now) === 'online').length;
+  const qNames = (m: TeamMember) => m.queues.filter((x) => x.active).map((x) => queueName.get(x.queue_id) ?? '—');
+  const sorted = [...people].sort((a, b) => {
+    const nameA = (a.profile.full_name ?? a.profile.email ?? '').toLocaleLowerCase('es');
+    const nameB = (b.profile.full_name ?? b.profile.email ?? '').toLocaleLowerCase('es');
+    let d = 0;
+    if (sort.key === 'name') d = nameA.localeCompare(nameB, 'es');
+    else if (sort.key === 'status') d = PRESENCE_RANK[presenceOf(a, now)] - PRESENCE_RANK[presenceOf(b, now)] || (a.presence?.last_seen_at ?? '').localeCompare(b.presence?.last_seen_at ?? '');
+    else if (sort.key === 'load') d = (a.load ?? 0) - (b.load ?? 0);
+    else d = qNames(a).length - qNames(b).length || qNames(a).join(', ').localeCompare(qNames(b).join(', '), 'es');
+    return (sort.dir === 'asc' ? d : -d) || nameA.localeCompare(nameB, 'es');
+  });
+  const whoName = who ? (people.find((m) => m.profile.id === who)?.profile.full_name ?? names(who) ?? 'Asesor') : null;
 
   return (
     <div className="page" style={{ maxWidth: 'none' }}>
@@ -86,20 +119,34 @@ export function EquipoView() {
               <table className="t mcards">
                 <thead>
                   <tr>
-                    <th>Persona</th>
-                    <th>Estado</th>
-                    <th style={{ textAlign: 'right' }}>Carga</th>
-                    <th>Colas</th>
+                    <SortTh k="name" label="Persona" sort={sort} onSort={onSort} />
+                    <SortTh k="status" label="Estado" sort={sort} onSort={onSort} />
+                    <SortTh k="load" label="Carga" sort={sort} onSort={onSort} right />
+                    <SortTh k="queues" label="Colas" sort={sort} onSort={onSort} />
                   </tr>
                 </thead>
                 <tbody>
-                  {people.map((m) => {
+                  {sorted.map((m) => {
                     const st = presenceOf(m, now);
                     const cap = Math.max(...m.memberships.map((x) => x.max_concurrent ?? 0), 0);
-                    const role = m.memberships.map((x) => x.role).sort((a, b) => ['admin', 'supervisor', 'agent', 'campaigns'].indexOf(a) - ['admin', 'supervisor', 'agent', 'campaigns'].indexOf(b))[0];
-                    const qs = m.queues.filter((x) => x.active);
+                    const role = m.memberships.map((x) => x.role).sort((a, b) => ROLE_ORDER.indexOf(a) - ROLE_ORDER.indexOf(b))[0];
+                    const qs = qNames(m);
+                    const on = who === m.profile.id;
                     return (
-                      <tr key={m.profile.id}>
+                      <tr
+                        key={m.profile.id}
+                        className={`eq-row ${on ? 'on' : ''}`}
+                        aria-selected={on}
+                        tabIndex={0}
+                        title={on ? 'Quitar el filtro de asignaciones' : 'Ver solo las asignaciones de esta persona'}
+                        onClick={() => setWho(on ? null : m.profile.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setWho(on ? null : m.profile.id);
+                          }
+                        }}
+                      >
                         <td>
                           <div className="row" style={{ gap: 8 }}>
                             <Avatar name={m.profile.full_name ?? m.profile.email} size="sm" />
@@ -117,7 +164,7 @@ export function EquipoView() {
                           <b>{fmt(m.load)}</b>
                           <span className="faint"> / {fmt(cap)}</span>
                         </td>
-                        <td data-label="Colas" style={{ fontSize: 12 }}>{qs.length ? qs.map((x) => queueName.get(x.queue_id) ?? '—').join(', ') : <span className="faint">Ninguna</span>}</td>
+                        <td data-label="Colas" style={{ fontSize: 12 }}>{qs.length ? qs.join(', ') : <span className="faint">Ninguna</span>}</td>
                       </tr>
                     );
                   })}
@@ -131,11 +178,23 @@ export function EquipoView() {
         </section>
         <section className="card">
           <div className="card-h">
-            <h3>Asignaciones</h3>
+            <h3 style={{ flex: 1 }}>Asignaciones</h3>
+            {who ? (
+              <span className="pill info eq-who">
+                de {whoName}
+                <button type="button" className="iconbtn" onClick={() => setWho(null)} aria-label="Ver las de todo el equipo">
+                  <Icon name="x" size="xs" />
+                </button>
+              </span>
+            ) : (
+              <span className="faint" style={{ fontSize: 12 }}>
+                Todo el equipo · toca a alguien para filtrar
+              </span>
+            )}
           </div>
           {events.error ? <ErrorState error={`No se pudieron cargar las asignaciones: ${events.error}`} onRetry={events.reload} /> : null}
           {events.loading && !events.data ? <SkeletonRows n={5} h={40} /> : null}
-          {!events.loading && !events.error && !(events.data ?? []).length ? <Empty icon="swap" title="Sin asignaciones todavía" /> : null}
+          {!events.loading && !events.error && !(events.data ?? []).length ? <Empty icon="swap" title={who ? `${whoName} no tiene asignaciones registradas` : 'Sin asignaciones todavía'} /> : null}
           <div style={{ padding: '0 12px 12px' }}>
             {(events.data ?? []).map((e) => (
               <div key={e.id} style={{ padding: '8px 4px', borderTop: '1px solid var(--line-2)', fontSize: 12.5 }}>

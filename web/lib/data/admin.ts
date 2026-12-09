@@ -247,8 +247,10 @@ export async function fetchTeam(country: string, includeInactive = false): Promi
     }))
     .sort((a, b) => (a.profile.full_name ?? '').localeCompare(b.profile.full_name ?? ''));
 }
-export async function fetchAssignmentEvents(country: string, limit = 30): Promise<AssignmentEvent[]> {
-  const { data, error } = await supabase().from('assignment_events').select('*').eq('country', country).order('created_at', { ascending: false }).limit(limit);
+export async function fetchAssignmentEvents(country: string, limit = 30, userId?: string | null): Promise<AssignmentEvent[]> {
+  let q = supabase().from('assignment_events').select('*').eq('country', country);
+  if (userId) q = q.eq('user_id', userId);
+  const { data, error } = await q.order('created_at', { ascending: false }).limit(limit);
   if (error) throw error;
   return (data ?? []) as AssignmentEvent[];
 }
