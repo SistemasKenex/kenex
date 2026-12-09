@@ -265,6 +265,34 @@ export function InboxView() {
   const live = rt === 'live' && (rtList === 'live' || !listTopics.length);
   const rtErr = rt === 'error' || rtList === 'error';
 
+  // Advisors (Gabriel, 9-dic): a conversation a supervisor took away from another screen never sends this person its
+  // UPDATE (RLS). Every 30 s re-read the rows on screen and drop the ones that left this view or are no longer visible.
+  const itemsRef = useRef(list.items);
+  useEffect(() => {
+    itemsRef.current = list.items;
+  }, [list.items]);
+  useEffect(() => {
+    if (s.canSupervise || s.status !== 'ready') return;
+    const t = setInterval(async () => {
+      if (document.hidden) return;
+      const ids = itemsRef.current.slice(0, 200).map((x) => x.id);
+      if (!ids.length) return;
+      const { data, error } = await supabase().from('conversations').select('id, assignee_user_id, status, brand, handled_by').in('id', ids);
+      if (error || !data) return;
+      const fresh = new Map(data.map((r) => [r.id as string, r]));
+      const gone = new Set(
+        itemsRef.current.filter((x) => ids.includes(x.id) && (!fresh.has(x.id) || !matches({ ...x, ...(fresh.get(x.id) as Partial<ConversationListItem>) }, filters))).map((x) => x.id),
+      );
+      if (!gone.size) return;
+      list.setItems((items) => items.filter((x) => !gone.has(x.id)));
+      setSel((cur) => (cur && gone.has(cur) ? null : cur));
+      setSelConv((c) => (c && gone.has(c.id) ? null : c));
+      counts.reload();
+    }, 30000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- list/counts are stable handles; filters decide the view
+  }, [s.canSupervise, s.status, filters]);
+
   const selectConv = (id: string) => {
     setSel(id);
     setMOpen(true);
