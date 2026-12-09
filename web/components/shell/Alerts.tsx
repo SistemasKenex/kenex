@@ -4,6 +4,8 @@
 // superior solo para admin y supervisión; se refresca cada minuto. Opcional: aviso del navegador cuando aparece un caso nuevo.
 // Vigilante (0459, Gabriel 7-dic): mensajes sin respuesta, bloqueos de Nova, conversaciones cerradas sin contestar y
 // problemas que encontró la auditoría con IA; cada uno con su motivo y «Marcar revisada».
+// Asesor (0496, Gabriel 9-dic): el mismo chip, solo con las alertas de las conversaciones que tiene asignadas; sin
+// «Marcar revisada» (eso queda para admin y supervisión).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -39,7 +41,8 @@ const detailText = (x: AlertItem) =>
 export function AlertsWidget() {
   const s = useSession();
   const router = useRouter();
-  const enabled = s.status === 'ready' && s.can('alertas');
+  const enabled = s.status === 'ready' && (s.can('alertas') || s.can('conversaciones', 'edit'));
+  const mine = !s.can('alertas');
   const [snap, setSnap] = useState<AlertsSnapshot | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState(false);
@@ -88,19 +91,31 @@ export function AlertsWidget() {
         className={`fxbtn alertbtn ${tone}`}
         onClick={() => setOpen(true)}
         data-testid="alerts"
-        aria-label="Alertas de atención"
-        title={items.length ? `${fmt(nSla)} con el SLA vencido · ${fmt(nUn)} sin asignar · ${fmt(nVig)} del vigilante` : err ? `Alertas: ${err}` : 'Sin alertas: nadie espera más del SLA, no hay conversaciones sin asignar y el vigilante no encontró problemas'}
+        aria-label={mine ? 'Alertas de tus conversaciones' : 'Alertas de atención'}
+        title={
+          mine
+            ? items.length
+              ? `${fmt(nSla)} de tus conversaciones con el SLA vencido · ${fmt(nVig)} del vigilante`
+              : err
+                ? `Alertas: ${err}`
+                : 'Sin alertas en tus conversaciones asignadas'
+            : items.length
+              ? `${fmt(nSla)} con el SLA vencido · ${fmt(nUn)} sin asignar · ${fmt(nVig)} del vigilante`
+              : err
+                ? `Alertas: ${err}`
+                : 'Sin alertas: nadie espera más del SLA, no hay conversaciones sin asignar y el vigilante no encontró problemas'
+        }
       >
         <Icon name={items.length ? 'alert' : 'bell'} size="xs" />
         <span className="k">Alertas</span>
         <span className="v">{snap ? fmt(items.length) : '…'}</span>
       </button>
-      {open ? <AlertsDialog snap={snap} err={err} reload={load} onClose={() => setOpen(false)} /> : null}
+      {open ? <AlertsDialog snap={snap} err={err} reload={load} onClose={() => setOpen(false)} mine={mine} canReview={s.can('alertas', 'edit')} /> : null}
     </>
   );
 }
 
-function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | null; err: string; reload: () => void; onClose: () => void }) {
+function AlertsDialog({ snap, err, reload, onClose, mine, canReview }: { snap: AlertsSnapshot | null; err: string; reload: () => void; onClose: () => void; mine: boolean; canReview: boolean }) {
   const toast = useToast();
   const supported = typeof Notification !== 'undefined';
   const [notify, setNotify] = useState(() => supported && Notification.permission === 'granted' && localStorage.getItem(NOTIFY_KEY) === '1');
@@ -130,7 +145,7 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
     }
   }
   return (
-    <Modal title="Alertas de atención" onClose={onClose} width={640}>
+    <Modal title={mine ? 'Alertas de tus conversaciones' : 'Alertas de atención'} onClose={onClose} width={640}>
       {err ? <ErrorState compact error={err} onRetry={reload} /> : null}
       {!snap && !err ? <Loading inline /> : null}
       {snap ? (
@@ -141,7 +156,7 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
                 <tr>
                   <th>Alerta</th>
                   <th>Conversación</th>
-                  <th>Asesor</th>
+                  {mine ? null : <th>Asesor</th>}
                   <th className="r">Esperando</th>
                 </tr>
               </thead>
@@ -155,11 +170,13 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
                         <div style={{ fontSize: 11.5, marginTop: 3 }}>
                           {detailText(x)}
                           {x.event_action === 'traspaso' ? <span className="faint"> Se pasó a una persona.</span> : null}
-                          <div>
-                            <button type="button" className="btn sm ghost" style={{ marginTop: 4 }} onClick={() => review(x)}>
-                              Marcar revisada
-                            </button>
-                          </div>
+                          {canReview ? (
+                            <div>
+                              <button type="button" className="btn sm ghost" style={{ marginTop: 4 }} onClick={() => review(x)}>
+                                Marcar revisada
+                              </button>
+                            </div>
+                          ) : null}
                         </div>
                       ) : null}
                     </td>
@@ -171,7 +188,7 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
                         {[x.channel ? CHANNEL_LABEL[x.channel] : null, x.brand ? brandLabel(x.brand) : null].filter(Boolean).join(' · ')}
                       </div>
                     </td>
-                    <td>{x.assignee ?? <span className="faint">Nadie</span>}</td>
+                    {mine ? null : <td>{x.assignee ?? <span className="faint">Nadie</span>}</td>}
                     <td className="r tnum">{x.awaiting || x.kind !== 'sla' ? wait(x.wait_s) : '—'}</td>
                   </tr>
                 ))}
@@ -180,7 +197,9 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
           </div>
         ) : (
           <div className="faint" style={{ padding: '14px 4px' }}>
-            Todo en orden: nadie espera más del SLA, no hay conversaciones sin asignar y el vigilante no encontró problemas.
+            {mine
+              ? 'Todo en orden en tus conversaciones asignadas: ninguna espera más del SLA y el vigilante no encontró problemas.'
+              : 'Todo en orden: nadie espera más del SLA, no hay conversaciones sin asignar y el vigilante no encontró problemas.'}
           </div>
         )
       ) : null}
@@ -189,8 +208,7 @@ function AlertsDialog({ snap, err, reload, onClose }: { snap: AlertsSnapshot | n
           <Icon name="bell" size="sm" /> {notify ? 'Dejar de avisarme en el navegador' : 'Avisarme en el navegador'}
         </button>
         <span className="faint" style={{ fontSize: 11.5, flex: 1, minWidth: 200 }}>
-          Se revisa cada minuto. SLA vencido: el cliente espera respuesta de una persona más allá del SLA de su bandeja. Sin asignar: pasó a una persona y
-          nadie la tiene. Vigilante: revisa cada conversación a los 3 min (mensajes sin respuesta, bloqueos de Nova, cerradas sin contestar y la revisión
+          Se revisa cada minuto. SLA vencido: el cliente espera respuesta de una persona más allá del SLA de su bandeja.{mine ? '' : ' Sin asignar: pasó a una persona y nadie la tiene.'} Vigilante: revisa cada conversación a los 3 min (mensajes sin respuesta, bloqueos de Nova, cerradas sin contestar y la revisión
           con IA de las respuestas con riesgo); primero reintenta con Nova y, si no se resuelve, la pasa a una persona.
         </span>
       </div>

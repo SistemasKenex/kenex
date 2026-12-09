@@ -968,5 +968,7 @@ export interface AlertItem {
 }
 export interface AlertsSnapshot {
   at: string;
+  /** 'mine' = advisor: only the conversations assigned to them (0496) */
+  scope?: 'all' | 'mine';
   items: AlertItem[];
 }
