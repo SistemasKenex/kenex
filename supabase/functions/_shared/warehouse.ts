@@ -26,6 +26,10 @@ const DISPATCH_LABELS: Record<string, string> = {
   paid: "Pagado", address: "Dirección de entrega", phone: "Teléfono", customer: "Cliente", vat: "Cédula / RIF", note: "Observaciones",
   packaging: "Instrucciones de embalaje", priority: "Prioridad", urgent: "Urgente", trip: "Movimiento", followup: "Motivo de retiro/reenvío",
   change: "Vuelto", local: "Entrega local", brand: "Marca",
+  // 0524 (Gabriel, 9-dic: «mapea todos los campos del despacho»): every editable field of logistics.dispatch
+  date: "Fecha", email: "Correo", contact: "Contacto", picking: "Transferencia", origin: "Despacho original", maps: "Google Maps",
+  location: "Ubicación (lat, long)", agency_check: "Agencia por validar", archived: "Archivado", department: "Departamento",
+  seller: "Vendedor / Envía", label_at: "Térmica cargada el",
 };
 const yesNo = (v: unknown) => (v ? "Sí" : "No");
 
@@ -34,7 +38,10 @@ const DISPATCH_FIELDS = [
   "name", "sale_order_id", "agency_id", "category_id", "tracking_code", "tracking_status_id", "shipped", "paid", "delivery_address", "phone",
   "customer_name", "customer_vat", "note", "packaging_instructions", "priority_note", "urgent", "trip_type", "followup_reason_id", "change_note",
   "is_local", "brand",
+  "date", "email", "partner_id", "picking_id", "origin_dispatch_id", "maps_url", "latitude", "longitude", "agency_autofilled", "active",
+  "department", "user_id", "label_image_date",
 ];
+const coord = (v: unknown) => (typeof v === "number" && v !== 0 ? v.toFixed(5) : "");
 
 // line text per line id, reading in chunks of 50 (the read-only client's cap)
 async function readLines(odoo: OdooReadOnlyClient, ids: number[]): Promise<Map<number, string>> {
@@ -67,6 +74,10 @@ function dispatchSnap(d: Record<string, any>, id: number): { snap: Snap; ref: st
       customer: d.customer_name || "", vat: d.customer_vat || "", note: d.note || "", packaging: d.packaging_instructions || "",
       priority: d.priority_note || "", urgent: yesNo(d.urgent), trip: d.trip_type ? String(d.trip_type) : "", followup: name(d.followup_reason_id),
       change: d.change_note || "", local: yesNo(d.is_local), brand: d.brand ? String(d.brand) : "",
+      date: d.date || "", email: d.email || "", contact: name(d.partner_id), picking: name(d.picking_id), origin: name(d.origin_dispatch_id),
+      maps: d.maps_url || "", location: coord(d.latitude) || coord(d.longitude) ? `${coord(d.latitude)}, ${coord(d.longitude)}` : "",
+      agency_check: yesNo(d.agency_autofilled), archived: d.active === false ? "Sí" : "No", department: d.department ? String(d.department) : "",
+      seller: name(d.user_id), label_at: d.label_image_date ? odooUtcIso(String(d.label_image_date)) ?? String(d.label_image_date) : "",
     },
   };
 }
@@ -107,7 +118,7 @@ function diff(before: Snap | null, after: Snap, labels: Record<string, string>) 
   const out: { field: string; label: string; before: string | null; after: string }[] = [];
   for (const k of Object.keys(labels)) {
     const a = after[k] ?? "";
-    if (!before) continue;
+    if (!before || !(k in before)) continue; // 0524: a field added after the snapshot was taken is not a change
     const b = before[k] ?? "";
     if (a !== b) out.push({ field: k, label: labels[k], before: b, after: a });
   }
@@ -141,6 +152,23 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
     const k = `${m.model}:${m.res_id}`;
     groups.set(k, [...(groups.get(k) ?? []), m]);
   }
+  // 0524: Odoo only writes a chatter message for tracked fields; Prioridad, Observaciones, Vuelto… change silently. So
+  // also read the dispatches those users wrote since the last pass (write_date), and diff them against the snapshot.
+  const writers = new Map<string, string>();
+  let writeCursor: string | null = st.last_dispatch_write ?? null;
+  if (models.includes("logistics.dispatch")) {
+    const since = writeCursor ? new Date(new Date(writeCursor).getTime() - 1000).toISOString().slice(0, 19).replace("T", " ")
+      : new Date(Date.now() - 5 * 60_000).toISOString().slice(0, 19).replace("T", " ");
+    const ds = await odoo.searchRead<{ id: number; write_date: string; write_uid: M2O }>("logistics.dispatch",
+      [["write_date", ">=", since], ["write_uid.partner_id", "in", partners]], ["id", "write_date", "write_uid"], 50, "write_date asc");
+    for (const d of ds) {
+      const k = `logistics.dispatch:${d.id}`;
+      if (!groups.has(k)) groups.set(k, []);
+      writers.set(k, name(d.write_uid));
+      const at = odooUtcIso(d.write_date);
+      if (at && (!writeCursor || at > writeCursor)) writeCursor = at;
+    }
+  }
   let created = 0, merged = 0, skipped = 0, lastDone = Number(st.last_message_id);
   const preview: unknown[] = [];
   let broke = false;
@@ -148,7 +176,7 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
     if (Date.now() - t0 > (opts.budgetMs ?? 60_000)) { broke = true; break; }
     const [model, rid] = k.split(":");
     const resId = Number(rid);
-    const author = [...new Set(ms.map((m) => name(m.author_id)))].join(", ");
+    const author = [...new Set(ms.map((m) => name(m.author_id)))].join(", ") || writers.get(k) || "";
     const texts = ms.map((m) => ({ at: odooUtcIso(m.date), author: name(m.author_id), text: stripHtml(String(m.body || "")) })).filter((n) => n.text);
     const createdHint = texts.some((n) => /\b(cread[oa]|created)\b/i.test(n.text));
     const before = await rpc<Snap | null>("motor_warehouse_snapshot", { p_model: model, p_res_id: resId });
@@ -173,7 +201,7 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
     if (!before || !changes.length) {
       if (!opts.dryRun) await rpc("motor_warehouse_snapshot_set", { p_model: model, p_res_id: resId, p_data: snap });
       skipped++;
-      lastDone = Math.max(lastDone, ...ms.map((m) => m.id));
+      lastDone = Math.max(lastDone, 0, ...ms.map((m) => m.id));
       continue;
     }
     void createdHint;
@@ -194,10 +222,13 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
       const r = await rpc<{ created: boolean }>("motor_warehouse_odoo_upsert", { p });
       if (r.created) created++; else merged++;
     }
-    lastDone = Math.max(lastDone, ...ms.map((m) => m.id));
+    lastDone = Math.max(lastDone, 0, ...ms.map((m) => m.id));
+  }
+  if (!broke && !opts.dryRun && writeCursor && writeCursor !== (st.last_dispatch_write ?? null)) {
+    await rpc("motor_warehouse_write_cursor", { p_country: country, p_at: writeCursor });
   }
   // a full pass (documents that no longer exist included) moves the cursor past everything read
   if (!broke && msgs.length) lastDone = Math.max(lastDone, ...msgs.map((m) => m.id));
   if (!opts.dryRun && lastDone > Number(st.last_message_id)) await rpc("motor_warehouse_cursor", { p_country: country, p_last: lastDone });
-  return { messages: msgs.length, documents: groups.size, created, merged, skipped, cursor: lastDone, ms: Date.now() - t0, ...(opts.dryRun ? { preview } : {}) };
+  return { messages: msgs.length, written: writers.size, documents: groups.size, created, merged, skipped, cursor: lastDone, ms: Date.now() - t0, ...(opts.dryRun ? { preview } : {}) };
 }
