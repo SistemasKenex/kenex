@@ -201,18 +201,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const perms: Perms | null = status === 'preview' ? allPerms() : permState?.country === country ? permState.perms : null;
   const can = useCallback((module: string, action: PermAction = 'view') => !!perms?.[module]?.[action], [perms]);
 
-  // Presence heartbeat every 30 s (PLAN §5b.2). Requires RLS: user can upsert their own user_presence row.
+  // Presence heartbeat every 30 s (PLAN §5b.2). 0523: the status lives in the database. The beat only refreshes
+  // last_seen_at and reads the stored status back, so «Ausente» survives a reload or a second tab; only setPresence
+  // (the advisor's own choice) changes it.
   useEffect(() => {
     if (status !== 'ready' || !userId) return;
     const beat = () =>
       supabase()
-        .from('user_presence')
-        .upsert({ user_id: userId, status: presence, last_seen_at: new Date().toISOString() })
-        .then(() => undefined);
+        .rpc('presence_beat' as never)
+        .then(({ data }) => {
+          if (data === 'online' || data === 'away') setPresenceState(data);
+        });
     beat();
     const t = setInterval(beat, 30000);
     return () => clearInterval(t);
-  }, [status, userId, presence]);
+  }, [status, userId]);
+  const setPresence = useCallback((p: PresenceStatus) => {
+    setPresenceState(p);
+    void supabase().rpc('presence_set' as never, { p_status: p } as never);
+  }, []);
 
   const setCountry = useCallback((c: string) => {
     setCountryState(c);
@@ -225,7 +232,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     if (SUPABASE_CONFIGURED) {
       try {
-        if (userId) await supabase().from('user_presence').upsert({ user_id: userId, status: 'offline', last_seen_at: new Date().toISOString() });
+        if (userId) await supabase().rpc('presence_sign_out' as never);
       } catch {
         /* best effort */
       }
@@ -258,7 +265,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     isAdmin: can('configuracion', 'edit'),
     canSupervise: can('conversaciones', 'see_others'),
     presence,
-    setPresence: setPresenceState,
+    setPresence,
     signOut,
     reload: () => setTick((t) => t + 1),
   };
