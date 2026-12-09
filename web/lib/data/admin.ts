@@ -271,7 +271,7 @@ export async function globalSearch(country: string, q: string, limit = 10, filte
   const { data, error } = await supabase().rpc('search', { p_q: q, p_filters: { country, ...filters }, p_limit: limit });
   if (error) throw error;
   const r = (data ?? {}) as Partial<SearchResult>;
-  return { query: r.query ?? q, contacts: r.contacts ?? [], conversations: r.conversations ?? [], messages: r.messages ?? [], products: r.products ?? [] };
+  return { query: r.query ?? q, contacts: r.contacts ?? [], conversations: r.conversations ?? [], messages: r.messages ?? [], products: r.products ?? [], orders: r.orders ?? [] };
 }
 
 // ---------- Round-robin widget (0437) ----------

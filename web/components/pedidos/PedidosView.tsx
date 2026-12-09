@@ -4,9 +4,11 @@
 // when it leaves with a guide (Enviado). Read only: the list, the link to the customer's conversation and the detail of
 // the three platforms. Data: lib/data/orders.ts (0473).
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
-import { BrandTag, Empty, ErrorState, Loading } from '../ui';
+import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
+import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { useSession } from '@/lib/session';
 import { useAsync, useDebounced, useNow } from '@/lib/hooks';
 import { useRealtime } from '@/lib/realtime';
@@ -14,6 +16,7 @@ import { dateTime, fmt, minutesSince, waitTxt } from '@/lib/format';
 import {
   fetchOrderDetail,
   fetchOrderQueue,
+  fetchOrderQueueAll,
   fetchOrderQueueMeta,
   fetchOrderSummary,
   type OrderDetail,
@@ -91,6 +94,12 @@ export function PedidosView() {
   const [channel, setChannel] = useState<string>('');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 350);
+  // ⌘K opens /pedidos?q=<order>: the search box takes it (also when already on this page)
+  const urlQ = useSearchParams().get('q');
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync the box with the link that opened the page
+    if (urlQ) setQ(urlQ);
+  }, [urlQ]);
   const [open, setOpen] = useState<OrderQueueRow | null>(null);
   const brand = s.brand === 'all' ? null : s.brand;
 
@@ -124,6 +133,22 @@ export function PedidosView() {
   const pendingTotal = PENDING.reduce((a, k) => a + (counts.get(k)?.n ?? 0), 0);
   const late = PENDING.reduce((a, k) => a + (counts.get(k)?.over_48h ?? 0), 0);
   const rows = list.data ?? [];
+  const toast = useToast();
+  const [exporting, setExporting] = useState<number | null>(null);
+  const exportXlsx = async () => {
+    if (exporting != null) return;
+    setExporting(0);
+    try {
+      const all = await fetchOrderQueueAll(s.country, { stage, brand, channel: channel || null, q: dq }, setExporting);
+      const tab = dq ? 'busqueda' : (TABS.find((t) => t.key === stage)?.label ?? stage);
+      downloadBlob(buildXlsx([ordersSheet(all)]), `kenex-pedidos-${s.country}-${slug(tab)}${brand ? `-${brand}` : ''}${channel ? `-${channel}` : ''}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+      toast(`Listo: ${fmt(all.length)} pedidos en Excel`);
+    } catch (e) {
+      toast(`No se pudo exportar: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setExporting(null);
+    }
+  };
   const syncAge = meta.data?.synced_at ? minutesSince(meta.data.synced_at, now) : null;
 
   return (
@@ -198,6 +223,10 @@ export function PedidosView() {
             </option>
           ))}
         </select>
+        <button className="btn sm" onClick={exportXlsx} disabled={exporting != null} title="Descarga en Excel todos los pedidos del filtro actual (etapa, canal, marca y búsqueda)">
+          <Icon name="download" size="sm" />
+          {exporting != null ? `Exportando… ${exporting ? fmt(exporting) : ''}` : 'Excel'}
+        </button>
         <label className="oq-search">
           <Icon name="search" size="sm" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, Cashea, cédula, teléfono, guía o nombre" aria-label="Buscar pedido" />
@@ -539,3 +568,31 @@ function NoticePill({ r }: { r: OrderQueueRow }) {
     </div>
   );
 }
+
+const slug = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+const xdate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' }) : null);
+
+/** One row per order, with what the table shows plus the contact and shipping data. */
+function ordersSheet(rows: OrderQueueRow[]) {
+  const head: Cell[] = [
+    'Pedido Odoo', 'Ref. tienda', 'Cashea', 'Marca', 'Canal', 'Etapa', 'En la etapa desde', 'Fecha del pedido', 'Cliente', 'Cédula', 'Teléfono', 'Correo',
+    'Monto', 'Moneda', 'Pago (tienda)', 'Pagado', 'Despacho', 'Agencia', 'Guía', 'Estado del envío', 'Urgente', 'Dirección', 'Conversación', 'Estado conversación',
+    'Asesor', 'Aviso MRW', 'Aviso enviado', 'Guía del aviso', 'Respondió el aviso',
+  ];
+  const body: Cell[][] = rows.map((r) => [
+    r.odoo_name, r.client_ref, r.cashea_order_id != null ? String(r.cashea_order_id) : null, r.brand, CHANNEL_LABEL[r.channel] ?? r.channel, STAGE_LABEL[r.stage] ?? r.stage,
+    xdate(r.stage_since), xdate(r.ordered_at), r.customer_name, r.customer_vat, r.phone, r.email,
+    r.amount != null ? Number(r.amount) : null, r.currency, r.shop_financial_status ? (FIN_LABEL[r.shop_financial_status] ?? r.shop_financial_status) : null,
+    r.paid == null ? null : r.paid ? 'Sí' : 'No', r.dispatch_name, r.agency, r.tracking_code, r.tracking_status, r.urgent ? 'Sí' : null, r.delivery_address,
+    r.conversation_number != null ? `#${r.conversation_number}` : null, r.conversation_status, r.assignee_name,
+    r.notice_status ? (NOTICE_TXT[r.notice_status] ?? r.notice_status) : null, xdate(r.notice_at), r.notice_guide, r.notice_replied == null ? null : r.notice_replied ? 'Sí' : 'No',
+  ]);
+  return { name: 'Pedidos', rows: [head, ...body], widths: [12, 12, 12, 8, 14, 15, 16, 16, 26, 12, 15, 24, 10, 8, 14, 8, 12, 12, 18, 16, 8, 40, 12, 14, 18, 18, 16, 18, 10] };
+}
+const NOTICE_TXT: Record<string, string> = { pending: 'Esperando guía', sent: 'Enviado', delivered: 'Entregado', read: 'Leído', failed: 'Falló', skipped: 'No enviado' };

@@ -264,7 +264,8 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
         </div>
       </div>
       <div className="seg seg-country" role="group" aria-label="País">
-        {s.countries.map((c) => (
+        {/* countries not yet active (CO, PA) stay hidden until they open (Gabriel, 9-dic) */}
+        {s.countries.filter((c) => c.active).map((c) => (
           <button
             key={c.code}
             aria-pressed={s.country === c.code}

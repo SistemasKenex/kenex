@@ -84,6 +84,29 @@ export async function fetchOrderQueue(country: string, f: OrderQueueFilters, lim
   return (data ?? []) as OrderQueueRow[];
 }
 
+/** Every row of the current filter for the Excel export (PostgREST pages of 1,000; the function sorts by key last). */
+export async function fetchOrderQueueAll(country: string, f: OrderQueueFilters, onProgress?: (n: number) => void): Promise<OrderQueueRow[]> {
+  const q = f.q.trim();
+  const out: OrderQueueRow[] = [];
+  const page = 1000;
+  for (let from = 0; from < 20000; from += page) {
+    const { data, error } = await rpc('orders_queue', {
+      p_country: country,
+      p_stage: q ? 'all' : f.stage === 'pending' ? null : f.stage,
+      p_brand: f.brand,
+      p_channel: f.channel,
+      p_q: q || null,
+      p_limit: 20000,
+    }).range(from, from + page - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as OrderQueueRow[];
+    out.push(...rows);
+    onProgress?.(out.length);
+    if (rows.length < page) break;
+  }
+  return out;
+}
+
 export async function fetchOrderSummary(country: string, brand: string | null, channel: string | null): Promise<OrderStageCount[]> {
   const { data, error } = await rpc('orders_queue_summary', { p_country: country, p_brand: brand, p_channel: channel });
   if (error) throw error;

@@ -744,12 +744,32 @@ export interface SearchProduct {
   family_code: string | null;
   status: string | null;
 }
+/** Order of the operational queue found by the global search (search_orders, 0495). */
+export interface SearchOrder {
+  key: string;
+  brand: string | null;
+  odoo_name: string | null;
+  client_ref: string | null;
+  cashea_order_id: number | null;
+  customer_name: string | null;
+  phone_e164: string | null;
+  stage: string;
+  agency: string | null;
+  tracking_code: string | null;
+  mrw_number: string | null;
+  amount: number | null;
+  currency: string | null;
+  ordered_at: string | null;
+  channel: string;
+  matched_by: 'pedido' | 'cashea' | 'guia' | 'cedula' | 'telefono' | 'correo' | 'nombre';
+}
 export interface SearchResult {
   query: string;
   contacts: SearchContact[];
   conversations: SearchConversation[];
   messages: SearchMessage[];
   products: SearchProduct[];
+  orders: SearchOrder[];
 }
 
 // ---------- Web chat (Edge Function `webchat`) ----------

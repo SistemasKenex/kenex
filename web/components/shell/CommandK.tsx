@@ -12,7 +12,7 @@ import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_LABEL } from '@/lib/labels';
 import type { SearchResult, KbSearchRow } from '@/lib/types';
 import type { ReactNode } from 'react';
 
-type Kind = 'contact' | 'conversation' | 'message' | 'product' | 'kb';
+type Kind = 'order' | 'contact' | 'conversation' | 'message' | 'product' | 'kb';
 interface Row {
   kind: Kind;
   id: string;
@@ -23,6 +23,7 @@ interface Row {
 }
 
 const GROUPS: [Kind, string, IconName][] = [
+  ['order', 'Pedidos', 'truck'],
   ['contact', 'Contactos', 'user'],
   ['conversation', 'Conversaciones', 'msg'],
   ['message', 'Mensajes y transcripciones', 'note'],
@@ -36,8 +37,32 @@ function marked(snippet: string | null): ReactNode {
   return snippet.split(/(\[\[.*?\]\])/g).map((part, i) => (part.startsWith('[[') && part.endsWith(']]') ? <mark key={i}>{part.slice(2, -2)}</mark> : part));
 }
 
+const ORDER_STAGE: Record<string, string> = {
+  missing: 'Falta en Odoo',
+  draft: 'Por confirmar',
+  confirmed: 'Sin despacho',
+  preparing: 'En preparación',
+  shipped: 'Enviado',
+  delivered: 'Entregado',
+  returned: 'Devuelto',
+  cancelled: 'Cancelado',
+};
+const ORDER_MATCH: Record<string, string> = { pedido: 'por número', cashea: 'por Cashea', guia: 'por guía', cedula: 'por cédula', telefono: 'por teléfono', correo: 'por correo', nombre: 'por nombre' };
+
 function toRows(r: SearchResult, kb: KbSearchRow[]): Row[] {
   const out: Row[] = [];
+  for (const o of r.orders) {
+    const ref = o.odoo_name ?? o.client_ref ?? (o.cashea_order_id != null ? String(o.cashea_order_id) : o.key);
+    const guide = o.mrw_number ?? o.tracking_code;
+    out.push({
+      kind: 'order',
+      id: o.key,
+      title: `${ref}${o.client_ref && o.odoo_name ? ` · ${o.client_ref}` : ''} · ${o.customer_name ?? 'Sin nombre'}`,
+      subtitle: [ORDER_STAGE[o.stage] ?? o.stage, o.brand, o.cashea_order_id != null ? `Cashea ${o.cashea_order_id}` : null, guide ? `Guía ${guide}` : null, o.phone_e164, ORDER_MATCH[o.matched_by]].filter(Boolean).join(' · '),
+      when: o.ordered_at,
+      href: `/pedidos?q=${encodeURIComponent(ref)}`,
+    });
+  }
   for (const c of r.contacts)
     out.push({ kind: 'contact', id: c.id, title: c.name ?? c.phone_e164 ?? 'Sin nombre', subtitle: [c.phone_e164, c.email].filter(Boolean).join(' · '), when: c.last_message_at, href: `/inbox?q=${encodeURIComponent(c.phone_e164 ?? c.name ?? '')}` });
   for (const c of r.conversations)
@@ -111,7 +136,7 @@ export function CommandK({ onClose }: { onClose: () => void }) {
             ref={input}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Teléfono, nombre, #número, pedido (SCU…, S0…), modelo o texto de un mensaje…"
+            placeholder="Pedido (S…, SCU…), Cashea, guía MRW, cédula, WhatsApp, nombre, #conversación, producto o texto…"
             aria-label="Buscar"
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
