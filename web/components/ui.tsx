@@ -161,7 +161,20 @@ export function Modal({ title, onClose, children, width }: { title: string; onCl
 }
 
 // ---------- Popover menu anchored to a button ----------
-export function Menu({ button, children, align = 'left', label }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; label: string }) {
+export function Menu({
+  button,
+  children,
+  align = 'left',
+  drop = 'down',
+  label,
+}: {
+  button: ReactNode;
+  children: (close: () => void) => ReactNode;
+  align?: 'left' | 'right';
+  /** 'up' opens above the button (menu foot) */
+  drop?: 'down' | 'up';
+  label: string;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -181,7 +194,7 @@ export function Menu({ button, children, align = 'left', label }: { button: Reac
         {button}
       </span>
       {open ? (
-        <div className="pop" role="menu" style={{ top: 'calc(100% + 6px)', [align]: 0 }}>
+        <div className="pop" role="menu" style={{ [drop === 'up' ? 'bottom' : 'top']: 'calc(100% + 6px)', [align]: 0 }}>
           {children(() => setOpen(false))}
         </div>
       ) : null}

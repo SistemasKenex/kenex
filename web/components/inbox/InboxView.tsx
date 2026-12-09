@@ -102,11 +102,11 @@ export function InboxView() {
   const phone = useMediaQuery('(max-width: 767px)');
   const listHidden = !listOpen && !phone;
 
-  // Advisors open on «Por responder» (8-dic)
+  // Advisors open on «Mías» (9-dic)
   const isAdvisor = s.status === 'ready' && !s.canSupervise;
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- default tab once the role is known
-    if (isAdvisor) setTab((t) => (t === 'all' && !params.get('stage') ? 'todo' : t));
+    if (isAdvisor) setTab((t) => (t === 'all' && !params.get('stage') ? 'mine' : t));
   }, [isAdvisor, params]);
 
   // Deep links (?c=, ?stage=) from ⌘K or Etapas.
@@ -291,13 +291,13 @@ export function InboxView() {
     counts.reload();
   };
 
-  // Advisors (8-dic): only what waits for their reply, and theirs waiting for the customer. Round robin assigns, so
-  // they do not need «Sin asignar» or «IA». Supervisors and admins keep the full view.
+  // Advisors (Gabriel, 9-dic): only «Mías» and «Sin asignar» (their queue). «IA» and «Esperan asesor» are for
+  // supervisors and admins; for an advisor «Esperan asesor» is the same as «Mías».
   const advisorView = s.status === 'ready' && !s.canSupervise;
   const tabs: [InboxTab, string, number][] = advisorView
     ? [
-        ['todo', 'Por responder', counts.data?.todo ?? 0],
-        ['replied', 'Esperando al cliente', Math.max(0, (counts.data?.mine ?? 0) - (counts.data?.todo ?? 0))],
+        ['mine', 'Mías', counts.data?.mine ?? 0],
+        ['unassigned', 'Sin asignar', counts.data?.unassigned ?? 0],
       ]
     : [
         ['mine', 'Mías', counts.data?.mine ?? 0],
@@ -337,13 +337,13 @@ export function InboxView() {
         <div className="list-search">
           <input className="inp" type="search" placeholder="Buscar por nombre, teléfono, pedido o texto…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar conversaciones" />
         </div>
-        <div className="qtabs" role="tablist" aria-label="Bandejas">
+        <div className={`qtabs ${advisorView ? 'two' : ''}`} role="tablist" aria-label="Bandejas">
           {tabs.map(([k, l, n]) => (
             <button
               key={k}
               role="tab"
               aria-selected={tab === k}
-              className={(k === 'waiting' || k === 'todo') && n ? 'hot' : ''}
+              className={(k === 'waiting' || k === 'todo' || (advisorView && k === 'mine' && (counts.data?.todo ?? 0) > 0)) && n ? 'hot' : ''}
               // no «Todas» tab (Gabriel, 8-dic): clicking the selected tab again shows everything (advisors always have one)
               onClick={() =>
                 advisorView ? setTab(k) : (setTab(tab === k ? 'all' : k), k !== tab && (k === 'mine' || k === 'unassigned') && setAssignee(null))
@@ -353,14 +353,11 @@ export function InboxView() {
             >
               <b>{fmt(n)}</b>
               <span>{l}</span>
+              {advisorView && k === 'mine' && counts.data?.todo ? <small className="qt-sub">{fmt(counts.data.todo)} por responder</small> : null}
             </button>
           ))}
         </div>
         <div className="filters">
-          <span className="chip on">
-            <span>País:</span>
-            <b>{s.countries.find((c) => c.code === s.country)?.name ?? s.country}</b>
-          </span>
           {s.canSupervise ? (
             <select
               className={`sel chip ${assignee ? 'on' : ''}`}

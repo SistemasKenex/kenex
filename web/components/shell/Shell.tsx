@@ -15,7 +15,7 @@ import { TeamPopups } from './TeamPopups';
 import { Asistente } from './Asistente';
 import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
-import { ROUTES, canAccess, firstRoute, routeFor, type RouteKey } from '@/lib/nav';
+import { NAV_SECTIONS, ROUTES, canAccess, firstRoute, routeFor, type RouteKey } from '@/lib/nav';
 import { ROLE_LABEL } from '@/lib/labels';
 import { useNavPref } from '@/lib/sidePanelPref';
 import { useMediaQuery } from '@/lib/hooks';
@@ -142,11 +142,31 @@ function ShellInner({ children }: { children: ReactNode }) {
 function Nav({ pathname, hidden }: { pathname: string; hidden: boolean }) {
   const s = useSession();
   const items = s.perms ? ROUTES.filter((r) => canAccess(s.can, r.key)) : [];
-  const sections: [string, typeof items][] = [
-    ['Trabajo', items.filter((r) => r.section === 'trabajo')],
-    ['Configuración', items.filter((r) => r.section === 'config')],
-    ['Supervisión', items.filter((r) => r.section === 'admin')],
-  ];
+  // folded sections, kept per browser; the section of the open screen always shows
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('kenex.nav.closed') ?? '{}');
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read the stored choice after mount
+      if (v && typeof v === 'object') setClosed(v);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const toggle = (k: string) =>
+    setClosed((c) => {
+      const next = { ...c, [k]: !c[k] };
+      try {
+        localStorage.setItem('kenex.nav.closed', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  const active = routeFor(pathname)?.section;
+  const sections = NAV_SECTIONS.map((sec) => ({ ...sec, list: items.filter((r) => r.section === sec.key) })).filter((x) => x.list.length);
+  // with a single section (a narrow role) there is nothing to fold
+  const foldable = sections.length > 1;
   return (
     <nav className="nav" id="main-nav" aria-label="Navegación principal" inert={hidden} aria-hidden={hidden || undefined}>
       <div className="brand">
@@ -156,24 +176,36 @@ function Nav({ pathname, hidden }: { pathname: string; hidden: boolean }) {
         <small>Service</small>
       </div>
       <div className="nav-scroll">
-        {sections
-          .filter(([, list]) => list.length)
-          .map(([title, list]) => (
-            <div key={title}>
-              <div className="nav-sec">{title}</div>
-              {list.map((r) => {
-                const on = pathname === r.href || pathname.startsWith(r.href + '/');
-                return (
-                  <Link key={r.key} className={`item ${on ? 'on' : ''}`} href={r.href} title={r.label} aria-current={on ? 'page' : undefined}>
-                    <Icon name={r.icon} size="lg" />
-                    <span className="lbl">{r.label}</span>
-                  </Link>
-                );
-              })}
+        {sections.map(({ key, label, list }) => {
+          const isClosed = foldable && !!closed[key] && active !== key;
+          return (
+            <div key={key} className={`nav-grp ${isClosed ? 'closed' : ''}`}>
+              {foldable ? (
+                <button type="button" className="nav-sec-btn" aria-expanded={!isClosed} aria-controls={`nav-${key}`} onClick={() => toggle(key)}>
+                  {label}
+                  {isClosed ? <span className="n">{list.length}</span> : null}
+                  <Icon name="down" size="xs" className="chev" />
+                </button>
+              ) : (
+                <div className="nav-sec">{label}</div>
+              )}
+              <div className="nav-items" id={`nav-${key}`}>
+                {list.map((r) => {
+                  const on = pathname === r.href || pathname.startsWith(r.href + '/');
+                  return (
+                    <Link key={r.key} className={`item ${on ? 'on' : ''}`} href={r.href} title={r.label} aria-current={on ? 'page' : undefined}>
+                      <Icon name={r.icon} size="lg" />
+                      <span className="lbl">{r.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
             </div>
-          ))}
+          );
+        })}
       </div>
       <div className="nav-foot">
+        <FxRateBadge drop="up" />
         <div className="health" title={s.status === 'preview' ? 'Sin conexión a Supabase (vista previa de desarrollo)' : 'Conectado'}>
           <span className="pulse" style={s.status === 'preview' ? { background: '#E5A800', boxShadow: '0 0 0 3px rgba(229,168,0,.18)' } : undefined} />
           <span className="txt">{s.status === 'preview' ? 'Vista previa · sin Supabase' : `Conectado · ${s.country}`}</span>
@@ -260,7 +292,6 @@ function TopBar({ routeKey, title, crumb, onSearch, onMenu, navOpen }: { routeKe
       <span className="sp" />
       <AlertsWidget />
       <RoundRobinWidget />
-      <FxRateBadge />
       {s.status === 'preview' ? (
         <span className="proto" title="Supabase aún no está configurado en este entorno: la app muestra estados vacíos">
           Sin Supabase<span className="long"> · vista previa</span>

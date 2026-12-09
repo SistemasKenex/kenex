@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { EquipoView } from '@/components/admin/EquipoView';
 import { Loading } from '@/components/ui';
 
-export const metadata: Metadata = { title: 'Equipo' };
+export const metadata: Metadata = { title: 'Reparto' };
 
 export default function Page() {
   return (

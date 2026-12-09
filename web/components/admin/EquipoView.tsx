@@ -53,7 +53,7 @@ export function EquipoView() {
     <div className="page" style={{ maxWidth: 'none' }}>
       <div className="ph-title">
         <div>
-          <h2>Equipo y reparto</h2>
+          <h2>Reparto</h2>
           <p>A quién le toca la próxima conversación de cada cola (round robin), quién está conectado y cada asignación en vivo.</p>
         </div>
         <span className={`pill ${rt === 'live' ? 'live' : ''}`}>

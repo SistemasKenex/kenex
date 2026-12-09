@@ -21,8 +21,8 @@ const bs = (n: number) => `Bs ${fmt(n, 2)}`;
 const isFallback = (src: string) => src !== 'bcv';
 const sourceLabel = (src: string) => (src === 'bcv' ? 'BCV oficial (bcv.org.ve)' : `Respaldo (${src.replace(/^fallback:/, '')})`);
 
-/** Official BCV USD rate for the selected country, in the top bar. Visible to every role. */
-export function FxRateBadge() {
+/** Official BCV USD rate for the selected country, at the foot of the menu (9-dic; was in the top bar). Visible to every role. */
+export function FxRateBadge({ drop = 'down' }: { drop?: 'down' | 'up' } = {}) {
   const s = useSession();
   const country = s.country;
   const enabled = s.status === 'ready' && !!s.perms && Object.keys(s.perms).length > 0;
@@ -60,7 +60,8 @@ export function FxRateBadge() {
   return (
     <Menu
       label="Tasa BCV"
-      align="right"
+      align={drop === 'up' ? 'left' : 'right'}
+      drop={drop}
       button={
         <button className={`fxbtn ${warn ? 'warn' : ''}`} data-testid="fx-rate" title={warn ? 'Revisa la tasa: ver detalle' : 'Tasa oficial del dólar · ver detalle'}>
           {warn ? <Icon name="alert" size="xs" /> : null}

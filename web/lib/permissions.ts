@@ -27,7 +27,7 @@ export const PERM_CATALOG: PermModule[] = [
   { key: 'agente', name: 'Agente IA', actions: ['view', 'edit'] },
   { key: 'catalogo', name: 'Catálogo', actions: ['view'] },
   { key: 'chat_links', name: 'Chat links', actions: ['view', 'create', 'edit', 'delete'] },
-  { key: 'equipo', name: 'Equipo, colas y horarios', actions: ['view', 'edit'] },
+  { key: 'equipo', name: 'Reparto (equipo, colas y horarios)', actions: ['view', 'edit'] },
   { key: 'analitica', name: 'Analítica', actions: ['view'] },
   { key: 'encuestas', name: 'Encuestas', actions: ['view'] },
   { key: 'alertas', name: 'Alertas del vigilante', actions: ['view', 'edit'] },
