@@ -10,6 +10,35 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 8-dic, noche: mejoras PUBLICADAS (Gabriel: «publica todo en main»)
+Aplicado en producción a las 10:15 p. m. aprox.: migraciones 0469 → 0472, funciones `stt-token` y `asistente`, prompt del asistente v2 (`scripts/asistente-setup.ts`), commit y push a `main`.
+Verificado tras 0469–0471: Pedidos · Respondida es `closed`; 0 conversaciones en etapa de cierre sin cerrar; 121 esperan asesor en VE; crons `kenex-close-quiet` y `kenex-meta-oculto` activos; encuesta a 480 min; 4 respuestas rápidas; tilde de «falló» corregida.
+
+#### Meta: app propia conectada (8-dic)
+- App **Kenex Platform** (id 1658703525177971), portafolio Kenex (business 517892775330294), **publicada**, categoría Business, política de privacidad de cubitt.com.ve.
+- Usuario de sistema «Kenex OS Sync» (122127422199411358), token sin vencimiento. Secretos `META_SYSTEM_USER_TOKEN`, `META_APP_SECRET` y `META_VERIFY_TOKEN` en `.env.local` y en Supabase (appsecret_proof verificado).
+- 14 WABA propias de Kenex; Mercately es solo una app suscrita. VE Cubitt: WABA 1624399522146018, phone_id 1130564960131540 (+58 424-6123969). VE Casio: WABA 814895657944226, phone_id 1137228902807235.
+- **WhatsApp Cubitt VE: conectado y OCULTO** («déjalo oculto hasta que te diga»). Webhook de la app → `meta-webhook`; la app está suscrita solo a la WABA de Cubitt VE, junto a Mercately (que sigue atendiendo).
+  - Las bandejas «Cubitt VE · WhatsApp» y «Casio VE · WhatsApp» tienen `active=false`, `ai_mode='shadow'` y la cuenta en `pending_setup` (no se envía desde Kenex). Cuentas con `external_id`, `waba_id` y `token_secret_name` ya cargados.
+  - Los mensajes quedan solo en `kenex_motor.webhook_events` (error «no inbox…»); el cron `kenex-meta-oculto` (0472) los marca procesados para que no se reintenten.
+  - Probado con Gabriel: recibido su «Probando Gabriel» en 2 s; enviado un texto por la API directa → sent/delivered/read.
+  - **Para activar:** `cron.unschedule('kenex-meta-oculto')`, inboxes `active=true` (y `ai_mode` que decida Gabriel), cuentas `status='active'`, suscribir Casio, reprocesar si se quiere lo guardado, y desconectar Mercately. Corregir antes el nombre visible rechazado (VE y Colombia).
+- **Instagram: PENDIENTE, lo retomamos después** (Gabriel: «dejémoslo para después, déjalo anotado»).
+  - Webhook de Instagram activo en la app y página Cubitt Venezuela (100920701490254, IG 17841429568009191) suscrita a `messages`. Ninguna otra app estaba suscrita a esa página.
+  - Los DM no llegan porque `instagram_manage_messages` está en «Ready for testing» (acceso estándar: solo cuentas con rol en la app). Hace falta **acceso avanzado por App Review**: responder los permisos (`instagram_manage_messages`, `instagram_basic`, `pages_messaging`), video de un DM recibido y respondido en Kenex con una cuenta tester, cuestionario de datos.
+  - Casio VE no tiene página ni Instagram asignados al usuario de sistema.
+
+Qué trae:
+- Sin «Tomarla yo» cuando ya hay asesor; el admin cambia el asesor desde el selector.
+- Reparto: «N en cola» en la barra; indicadores, quién sigue y desglose por cola con quién la bloquea (0468).
+- 0469: la etapa es el estado. Etapa de cierre = conversación cerrada (trigger). Pedidos · Respondida pasa a cerrada. Si el cliente vuelve a escribir: primera etapa del embudo y Nova. Nova no cierra si un asesor debe responder. Cierre automático tras 3 h sin respuesta del cliente (Nova → Respondida; asesor en Pedidos → Resuelta, libera su cupo; solo Pedidos e Información; cron `kenex-close-quiet`). Limpieza: 390 se cierran, 14 vuelven con Nova, 4 a «Escalada a humano». Arreglo de la tilde «fallÃ³».
+- 0470: encuesta 8 h después del cierre si no se reabrió; nunca a quien ya respondió una. Las conversaciones cerradas no son alerta.
+- 0471: respuestas rápidas («/atajo», ruta /respuestas) y dictado por voz en vivo (AssemblyAI streaming v3, US$0,30 por hora de sesión, tope de 5 min por sesión).
+- Inbox: sin pestaña «Todas» ni filtro «Estado»; Embudo → Etapa. Asesores: solo «Por responder» y «Esperando al cliente»; Etapas en «mías».
+- Ficha del lead en dos pestañas: Pedidos e Info.
+- Lista del inbox: fila sombreada en azul cuando el cliente escribió de último (`.cv.client-last`).
+- Cashea (verificado 8-dic): la API trae `channel` y `store` por orden y ya se guardan en `cashea_orders`. Hay cuatro tipos: IN_APP («X Marketplace», app de Cashea), WEB_CHECKOUT («Ecommerce Cubitt» / «Casio Web», checkout de la tienda en línea), IN_STORE (tiendas físicas) y REMOTE (venta a distancia; suponemos que es el link manual del asesor, sin confirmar). Nova ya aplica plazos distintos para la app y la web.
+
 ### 8-dic, 4:20 p. m.: cola de Pedidos sin repartir (datos, sin código)
 - **Análisis pedido por Gabriel.** Había 184 conversaciones esperando asesor; 182 eran de pedidos y el 57 % de los traspasos eran «pedido atrasado».
   - Casi todas son compras en la app de Cashea del 27 al 30-nov (Black Friday), «por confirmar» o confirmadas sin salir del almacén.

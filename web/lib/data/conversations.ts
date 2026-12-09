@@ -23,7 +23,8 @@ import type {
 } from '../types';
 import type { BrandFilter } from '../session';
 
-export type InboxTab = 'mine' | 'unassigned' | 'ai' | 'waiting' | 'all';
+/** todo / replied: the advisor's view (8-dic): mine waiting for my reply / mine waiting for the customer. */
+export type InboxTab = 'mine' | 'unassigned' | 'ai' | 'waiting' | 'all' | 'todo' | 'replied';
 export type StatusFilter = 'active' | ConversationStatus | 'any';
 export interface InboxFilters {
   country: string;
@@ -70,6 +71,12 @@ export async function fetchConversations(f: InboxFilters, cursor: ConvCursor | n
     case 'waiting':
       q = q.eq('awaiting_advisor', true);
       break;
+    case 'todo':
+      q = q.eq('assignee_user_id', f.userId ?? '00000000-0000-0000-0000-000000000000').eq('awaiting_advisor', true);
+      break;
+    case 'replied':
+      q = q.eq('assignee_user_id', f.userId ?? '00000000-0000-0000-0000-000000000000').eq('awaiting_advisor', false);
+      break;
   }
   if (cursor) q = q.or(`last_message_at.lt."${cursor.ts}",and(last_message_at.eq."${cursor.ts}",id.lt.${cursor.id})`);
   const { data, error } = await q
@@ -100,7 +107,20 @@ export async function fetchInboxCounts(f: Omit<InboxFilters, 'tab' | 'ids' | 'st
   });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as Partial<InboxCounts> | null;
-  return { mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0, ai: row?.ai ?? 0, waiting: row?.waiting ?? 0, all: row?.all ?? 0 };
+  // «Por responder» of the advisor's view: mine with awaiting_advisor (same filters as the RPC)
+  let tq = supabase()
+    .from('conversations')
+    .select('id', { count: 'exact', head: true })
+    .eq('country', f.country)
+    .in('status', ACTIVE_STATUSES)
+    .eq('assignee_user_id', f.userId ?? '00000000-0000-0000-0000-000000000000')
+    .eq('awaiting_advisor', true);
+  if (f.brand !== 'all') tq = tq.eq('brand', f.brand);
+  if (f.channel) tq = tq.eq('channel_kind', f.channel);
+  if (f.vertical) tq = tq.eq('vertical', f.vertical);
+  if (f.stageId) tq = tq.eq('stage_id', f.stageId);
+  const { count: todo } = await tq;
+  return { mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0, ai: row?.ai ?? 0, waiting: row?.waiting ?? 0, all: row?.all ?? 0, todo: todo ?? 0 };
 }
 
 // ---------- Messages ----------

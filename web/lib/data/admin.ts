@@ -310,7 +310,28 @@ export async function assignQueued(country: string): Promise<number> {
   if (error) throw error;
   return Number(data ?? 0);
 }
+/** Per queue (0468): conversations waiting without an advisor, since when, and who gets the next ones in that queue. */
+export interface RoundRobinQueue {
+  queue_id: string | null;
+  name: string;
+  brand: string | null;
+  vertical: string | null;
+  waiting: number;
+  oldest_wait_at: string | null;
+  members: number;
+  members_online: number;
+  eligible: number;
+  next_names: string[] | null;
+  free_slots: number;
+  member_ids: string[] | null;
+}
+export async function fetchRoundRobinQueues(country: string): Promise<RoundRobinQueue[]> {
+  const { data, error } = await (supabase().rpc as any)('admin_round_robin_queues', { p_country: country });
+  if (error) throw error;
+  return (data ?? []) as RoundRobinQueue[];
+}
 /* eslint-enable @typescript-eslint/no-explicit-any */
+/** Same set that «Repartir pendientes» hands out (test conversations excluded). */
 export async function countUnassigned(country: string): Promise<number> {
   const { count, error } = await supabase()
     .from('conversations')
@@ -318,6 +339,7 @@ export async function countUnassigned(country: string): Promise<number> {
     .eq('country', country)
     .eq('handled_by', 'human')
     .is('assignee_user_id', null)
+    .not('labels', 'cs', '{test}')
     .in('status', ['open', 'pending']);
   if (error) throw error;
   return count ?? 0;

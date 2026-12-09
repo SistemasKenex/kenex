@@ -25,8 +25,8 @@ import {
 import { fetchStages, type StageWithPipeline } from '@/lib/data/stages';
 import { globalSearch } from '@/lib/data/admin';
 import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
-import { CHANNEL_LABEL, STATUS_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview, shortPersonName } from '@/lib/labels';
-import { CHANNEL_KINDS, CONVERSATION_STATUSES, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
+import { CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview, shortPersonName } from '@/lib/labels';
+import { CHANNEL_KINDS, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
 
 function matches(c: ConversationListItem, f: InboxFilters): boolean {
   if (c.country !== f.country) return false;
@@ -42,6 +42,8 @@ function matches(c: ConversationListItem, f: InboxFilters): boolean {
   if (f.tab === 'unassigned' && (c.assignee_user_id || c.handled_by !== 'human')) return false;
   if (f.tab === 'ai' && c.handled_by !== 'ai') return false;
   if (f.tab === 'waiting' && !awaitingAdvisor(c)) return false;
+  if (f.tab === 'todo' && (c.assignee_user_id !== f.userId || !awaitingAdvisor(c))) return false;
+  if (f.tab === 'replied' && (c.assignee_user_id !== f.userId || awaitingAdvisor(c))) return false;
   return true;
 }
 const byRecent = (a: ConversationListItem, b: ConversationListItem) =>
@@ -96,6 +98,13 @@ export function InboxView() {
   const phone = useMediaQuery('(max-width: 767px)');
   const listHidden = !listOpen && !phone;
 
+  // Advisors open on «Por responder» (8-dic)
+  const isAdvisor = s.status === 'ready' && !s.canSupervise;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- default tab once the role is known
+    if (isAdvisor) setTab((t) => (t === 'all' && !params.get('stage') ? 'todo' : t));
+  }, [isAdvisor, params]);
+
   // Deep links (?c=, ?stage=) from ⌘K or Etapas.
   useEffect(() => {
     const c = params.get('c');
@@ -108,6 +117,7 @@ export function InboxView() {
     }
     if (st) {
       setStageId(st);
+      setStatusF('any'); // the stage is the state: a closed stage shows its closed conversations
       setTab('all');
     }
     if (v && VERTICALS.includes(v)) setVertical(v);
@@ -149,7 +159,7 @@ export function InboxView() {
   const counts = useAsync(
     () => fetchInboxCounts({ country: s.country, brand: s.brand, channel, vertical, stageId, assignee: filters.assignee, userId: s.userId }),
     [s.country, s.brand, channel, vertical, stageId, filters.assignee, s.userId],
-    { mine: 0, unassigned: 0, ai: 0, waiting: 0, all: 0 },
+    { mine: 0, unassigned: 0, ai: 0, waiting: 0, all: 0, todo: 0 },
     ready,
   );
   const names = useNames(list.items.map((c) => c.assignee_user_id), s.country);
@@ -276,14 +286,30 @@ export function InboxView() {
     counts.reload();
   };
 
-  const tabs: [InboxTab, string, number][] = [
-    ['mine', 'Mías', counts.data?.mine ?? 0],
-    ['unassigned', 'Sin asignar', counts.data?.unassigned ?? 0],
-    ['ai', 'IA', counts.data?.ai ?? 0],
-    ['waiting', 'Esperan asesor', counts.data?.waiting ?? 0],
-    ['all', 'Todas', counts.data?.all ?? 0],
-  ];
-  const vStages = stageList.filter((x) => !vertical || x.pipeline.vertical === vertical);
+  // Advisors (8-dic): only what waits for their reply, and theirs waiting for the customer. Round robin assigns, so
+  // they do not need «Sin asignar» or «IA». Supervisors and admins keep the full view.
+  const advisorView = s.status === 'ready' && !s.canSupervise;
+  const tabs: [InboxTab, string, number][] = advisorView
+    ? [
+        ['todo', 'Por responder', counts.data?.todo ?? 0],
+        ['replied', 'Esperando al cliente', Math.max(0, (counts.data?.mine ?? 0) - (counts.data?.todo ?? 0))],
+      ]
+    : [
+        ['mine', 'Mías', counts.data?.mine ?? 0],
+        ['unassigned', 'Sin asignar', counts.data?.unassigned ?? 0],
+        ['ai', 'IA', counts.data?.ai ?? 0],
+        ['waiting', 'Esperan asesor', counts.data?.waiting ?? 0],
+      ];
+  // Funnel first, then its stages (Gabriel, 8-dic). The stage is the conversation's state: open stages = active,
+  // closed stages (won, lost, closed) = resolved, so there is no separate «Estado» filter.
+  const vStages = vertical ? stageList.filter((x) => x.pipeline.vertical === vertical).sort((a, b) => a.position - b.position) : [];
+  const stageValue = stageId ?? (status === 'resolved' ? '__closed' : '');
+  const pickStage = (v: string) => {
+    if (v === '__closed') return (setStageId(null), setStatusF('resolved'));
+    if (!v) return (setStageId(null), setStatusF('active'));
+    setStageId(v);
+    setStatusF('any');
+  };
   const anyFilter = channel || vertical || stageId || status !== 'active' || q || assignee;
 
   return (
@@ -308,7 +334,18 @@ export function InboxView() {
         </div>
         <div className="qtabs" role="tablist" aria-label="Bandejas">
           {tabs.map(([k, l, n]) => (
-            <button key={k} role="tab" aria-selected={tab === k} className={k === 'waiting' && n ? 'hot' : ''} onClick={() => (setTab(k), (k === 'mine' || k === 'unassigned') && setAssignee(null))} aria-label={`${l}: ${n}`}>
+            <button
+              key={k}
+              role="tab"
+              aria-selected={tab === k}
+              className={(k === 'waiting' || k === 'todo') && n ? 'hot' : ''}
+              // no «Todas» tab (Gabriel, 8-dic): clicking the selected tab again shows everything (advisors always have one)
+              onClick={() =>
+                advisorView ? setTab(k) : (setTab(tab === k ? 'all' : k), k !== tab && (k === 'mine' || k === 'unassigned') && setAssignee(null))
+              }
+              aria-label={`${l}: ${n}`}
+              title={tab === k && !advisorView ? 'Clic otra vez para ver todas' : undefined}
+            >
               <b>{fmt(n)}</b>
               <span>{l}</span>
             </button>
@@ -319,15 +356,6 @@ export function InboxView() {
             <span>País:</span>
             <b>{s.countries.find((c) => c.code === s.country)?.name ?? s.country}</b>
           </span>
-          <select className={`sel chip ${status !== 'active' ? 'on' : ''}`} value={status} onChange={(e) => setStatusF(e.target.value as StatusFilter)} aria-label="Estado">
-            <option value="active">Estado: activas</option>
-            {CONVERSATION_STATUSES.map((x) => (
-              <option key={x} value={x}>
-                Estado: {STATUS_LABEL[x].toLowerCase()}
-              </option>
-            ))}
-            <option value="any">Estado: todas</option>
-          </select>
           {s.canSupervise ? (
             <select
               className={`sel chip ${assignee ? 'on' : ''}`}
@@ -361,25 +389,46 @@ export function InboxView() {
             value={vertical ?? ''}
             onChange={(e) => {
               setVertical((e.target.value || null) as Vertical | null);
-              setStageId(null);
+              if (stageId) pickStage('');
             }}
-            aria-label="Vertical"
+            aria-label="Embudo"
           >
-            <option value="">Vertical: todas</option>
+            <option value="">Embudo: todos</option>
             {VERTICALS.map((x) => (
               <option key={x} value={x}>
                 {VERTICAL_LABEL[x]}
               </option>
             ))}
           </select>
-          <select className={`sel chip ${stageId ? 'on' : ''}`} value={stageId ?? ''} onChange={(e) => setStageId(e.target.value || null)} aria-label="Etapa">
-            <option value="">Etapa: todas</option>
-            {vStages.map((x) => (
-              <option key={x.id} value={x.id}>
-                {vertical ? '' : `${VERTICAL_LABEL[x.pipeline.vertical]} · `}
-                {x.name}
+          <select className={`sel chip ${stageValue ? 'on' : ''}`} value={stageValue} onChange={(e) => pickStage(e.target.value)} aria-label="Etapa">
+            <option value="">Etapa: abiertas</option>
+            <option value="__closed">Etapa: cerradas</option>
+            {vertical ? (
+              <>
+                <optgroup label={`${VERTICAL_LABEL[vertical]} · abiertas`}>
+                  {vStages
+                    .filter((x) => x.kind === 'open')
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        Etapa: {x.name}
+                      </option>
+                    ))}
+                </optgroup>
+                <optgroup label={`${VERTICAL_LABEL[vertical]} · cerradas`}>
+                  {vStages
+                    .filter((x) => x.kind !== 'open')
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        Etapa: {x.name}
+                      </option>
+                    ))}
+                </optgroup>
+              </>
+            ) : (
+              <option disabled value="__hint">
+                Elige un embudo para ver sus etapas
               </option>
-            ))}
+            )}
           </select>
           {anyFilter ? (
             <button
@@ -466,7 +515,8 @@ export function InboxView() {
               <a
                 key={c.id}
                 href={`/inbox?c=${c.id}`}
-                className={`cv ${sel === c.id && !picking ? 'on' : ''} ${awaiting ? 'await' : ''} ${picking && picked.has(c.id) ? 'picked' : ''}`}
+                // shaded when the customer wrote last (waits for a reply); no shade once an advisor or Nova answered (8-dic)
+                className={`cv ${sel === c.id && !picking ? 'on' : ''} ${awaiting ? 'await' : ''} ${c.last_message_direction === 'in' ? 'client-last' : ''} ${picking && picked.has(c.id) ? 'picked' : ''}`}
                 onClick={(e) => {
                   if (!picking && (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;
                   e.preventDefault();

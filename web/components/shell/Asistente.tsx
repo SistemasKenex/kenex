@@ -67,6 +67,7 @@ function Widget({ userId }: { userId: string }) {
   const [turnos, setTurnos] = useState<Turno[]>([]);
   const [ocupado, setOcupado] = useState(false);
   const [herramienta, setHerramienta] = useState<string | null>(null);
+  const [pasos, setPasos] = useState(0);
   const [cargando, setCargando] = useState(false);
   const [lista, setLista] = useState<SesionAsistente[] | null>(null);
   const [verLista, setVerLista] = useState(false);
@@ -169,6 +170,7 @@ function Widget({ userId }: { userId: string }) {
     ocupadoRef.current = true;
     setOcupado(true);
     setHerramienta(null);
+    setPasos(0);
     setTexto('');
     setImgs([]);
     setAvisoImg('');
@@ -183,6 +185,7 @@ function Widget({ userId }: { userId: string }) {
     const archivos: ArchivoAsistente[] = [];
     let error = false;
     let sigue = false;
+    let cerrado = false; // llegó «fin» o «error»: el turno terminó de verdad
     const actualizar = (extra?: Partial<Turno>) => {
       const unido = orden.map((id) => textos.get(id) ?? '').filter(Boolean).join('\n\n');
       setTurnos((x) => {
@@ -212,15 +215,21 @@ function Widget({ userId }: { userId: string }) {
           break;
         case 'herramienta':
           setHerramienta(e.nombre);
+          setPasos((n) => n + 1);
           break;
         case 'sigue':
           sigue = true;
           break;
+        case 'fin':
+          cerrado = true;
+          break;
         case 'archivo':
+          if (archivos.some((a) => a.id === e.id)) break;
           archivos.push({ id: e.id, nombre: e.nombre, tipo: e.tipo, tamano: e.tamano });
           actualizar();
           break;
         case 'error':
+          cerrado = true;
           error = true;
           if (!textos.has('error')) orden.push('error');
           textos.set('error', e.mensaje);
@@ -233,7 +242,10 @@ function Widget({ userId }: { userId: string }) {
     let abortado = false;
     try {
       await enviarTurno({ texto: limpio, sesion: sesionRef.current, imagenes: adjuntas, onEvento, signal: ctrl.signal });
-      for (let tramo = 0; sigue && tramo < 15; tramo++) {
+      // Turnos largos: la función corta cada ~2 min y avisa «sigue». Si la conexión se cayó sin «fin» (corte de la
+      // plataforma, red), también se vuelve: el agente sigue trabajando en Anthropic.
+      for (let tramo = 0; (sigue || !cerrado) && sesionRef.current && tramo < 20; tramo++) {
+        if (!sigue) await new Promise((r) => setTimeout(r, 1500));
         sigue = false;
         await enviarTurno({ texto: '', sesion: sesionRef.current, seguir: true, onEvento, signal: ctrl.signal });
       }
@@ -250,8 +262,22 @@ function Widget({ userId }: { userId: string }) {
       setOcupado(false);
       setHerramienta(null);
     }
-    const final = orden.map((id) => textos.get(id) ?? '').filter(Boolean).join('\n\n');
-    actualizar({ enCurso: false, texto: final || (abortado ? 'Detenido.' : 'No obtuve respuesta. Prueba de nuevo.') });
+    let final = orden.map((id) => textos.get(id) ?? '').filter(Boolean).join('\n\n');
+    if (!final && !abortado && sesionRef.current) {
+      // Último recurso: lo que la conversación tenga guardado para este mensaje
+      try {
+        const h = await historial(sesionRef.current);
+        const i = h.turnos.findLastIndex((x) => x.rol === 'usuario');
+        const r = i >= 0 && h.turnos[i].texto.includes(limpio) ? h.turnos[i + 1] : undefined;
+        if (r?.rol === 'asistente') final = r.texto;
+      } catch {
+        /* sin historial: queda el aviso */
+      }
+    }
+    actualizar({
+      enCurso: false,
+      texto: final || (abortado ? 'Detenido.' : 'El asistente sigue sin responder. Abre esta conversación desde la lista en un minuto para ver el resultado.'),
+    });
   };
 
   const detener = () => {
@@ -365,7 +391,7 @@ function Widget({ userId }: { userId: string }) {
               ) : (
                 <div className="asis-msgs">
                   {turnos.map((t, i) => (
-                    <Mensaje key={i} turno={t} sesion={sesion} herramienta={t.enCurso ? herramienta : null} />
+                    <Mensaje key={i} turno={t} sesion={sesion} herramienta={t.enCurso ? herramienta : null} pasos={t.enCurso ? pasos : 0} />
                   ))}
                   <div ref={finRef} />
                 </div>
@@ -438,7 +464,7 @@ function Widget({ userId }: { userId: string }) {
   );
 }
 
-function Mensaje({ turno, sesion, herramienta }: { turno: Turno; sesion: string | null; herramienta: string | null }) {
+function Mensaje({ turno, sesion, herramienta, pasos }: { turno: Turno; sesion: string | null; herramienta: string | null; pasos: number }) {
   if (turno.rol === 'usuario')
     return (
       <div className="asis-yo">
@@ -460,16 +486,58 @@ function Mensaje({ turno, sesion, herramienta }: { turno: Turno; sesion: string 
         <p className="asis-trab">
           <span className="asis-spin" />
           {herramienta ? `${ETIQUETA_HERRAMIENTA[herramienta] ?? 'Trabajando'}…` : turno.texto ? 'Escribiendo…' : 'Pensando…'}
+          {pasos > 5 ? <small> · {pasos} consultas</small> : null}
         </p>
       ) : null}
       {sesion && turno.archivos.length ? (
         <div className="asis-files">
-          {turno.archivos.map((f) => (
-            <ArchivoChip key={f.id} archivo={f} sesion={sesion} />
-          ))}
+          {turno.archivos.map((f) =>
+            ES_IMAGEN.test(f.tipo) ? (
+              <ArchivoImagen key={f.id} archivo={f} sesion={sesion} />
+            ) : (
+              <ArchivoChip key={f.id} archivo={f} sesion={sesion} />
+            ),
+          )}
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Gráficos (PNG/JPG/WebP/GIF): se muestran en el chat; el chip de abajo los descarga. SVG va solo como archivo. */
+const ES_IMAGEN = /^image\/(png|jpeg|webp|gif)$/;
+
+function ArchivoImagen({ archivo, sesion }: { archivo: ArchivoAsistente; sesion: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [fallo, setFallo] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    let u: string | null = null;
+    bajarArchivo(sesion, archivo.id).then(
+      (b) => {
+        if (!vivo) return;
+        u = URL.createObjectURL(b);
+        setUrl(u);
+      },
+      () => vivo && setFallo(true),
+    );
+    return () => {
+      vivo = false;
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [sesion, archivo.id]);
+  return (
+    <figure className="asis-graf">
+      {url ? (
+        <a href={url} target="_blank" rel="noopener noreferrer" title="Ver en grande">
+          {/* eslint-disable-next-line @next/next/no-img-element -- blob URL of a chart the assistant made */}
+          <img src={url} alt={archivo.nombre} />
+        </a>
+      ) : (
+        <div className="asis-graf-c">{fallo ? 'No se pudo cargar el gráfico. Descárgalo abajo.' : 'Cargando gráfico…'}</div>
+      )}
+      <ArchivoChip archivo={archivo} sesion={sesion} />
+    </figure>
   );
 }
 

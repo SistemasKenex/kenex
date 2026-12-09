@@ -203,6 +203,9 @@ mark{background:#FFE58A;color:inherit;border-radius:2px;padding:0 1px}
 /* waiting for the advisor's reply (0435) */
 .cv.await:not(.on)::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--warn)}
 .cv.await .nm{font-weight:700}
+.cv.client-last{background:color-mix(in srgb,var(--p600) 15%,var(--surface))}
+.cv.client-last:hover{background:color-mix(in srgb,var(--p600) 20%,var(--surface))}
+.cv.client-last.on{background:color-mix(in srgb,var(--p600) 24%,var(--surface))}
 .cv .avwrap{position:relative;height:32px}
 .cv .avwrap .chan{position:absolute;right:-7px;bottom:-6px;border:2px solid var(--surface);width:18px;height:18px;border-radius:6px}
 .cv .avwrap .chan svg{width:10px;height:10px}
@@ -995,6 +998,8 @@ a.cpname:hover{color:var(--p600)}
 .del-list li{display:flex;align-items:center;gap:6px}
 .btn.danger-fill{background:var(--bad);border-color:var(--bad);color:#fff}
 .btn.danger-fill:hover{filter:brightness(.95)}
+.sb-tabs{display:flex;margin:10px 14px 4px;position:sticky;top:0;z-index:2}
+.sb-tabs button{flex:1;justify-content:center}
 /* round-robin widget (0437) */
 .rrbtn.warn{border-color:var(--warn);color:var(--warn)}
 .rrbtn .v{font-weight:700;color:var(--text)}
@@ -1009,6 +1014,27 @@ a.cpname:hover{color:var(--p600)}
 .rr-who{display:grid;min-width:0;line-height:1.25}
 .rr-who .faint{font-size:11.5px}
 .rr-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line-2)}
+.rrbtn .rr-q{margin-left:2px;padding:1px 7px;border-radius:999px;background:var(--warn-bg);color:var(--warn);font-size:11.5px;font-weight:700;white-space:nowrap}
+.rrbtn.stuck{border-color:var(--bad);color:var(--bad)}
+.rrbtn.stuck .rr-q{background:var(--bad-bg);color:var(--bad)}
+.rr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.rr-kpi{display:grid;gap:2px;padding:9px 10px;border-radius:var(--r-md);border:1px solid var(--line-2);background:var(--surface-2)}
+.rr-kpi b{font-size:20px;line-height:1.1}
+.rr-kpi span{font-size:11.5px;color:var(--text-3)}
+.rr-kpi.warn{border-color:var(--warn);background:var(--warn-bg)}.rr-kpi.warn b{color:var(--warn)}
+.rr-kpi.bad{border-color:var(--bad);background:var(--bad-bg)}.rr-kpi.bad b{color:var(--bad)}
+.rr-next.bad{background:var(--bad-bg);color:var(--bad)}
+.rr-h{margin:14px 0 6px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3)}
+.rr-queues{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.rr-queues li{display:grid;grid-template-columns:minmax(0,1.3fr) auto minmax(0,1.2fr);align-items:center;gap:12px;padding:8px 10px;border-radius:var(--r-md);border:1px solid var(--line-2)}
+.rr-queues li.warn{border-color:var(--warn)}
+.rr-queues li.bad{border-color:var(--bad);background:var(--bad-bg)}
+.rr-qn,.rr-qw{display:grid;min-width:0;line-height:1.25}
+.rr-qn .faint,.rr-qw .faint{font-size:11.5px}
+.rr-qw{text-align:right}
+.rr-qx{font-size:12.5px;text-align:right;min-width:0}
+.rr-why{color:var(--bad);font-weight:600}
+@media (max-width:560px){.rr-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.rr-queues li{grid-template-columns:minmax(0,1fr) auto}.rr-qx{grid-column:1/-1;text-align:left}}
 @media (max-width:520px){.rr-list li{grid-template-columns:18px 28px minmax(0,1fr) auto}.rr-list li .pill{grid-column:3;justify-self:start}}
 /* top bar never overflows: with the round-robin button the title and the search box give way first */
 .top .ttl{flex-shrink:1}

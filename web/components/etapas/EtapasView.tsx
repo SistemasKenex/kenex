@@ -20,6 +20,12 @@ export function EtapasView() {
   const [view, setView] = useState<'tablero' | 'embudo'>('tablero');
   const [vertical, setVertical] = useState<Vertical>('ventas');
   const [owner, setOwner] = useState<OwnerFilter>('all');
+  // Advisors see their own board by default (8-dic): what they attend, not the whole team's
+  const isAdvisor = s.status === 'ready' && !s.canSupervise;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- default filter once the role is known
+    if (isAdvisor) setOwner((o) => (o === 'all' ? 'mine' : o));
+  }, [isAdvisor]);
   const advisors = useAsync(() => fetchAdvisors(s.country), [s.country], [], s.status === 'ready' && s.canSupervise);
   const stages = useAsync(() => fetchStages(s.country), [s.country], []);
   const vstages = useMemo(() => (stages.data ?? []).filter((x) => x.pipeline.vertical === vertical).sort((a, b) => a.position - b.position), [stages.data, vertical]);
@@ -31,8 +37,8 @@ export function EtapasView() {
           <h2>Etapas</h2>
           <p>
             {s.role === 'agent'
-              ? 'Tus conversaciones y las sin asignar de tus colas, por etapa del negocio.'
-              : 'En qué punto del negocio está cada conversación. La etapa es distinta del estado (abierta, pendiente, pospuesta, resuelta).'}
+              ? 'Tus conversaciones por etapa. Pasarla a una etapa de cierre cierra la conversación.'
+              : 'En qué punto del negocio está cada conversación. La etapa es su estado: las etapas de cierre cierran la conversación y, si el cliente vuelve a escribir, regresa a la primera etapa con Nova.'}
           </p>
         </div>
         <div className="seg" role="group" aria-label="Vista">

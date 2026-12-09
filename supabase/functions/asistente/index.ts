@@ -21,9 +21,10 @@ import ids from "./agente.json" with { type: "json" };
 import { corsHeaders, json, preflight } from "../_shared/http.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
 import { ejecutar } from "./tools.ts";
+import { cierraTurno, describirErrorSesion, type EstadoTurno, estadoDelTurno, motivoSinRespuesta, textoDe, TIPOS_TURNO } from "./turno.ts";
 
 /** Supabase corta la petición a los 150 s: pasado esto se avisa «sigue» y el navegador vuelve. El trabajo no se corta. */
-const TRAMO_MS = 115_000;
+const TRAMO_MS = Number(Deno.env.get("ASISTENTE_TRAMO_MS")) || 115_000; // la variable solo para probar los reenganches
 /** Tope por conversación, a precio de lista (centavos de USD). Al llegar, la sesión se pausa: se empieza otra. */
 const TOPE_SESION_CENTAVOS = "500";
 
@@ -196,28 +197,81 @@ function transmitir(
     let usoHerramientas = !turno;
     const pendientes: Promise<void>[] = [];
     const atendidas = new Set<string>();
-    const atender = (ev: any) => {
+    const mostrados = new Set<string>(); // agent.message ya entregados en esta petición
+    let ultimoError: string | null = null;
+    const atender = (ev: { id: string; name: string; input: unknown }) => {
       if (atendidas.has(ev.id)) return;
       atendidas.add(ev.id);
       usoHerramientas = true;
       emitir({ t: "herramienta", nombre: ev.name });
-      pendientes.push(
-        ejecutar(ev.name, ev.input, db)
-          .then((r) => sesiones.events.send(sessionId, {
-            events: [{ type: "user.custom_tool_result", custom_tool_use_id: ev.id, content: [{ type: "text", text: r.texto }], is_error: r.error }],
-          }))
-          .then(() => {}, (e: unknown) => {
-            console.error("asistente: resultado de herramienta:", e);
-            return sesiones.events.send(sessionId, { events: [{ type: "user.interrupt" }] }).then(() => {}, () => {});
-          }),
-      );
+      const p = ejecutar(ev.name, ev.input, db)
+        .then((r) => sesiones.events.send(sessionId, {
+          events: [{ type: "user.custom_tool_result", custom_tool_use_id: ev.id, content: [{ type: "text", text: r.texto }], is_error: r.error }],
+        }))
+        .then(() => {}, (e: unknown) => {
+          // 400/409: ya la respondió otra petición (un «seguir» que la retomó). Interrumpir ahí cortaría el turno.
+          if (e instanceof Anthropic.APIError && (e.status === 400 || e.status === 409)) {
+            console.warn("asistente: resultado ya entregado o fuera de tiempo:", ev.id, e.message.slice(0, 200));
+            return;
+          }
+          console.error("asistente: resultado de herramienta:", e);
+          return sesiones.events.send(sessionId, { events: [{ type: "user.interrupt" }] }).then(() => {}, () => {});
+        });
+      pendientes.push(p);
+      // Si el tramo cierra antes de que termine, el resultado se entrega igual.
+      (globalThis as unknown as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime?.waitUntil(p);
+    };
+    const mostrar = (id: string, texto: string) => {
+      if (!texto.trim()) return;
+      mostrados.add(id);
+      emitir({ t: "mensaje", id, texto });
     };
     let previos = new Set<string>();
     let desde: string | null = null;
     let stream: any = null;
 
+    /** Los eventos del turno en curso (desde el último mensaje del usuario), sin recorrer toda la sesión. */
+    const eventosDelTurno = async (): Promise<any[]> => {
+      if (!desde) {
+        for await (const ev of sesiones.events.list(sessionId, { types: ["user.message"], order: "desc", limit: 1 }) as AsyncIterable<any>) {
+          desde = ev.processed_at ?? ev.created_at ?? null;
+          break;
+        }
+      }
+      const evs: any[] = [];
+      const filtro: Record<string, unknown> = { types: TIPOS_TURNO, limit: 500 };
+      if (desde) filtro["created_at[gte]"] = desde;
+      for await (const ev of sesiones.events.list(sessionId, filtro) as AsyncIterable<any>) evs.push(ev);
+      return evs;
+    };
+
+    /** Lee la lista y retoma: muestra lo dicho, responde las herramientas pendientes. La lista puede venir atrasada. */
+    const ponerseAlDia = async (): Promise<EstadoTurno> => {
+      let estado = estadoDelTurno(await eventosDelTurno());
+      for (let intento = 0; intento < 4; intento++) {
+        const sesion = await sesiones.retrieve(sessionId);
+        if (sesion.status === "terminated") return { ...estado, reposo: "terminated" };
+        // Al día si: la sesión trabaja, o la lista ya muestra un reposo que cierra, o hay herramientas por responder
+        // y no falta ninguna de las que el reposo espera.
+        const alDia = sesion.status !== "idle" || cierraTurno(estado.reposo) ||
+          (estado.reposo === "requires_action" && estado.faltan.length === 0);
+        if (alDia) break;
+        await new Promise((r) => setTimeout(r, 800));
+        estado = estadoDelTurno(await eventosDelTurno());
+      }
+      for (const m of estado.mensajes) if (!mostrados.has(m.id)) mostrar(m.id, m.texto);
+      for (const h of estado.herramientas) atender(h);
+      if (estado.error) ultimoError = estado.error;
+      return estado;
+    };
+
     const terminar = async (motivo: string) => {
       await Promise.allSettled(pendientes);
+      // Si el stream se saltó el mensaje final (o el turno cerró sin texto), se recupera de la lista.
+      if (!mostrados.size) {
+        const estado = await ponerseAlDia().catch(() => null);
+        if (!mostrados.size) emitir({ t: "error", mensaje: motivoSinRespuesta(cierraTurno(estado?.reposo ?? null) ? estado!.reposo : motivo, estado?.error ?? ultimoError) });
+      }
       if (usoHerramientas) {
         for (let intento = 0; intento < 3; intento++) {
           const nuevos = (await archivosDeSesion(anthropic, sessionId).catch(() => []))
@@ -269,21 +323,16 @@ function transmitir(
           .update({ ultimo_contexto: turno.contexto, ultimo_uso: new Date().toISOString() })
           .eq("session_id", sessionId);
       } else {
-        // Ponerse al día: lo que el agente dijo y las herramientas sin responder desde el último mensaje
-        const evs: any[] = [];
-        for await (const ev of sesiones.events.list(sessionId) as AsyncIterable<any>) evs.push(ev);
-        let i = evs.length - 1;
-        while (i >= 0 && evs[i].type !== "user.message") i--;
-        desde = evs[i]?.processed_at ?? evs[i]?.created_at ?? null;
-        const despues = evs.slice(i + 1);
-        const respondidas = new Set(despues.filter((e) => e.type === "user.custom_tool_result").map((e) => e.custom_tool_use_id));
-        for (const ev of despues) {
-          if (ev.type === "agent.message") emitir({ t: "mensaje", id: ev.id, texto: textoDe(ev) });
-          else if (ev.type === "agent.custom_tool_use" && !respondidas.has(ev.id)) atender(ev);
+        // «seguir»: ponerse al día con lo que el agente dijo y las herramientas sin responder desde el último mensaje
+        const estado = await ponerseAlDia();
+        if (estado.reposo === "terminated") return void emitir({ t: "fin", motivo: "terminada" });
+        if (cierraTurno(estado.reposo) && pendientes.length === 0) {
+          if (estado.reposo === "budget_reached") {
+            emitir({ t: "error", mensaje: motivoSinRespuesta("budget_reached", null) });
+            mostrados.add("tope");
+          }
+          return void (await terminar(estado.reposo!));
         }
-        const estado = await sesiones.retrieve(sessionId);
-        if (estado.status === "terminated") return void emitir({ t: "fin", motivo: "terminada" });
-        if (estado.status === "idle" && pendientes.length === 0) return void (await terminar(estado.stop_reason?.type ?? "end_turn"));
       }
 
       let esNuestro = !turno;
@@ -291,7 +340,8 @@ function transmitir(
       for (;;) {
         const restante = TRAMO_MS - (Date.now() - inicio);
         if (restante <= 0) {
-          await Promise.allSettled(pendientes);
+          // Hasta 20 s para entregar lo pendiente: el aviso «sigue» tiene que salir antes del corte de los 150 s.
+          await Promise.race([Promise.allSettled(pendientes), new Promise((r) => setTimeout(r, 20_000))]);
           emitir({ t: "sigue" });
           return;
         }
@@ -299,7 +349,12 @@ function transmitir(
         const r: any = await Promise.race([it.next(), new Promise((res) => { espera = setTimeout(() => res(TIEMPO), restante); })]);
         clearTimeout(espera);
         if (r === TIEMPO) continue;
-        if (r.done) return void (await terminar("stream_cerrado"));
+        if (r.done) {
+          // El stream de Anthropic se cerró antes del reposo: el agente puede seguir trabajando; el navegador vuelve.
+          await Promise.race([Promise.allSettled(pendientes), new Promise((r) => setTimeout(r, 20_000))]);
+          emitir({ t: "sigue" });
+          return;
+        }
         const ev = r.value;
         if (!esNuestro) {
           if (ev.type === "user.message" && ev.processed_at) {
@@ -312,20 +367,27 @@ function transmitir(
           const t = ev.delta?.content?.text;
           if (t) emitir({ t: "delta", id: ev.event_id, texto: t });
         } else if (ev.type === "agent.message") {
-          emitir({ t: "mensaje", id: ev.id, texto: textoDe(ev) });
+          mostrar(ev.id, textoDe(ev));
         } else if (ev.type === "agent.custom_tool_use") {
           atender(ev);
         } else if (ev.type === "agent.tool_use") {
           usoHerramientas = true;
           emitir({ t: "herramienta", nombre: ev.name });
         } else if (ev.type === "session.error") {
+          ultimoError = describirErrorSesion(ev);
           console.warn("asistente session.error:", JSON.stringify(ev).slice(0, 500));
         } else if (ev.type === "session.status_terminated") {
           return void emitir({ t: "fin", motivo: "terminada" });
         } else if (ev.type === "session.status_idle") {
-          if (ev.stop_reason?.type === "requires_action") continue;
+          if (ev.stop_reason?.type === "requires_action") {
+            // Si el stream se saltó alguna herramienta pedida (se abrió tarde), se busca en la lista.
+            const ids: string[] = ev.stop_reason?.event_ids ?? [];
+            if (ids.some((id) => !atendidas.has(id))) await ponerseAlDia();
+            continue;
+          }
           if (ev.stop_reason?.type === "budget_reached") {
-            emitir({ t: "error", mensaje: "Esta conversación llegó a su tope de US$5. Empieza una conversación nueva." });
+            emitir({ t: "error", mensaje: motivoSinRespuesta("budget_reached", null) });
+            mostrados.add("tope");
           }
           return void (await terminar(ev.stop_reason?.type ?? "end_turn"));
         }
@@ -355,10 +417,6 @@ function transmitir(
 const IMG_MAX = 4;
 const IMG_TIPOS = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const IMG_MAX_B64 = 6_800_000; // ≈5 MB decoded
-
-function textoDe(ev: any): string {
-  return (ev.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
-}
 
 /** La sesión solo se continúa si es de quien la pide. */
 async function sesionPropia(servicio: SupabaseClient, id: unknown, userId: string) {

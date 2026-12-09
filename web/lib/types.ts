@@ -449,6 +449,8 @@ export interface InboxCounts {
   ai: number;
   waiting: number;
   all: number;
+  /** mine and a person (me) owes the customer a reply */
+  todo: number;
 }
 
 // ---------- Knowledge base ----------

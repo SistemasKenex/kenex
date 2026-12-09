@@ -28,6 +28,8 @@ import {
 import type { StageWithPipeline } from '@/lib/data/stages';
 import { StagePicker } from './StagePicker';
 import { AssigneePicker } from './AssigneePicker';
+import { useQuickReplies } from './QuickReplies';
+import { DictationButton } from './Dictation';
 import { prepareImage } from '../public/Media';
 import { uuid } from '@/lib/format';
 import { dateLabel, errMsg, minutesSince, waitTxt } from '@/lib/format';
@@ -208,7 +210,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const cur = vstages.find((x) => x.id === conv.stage_id) ?? null;
   // stages of the other funnels, to move a lead that changed topic (Garantías → Ventas; 0451)
   const otherStages = useMemo(() => stages.filter((x) => x.pipeline.vertical !== conv.vertical).sort((a, b) => a.pipeline.name.localeCompare(b.pipeline.name) || a.position - b.position), [stages, conv.vertical]);
-  const closingStages = vstages.filter((x) => x.kind !== 'open');
+  // Pedidos · Respondida is where Nova closes (0469); a person closing a pedido closes it as Resuelta
+  const closingStages = vstages.filter((x) => x.kind !== 'open' && !(x.pipeline.vertical === 'pedidos' && x.key === 'answered'));
   // move_stage itself checks visibility; the campaigns role does not work conversations.
   const canMoveStage = s.role === 'admin' || s.role === 'supervisor' || s.role === 'agent';
 
@@ -347,6 +350,11 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const winLeftMin = conv.window_expires_at && now ? Math.max(0, Math.round((new Date(conv.window_expires_at).getTime() - now) / 60000)) : null;
   const name = contactLabel(conv);
   const assigneeName = names(conv.assignee_user_id);
+  // composer extras (0471): quick replies with «/» and live voice dictation (only the text is sent)
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const [dictating, setDictating] = useState(false);
+  const canWrite = !(mode === 'reply' && !windowOpen);
+  const qr = useQuickReplies({ conv, text, setText, taRef: ta, enabled: canWrite && !dictating });
 
   // Day separators
   const items: ({ day: string } | { m: Message })[] = [];
@@ -485,13 +493,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             Atiende <b>{assigneeName ?? 'otro asesor'}</b> · la IA está en pausa
           </span>
           {chanInline}
-          <span className="sp" />
-          {s.canSupervise ? (
-            <button className="btn xs" onClick={take} disabled={busy}>
-              <Icon name="hand" size="sm" />
-              Tomarla yo
-            </button>
-          ) : null}
+          {/* Ya repartida: no se ofrece «Tomarla yo». Un admin o supervisor cambia el asesor desde el selector del encabezado. */}
         </div>
       ) : (
         <div className="banner win closed thin" role="status" style={{ background: 'var(--warn-bg)' }}>
@@ -593,9 +595,10 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             </button>
             <span className="sp" />
             <span className="hints">
-              <kbd>Ctrl</kbd>+<kbd>Enter</kbd> enviar
+              <kbd>/</kbd> respuestas rápidas · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> enviar
             </span>
           </div>
+          {qr.menu}
           <div
             className={`cbox ${mode === 'note' ? 'note' : ''} ${dragOver ? 'drop' : ''}`}
             onDragOver={(e) => {
@@ -644,11 +647,15 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             </label>
             <textarea
               id="ta"
+              ref={ta}
               rows={2}
               value={text}
+              readOnly={dictating}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
+                if (qr.onKeyDown(e)) return;
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  if (dictating) return;
                   e.preventDefault();
                   send();
                 }
@@ -698,11 +705,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                   />
                 </>
               ) : null}
+              {qr.button}
+              <DictationButton text={text} setText={setText} disabled={!canWrite || sending} onActiveChange={setDictating} />
               <span className="sp" />
               <button
                 className={`btn sm ${mode === 'note' ? 'notebtn' : 'pri'}`}
                 onClick={send}
-                disabled={sending || preparing || (mode === 'reply' && img ? false : !text.trim()) || (mode === 'reply' && !windowOpen)}
+                disabled={sending || preparing || dictating || (mode === 'reply' && img ? false : !text.trim()) || (mode === 'reply' && !windowOpen)}
+                title={dictating ? 'Detén el dictado para enviar' : undefined}
               >
                 <Icon name={mode === 'note' ? 'note' : 'send'} size="sm" />
                 {sending ? 'Enviando…' : mode === 'note' ? 'Guardar nota' : 'Enviar'}
