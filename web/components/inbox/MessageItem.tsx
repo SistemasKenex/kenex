@@ -145,9 +145,9 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
   const [zoom, setZoom] = useState(false);
   // The media row lands a moment after the message: while it is fresh, a missing path means "still loading".
   const [recent] = useState(() => Date.now() - new Date(m.created_at).getTime() < 120000);
-  // Private bucket: sign on mount (1 h). Images and audio load directly; documents/video keep the button.
+  // Private bucket: sign on mount (1 h). Images, audio and video load directly; documents keep the button.
   useEffect(() => {
-    if (!path || !['image', 'audio'].includes(m.kind)) return;
+    if (!path || !['image', 'audio', 'video'].includes(m.kind)) return;
     let live = true;
     supabase()
       .storage.from('media')
@@ -231,14 +231,35 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
         ) : null}
       </div>
     );
-  const label = m.kind === 'video' ? 'video' : 'documento';
+  if (m.kind === 'video')
+    return (
+      <div className="mblk">
+        {url ? (
+          <video src={url} controls preload="metadata" playsInline style={{ maxWidth: 'min(320px, 100%)', maxHeight: 360, borderRadius: 8, display: 'block', background: '#000' }} onError={() => setFailed(true)} aria-label="Video" />
+        ) : (
+          <div className="mthumb ph">
+            <Icon name="video" size="lg" />
+            <span>{failed || (!path && !recent) ? 'Video no disponible' : 'Cargando…'}</span>
+          </div>
+        )}
+        {url ? (
+          <a className="lnk" href={url} target="_blank" rel="noreferrer" style={{ fontSize: 12, display: 'inline-block', marginTop: 4 }}>
+            Abrir en otra pestaña
+          </a>
+        ) : null}
+        {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{m.body}</div> : null}
+      </div>
+    );
+  const fileName = typeof p.filename === 'string' ? p.filename : null;
+  // a document's caption arrives as the body; WhatsApp without caption leaves the body empty
+  const caption = m.body && m.body !== fileName ? m.body : null;
   return (
     <div className="mblk">
-      <button className="btn sm" onClick={openDoc} disabled={!path}>
-        <Icon name={m.kind === 'video' ? 'video' : 'file'} size="sm" />
-        Abrir {label}
+      <button className="btn sm" onClick={openDoc} disabled={!path} title={fileName ?? undefined}>
+        <Icon name="file" size="sm" />
+        {path ? (fileName ? `Abrir ${fileName.length > 40 ? `${fileName.slice(0, 37)}…` : fileName}` : 'Abrir documento') : recent ? 'Cargando documento…' : 'Documento no disponible'}
       </button>
-      {m.body ? <div style={{ marginTop: 6 }}>{m.body}</div> : null}
+      {caption ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{caption}</div> : null}
     </div>
   );
 }

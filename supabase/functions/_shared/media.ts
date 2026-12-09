@@ -20,11 +20,42 @@ export const MEDIA_LIMITS = {
 
 const EXT: Record<string, string> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+  "video/mp4": "mp4", "video/3gpp": "3gp", "video/quicktime": "mov",
+  "application/pdf": "pdf", "application/msword": "doc", "application/vnd.ms-excel": "xls",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx", "text/plain": "txt",
   "audio/webm": "webm", "video/webm": "webm", "audio/mp4": "m4a", "audio/x-m4a": "m4a", "audio/m4a": "m4a",
   "audio/aac": "aac", "audio/ogg": "ogg", "audio/opus": "ogg", "audio/mpeg": "mp3",
 };
 
 export type MediaKind = "audio" | "image";
+/** What a customer can send by WhatsApp and the inbox stores (videos and documents are only shown, never sent to the model). */
+export type WaMediaKind = MediaKind | "video" | "document";
+
+/** Files a person sends from the admin inbox besides images (Gabriel, 9-dic): PDF/Office documents and MP4 video, within
+ *  WhatsApp's limits (video 16 MB; documents up to 100 MB, capped here at 25 MB). */
+export const INBOX_FILE_LIMITS = {
+  document: {
+    maxBytes: 25 * 1024 * 1024,
+    mimes: ["application/pdf", "application/msword", "application/vnd.ms-excel", "text/plain",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+  },
+  video: { maxBytes: 16 * 1024 * 1024, mimes: ["video/mp4", "video/3gpp"] },
+} as const;
+
+export function checkInboxFile(kind: unknown, mime: unknown, bytes: unknown):
+  { ok: true; kind: "document" | "video"; mime: string; ext: string } | { ok: false; error: string } {
+  if (kind !== "document" && kind !== "video") return { ok: false, error: "Tipo de archivo no válido." };
+  const m = baseMime(String(mime ?? ""));
+  const n = Number(bytes);
+  const lim = INBOX_FILE_LIMITS[kind];
+  if (!(lim.mimes as readonly string[]).includes(m)) {
+    return { ok: false, error: kind === "video" ? "WhatsApp solo acepta video MP4 o 3GP." : "Formato no admitido: envía PDF, Word, Excel o texto." };
+  }
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, error: "El archivo está vacío." };
+  if (n > lim.maxBytes) return { ok: false, error: kind === "video" ? "El video pesa más de 16 MB (límite de WhatsApp)." : "El documento pesa más de 25 MB." };
+  return { ok: true, kind, mime: m, ext: EXT[m] ?? "bin" };
+}
 
 export function baseMime(mime: string | null | undefined): string {
   return String(mime ?? "").toLowerCase().split(";")[0].trim();
@@ -64,10 +95,10 @@ export function inboxMediaPath(country: string, conversationId: string, ext: str
   return `inbox/${country}/${conversationId}/${crypto.randomUUID()}.${ext}`;
 }
 
-/** True only for a path created by inboxMediaPath for this exact country and conversation (images only). */
+/** True only for a path created by inboxMediaPath for this exact country and conversation. */
 export function isInboxMediaPath(path: string, country: string, conversationId: string): boolean {
   if (!/^[A-Z]{2}$/.test(country) || !/^[0-9a-f-]{36}$/.test(conversationId)) return false;
-  return new RegExp(`^inbox/${country}/${conversationId}/[0-9a-f-]{36}\\.(jpg|png|webp)$`).test(path);
+  return new RegExp(`^inbox/${country}/${conversationId}/[0-9a-f-]{36}\\.(jpg|png|webp|pdf|docx?|xlsx?|txt|mp4|3gp)$`).test(path);
 }
 
 /** Size and mime of an object as Storage recorded them (not what the browser declared); null if it does not exist. */
@@ -220,12 +251,14 @@ export async function imageSourceFor(path: string, mime: string | null, bytes: n
  * Called right after motor_ingest; the row is created as 'pending' first so motor_claim waits for the transcript.
  */
 export async function processWhatsAppMedia(opts: {
-  token: string | null; graph: string; mediaId: string; mime: string; kind: MediaKind;
-  conversationId: string; country: string; messageId: string;
+  token: string | null; graph: string; mediaId: string; mime: string; kind: WaMediaKind;
+  conversationId: string; country: string; messageId: string; fileName?: string | null;
 }): Promise<AudioOutcome | null> {
   const db = serviceClient();
-  const m = baseMime(opts.mime) || (opts.kind === "audio" ? "audio/ogg" : "image/jpeg");
-  const path = mediaPath("whatsapp", opts.conversationId, EXT[m] ?? (opts.kind === "audio" ? "ogg" : "jpg"));
+  let m = baseMime(opts.mime) || (opts.kind === "audio" ? "audio/ogg" : opts.kind === "video" ? "video/mp4" : opts.kind === "document" ? "application/octet-stream" : "image/jpeg");
+  const fromName = /\.([a-z0-9]{1,5})$/i.exec(opts.fileName ?? "")?.[1]?.toLowerCase();
+  const extFor = (mime: string) => EXT[mime] ?? (fromName && /^[a-z0-9]+$/.test(fromName) ? fromName : opts.kind === "audio" ? "ogg" : opts.kind === "image" ? "jpg" : "bin");
+  let path = mediaPath("whatsapp", opts.conversationId, extFor(m));
   const { data: row, error } = await db.from("media").insert({
     message_id: opts.messageId, conversation_id: opts.conversationId, country: opts.country, kind: opts.kind, source: "whatsapp",
     mime: m, stt_status: opts.kind === "audio" ? "pending" : null,
@@ -238,6 +271,15 @@ export async function processWhatsAppMedia(opts: {
   }
   try {
     const meta = await fetch(`${opts.graph}/${opts.mediaId}`, { headers: { Authorization: `Bearer ${opts.token}` } }).then((r) => r.json());
+    if (!meta?.url) throw new Error(`media url: ${meta?.error?.message ?? "sin url (¿vencido?)"}`);
+    // videos/documents: Edge Functions keep the whole file in memory; above 40 MB it stays in WhatsApp only
+    if (Number(meta.file_size) > 40 * 1024 * 1024) throw new Error(`too_big: ${meta.file_size} bytes`);
+    // the webhook did not say the type (old rows): take it from WhatsApp so a PDF opens as a PDF
+    if ((m === "application/octet-stream" || !opts.mime) && meta.mime_type && baseMime(meta.mime_type) !== m) {
+      m = baseMime(meta.mime_type);
+      path = mediaPath("whatsapp", opts.conversationId, extFor(m));
+      await db.from("media").update({ mime: m }).eq("id", row.id);
+    }
     const buf = await fetch(meta.url, { headers: { Authorization: `Bearer ${opts.token}` } }).then((r) => r.arrayBuffer());
     const bin = new Uint8Array(buf);
     await uploadMedia(path, bin, m);

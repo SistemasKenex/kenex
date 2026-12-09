@@ -21,6 +21,7 @@ import {
   sendImageReply,
   sendReply,
   type PendingImage,
+  type ReplyFileKind,
   closeConversation,
   reopenConversation,
   takeConversation,
@@ -36,10 +37,29 @@ import { prepareImage } from '../public/Media';
 import { uuid } from '@/lib/format';
 import { dateLabel, errMsg, minutesSince, waitTxt } from '@/lib/format';
 
+const DOC_MIMES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.ms-excel',
+  'text/plain',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+];
+const FILE_ACCEPT = `image/*,video/mp4,video/3gpp,${DOC_MIMES.join(',')},.pdf,.doc,.docx,.xls,.xlsx`;
+function fileKindOf(f: File): ReplyFileKind | null {
+  if (f.type.startsWith('image/')) return 'image';
+  if (f.type === 'video/mp4' || f.type === 'video/3gpp') return 'video';
+  if (DOC_MIMES.includes(f.type)) return 'document';
+  return null;
+}
+
 /** Image waiting in the composer. `pending` survives failures so a retry reuses the upload and the client_msg_id. */
 interface ComposerImage {
   blob: Blob;
   url: string;
+  /** 9-dic: PDF/Office document or MP4 video besides images (WhatsApp only) */
+  kind: ReplyFileKind;
+  name: string;
   pending: PendingImage;
   progress: number | null;
   failed: boolean;
@@ -300,12 +320,25 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   useEffect(() => clearImg, [conv.id, clearImg]);
   const pickImage = async (file: File | null | undefined) => {
     if (!file || sending) return;
+    const kind = fileKindOf(file);
+    if (kind !== 'image') {
+      if (!kind) return toast('Formato no admitido: imagen, PDF, Word, Excel o video MP4.', 'err');
+      if (conv.channel_kind !== 'whatsapp') return toast('Los documentos y videos solo se envían por WhatsApp.', 'err');
+      const max = kind === 'video' ? 16 : 25;
+      if (file.size > max * 1024 * 1024) return toast(kind === 'video' ? 'El video pesa más de 16 MB (límite de WhatsApp).' : 'El documento pesa más de 25 MB.', 'err');
+      setImg((x) => {
+        if (x) URL.revokeObjectURL(x.url);
+        return { blob: file, url: kind === 'video' ? URL.createObjectURL(file) : '', kind, name: file.name, pending: { clientMsgId: uuid(), storagePath: null }, progress: null, failed: false };
+      });
+      setMode('reply');
+      return;
+    }
     setPreparing(true);
     try {
       const blob = await prepareImage(file);
       setImg((x) => {
         if (x) URL.revokeObjectURL(x.url);
-        return { blob, url: URL.createObjectURL(blob), pending: { clientMsgId: uuid(), storagePath: null }, progress: null, failed: false };
+        return { blob, url: URL.createObjectURL(blob), kind: 'image', name: file.name, pending: { clientMsgId: uuid(), storagePath: null }, progress: null, failed: false };
       });
       setMode('reply');
     } catch (e) {
@@ -320,14 +353,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     setSending(true);
     setImg({ ...img, progress: 0, failed: false });
     try {
-      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)));
+      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)), img.kind, img.name);
       clearImg();
       setText('');
       stickBottom.current = true;
       catchUp();
     } catch (e) {
       setImg((x) => (x ? { ...x, progress: null, failed: true } : x));
-      toast(`No se envió la imagen: ${errMsg(e)}`, 'err');
+      toast(`No se envió ${img.kind === 'image' ? 'la imagen' : img.kind === 'video' ? 'el video' : 'el documento'}: ${errMsg(e)}`, 'err');
     } finally {
       setSending(false);
     }
@@ -652,7 +685,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             onDrop={(e) => {
               setDragOver(false);
               if (mode !== 'reply' || !windowOpen) return;
-              const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/'));
+              const f = [...e.dataTransfer.files].find((x) => fileKindOf(x));
               if (!f) return;
               e.preventDefault();
               pickImage(f);
@@ -660,7 +693,13 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           >
             {mode === 'reply' && (img || preparing) ? (
               <div className={`cimg ${img?.failed ? 'failed' : ''}`} data-testid="composer-image">
-                {img ? (
+                {img?.kind === 'video' ? (
+                  <video src={img.url} muted preload="metadata" aria-label="Video por enviar" />
+                ) : img?.kind === 'document' ? (
+                  <span className="ph">
+                    <Icon name="file" />
+                  </span>
+                ) : img ? (
                   // eslint-disable-next-line @next/next/no-img-element -- local blob preview
                   <img src={img.url} alt="Imagen por enviar" />
                 ) : (
@@ -669,7 +708,17 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                   </span>
                 )}
                 <div className="ci">
-                  <b>{preparing ? 'Preparando imagen…' : img?.failed ? 'No se envió · pulsa Enviar para reintentar' : img?.progress != null ? `Subiendo… ${Math.round(img.progress * 100)} %` : 'Imagen lista'}</b>
+                  <b>
+                    {preparing
+                      ? 'Preparando imagen…'
+                      : img?.failed
+                        ? 'No se envió · pulsa Enviar para reintentar'
+                        : img?.progress != null
+                          ? `Subiendo… ${Math.round(img.progress * 100)} %`
+                          : img?.kind === 'image'
+                            ? 'Imagen lista'
+                            : `${img?.name ?? 'Archivo'} · ${((img?.blob.size ?? 0) / 1048576).toFixed(1)} MB`}
+                  </b>
                   <span className="faint">El texto de abajo va como comentario (opcional).</span>
                   {img?.progress != null ? (
                     <span className="cbar" role="progressbar" aria-label="Subiendo imagen" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(img.progress * 100)}>
@@ -678,7 +727,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                   ) : null}
                 </div>
                 {img && !sending ? (
-                  <button type="button" className="iconbtn" onClick={clearImg} aria-label="Quitar imagen" title="Quitar imagen">
+                  <button type="button" className="iconbtn" onClick={clearImg} aria-label="Quitar adjunto" title="Quitar adjunto">
                     <Icon name="x" size="sm" />
                   </button>
                 ) : null}
@@ -711,7 +760,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               }}
               placeholder={
                 mode === 'reply' && img
-                  ? 'Comentario de la imagen (opcional)…'
+                  ? `Comentario ${img.kind === 'image' ? 'de la imagen' : img.kind === 'video' ? 'del video' : 'del documento'} (opcional)…`
                   : mode === 'note'
                   ? 'Nota interna: solo la ve el equipo.'
                   : windowOpen
@@ -728,15 +777,15 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                     className="iconbtn"
                     onClick={() => fileInput.current?.click()}
                     disabled={!windowOpen || sending || preparing}
-                    aria-label="Adjuntar imagen"
-                    title="Adjuntar imagen (también puedes pegarla o arrastrarla)"
+                    aria-label="Adjuntar imagen, PDF o video"
+                    title="Adjuntar imagen, PDF, Word, Excel o video MP4 (también puedes pegar o arrastrar)"
                   >
                     <Icon name="clip" size="sm" />
                   </button>
                   <input
                     ref={fileInput}
                     type="file"
-                    accept="image/*"
+                    accept={FILE_ACCEPT}
                     hidden
                     data-testid="composer-file"
                     onChange={(e) => {

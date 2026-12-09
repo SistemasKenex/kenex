@@ -8,9 +8,11 @@
 //                (the service role signs only after RLS confirms the user sees the conversation; path is
 //                inbox/<COUNTRY>/<conversation_id>/<uuid>.<ext>)
 //  · image:      {conversation_id, client_msg_id, kind:'image', storage_path, text?} (text = optional caption)
+//  · document/video (9-dic): upload_url with kind:'document'|'video'; then {conversation_id, client_msg_id, kind, storage_path,
+//                file_name?, text?}. WhatsApp only.
 import { json, preflight } from "../_shared/http.ts";
 import { flushOutbox } from "../_shared/meta.ts";
-import { checkUpload, inboxMediaPath, isInboxMediaPath, MEDIA_LIMITS, signedUpload, storedObjectInfo } from "../_shared/media.ts";
+import { checkInboxFile, checkUpload, INBOX_FILE_LIMITS, inboxMediaPath, isInboxMediaPath, MEDIA_LIMITS, signedUpload, storedObjectInfo } from "../_shared/media.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
 
 const MAX_TEXT = 4000;
@@ -33,7 +35,9 @@ Deno.serve(async (req) => {
   if (!conv) return json(req, { error: "No tienes acceso a esta conversación" }, 403);
 
   if (body.action === "upload_url") {
-    const chk = checkUpload("image", body.mime, body.bytes);
+    const fileKind = body.kind === "document" || body.kind === "video" ? body.kind : "image";
+    if (fileKind !== "image" && conv.channel_kind !== "whatsapp") return json(req, { error: "Los documentos y videos solo se envían por WhatsApp." }, 400);
+    const chk = fileKind === "image" ? checkUpload("image", body.mime, body.bytes) : checkInboxFile(fileKind, body.mime, body.bytes);
     if (!chk.ok) return json(req, { error: chk.error }, 400);
     const path = inboxMediaPath(conv.country, conv.id, chk.ext);
     try {
@@ -41,16 +45,19 @@ Deno.serve(async (req) => {
       return json(req, { upload_url: up.upload_url, storage_path: path, content_type: chk.mime, expires_in: 7200 });
     } catch (e) {
       console.error("send-message upload_url:", e instanceof Error ? e.message : e);
-      return json(req, { error: "No se pudo preparar la subida de la imagen. Intenta de nuevo." }, 500);
+      return json(req, { error: "No se pudo preparar la subida del archivo. Intenta de nuevo." }, 500);
     }
   }
 
   const isImage = body.kind === "image";
-  if (body.kind !== undefined && body.kind !== "text" && !isImage) return json(req, { error: "Tipo de mensaje no válido" }, 400);
+  const isFile = body.kind === "document" || body.kind === "video";
+  if (body.kind !== undefined && body.kind !== "text" && !isImage && !isFile) return json(req, { error: "Tipo de mensaje no válido" }, 400);
+  if (isFile && conv.channel_kind !== "whatsapp") return json(req, { error: "Los documentos y videos solo se envían por WhatsApp." }, 400);
+  const fileName = isFile ? String(body.file_name ?? "").replace(/[\\/\r\n]/g, " ").trim().slice(0, 200) || null : null;
   const text = String(body.text ?? "").trim();
   const clientMsgId = body.client_msg_id ? String(body.client_msg_id).slice(0, 100) : crypto.randomUUID();
-  if (!isImage && !text) return json(req, { error: "Falta el texto" }, 400);
-  if (text.length > (isImage ? MAX_CAPTION : MAX_TEXT)) {
+  if (!isImage && !isFile && !text) return json(req, { error: "Falta el texto" }, 400);
+  if (text.length > (isImage || isFile ? MAX_CAPTION : MAX_TEXT)) {
     return json(req, { error: isImage ? "El comentario de la imagen es muy largo (máximo 1.000 caracteres)." : "El mensaje es muy largo (máximo 4.000 caracteres)." }, 413);
   }
 
@@ -70,6 +77,18 @@ Deno.serve(async (req) => {
     if (info.bytes > MEDIA_LIMITS.image.maxBytes) return json(req, { error: "La imagen pesa más de 8 MB." }, 413);
     image = { path, ...info };
   }
+  if (isFile) {
+    const kind = body.kind as "document" | "video";
+    const path = String(body.storage_path ?? "");
+    if (!isInboxMediaPath(path, conv.country, conv.id)) return json(req, { error: "Ese archivo no pertenece a esta conversación." }, 400);
+    const info = await storedObjectInfo(path).catch(() => null);
+    if (!info) return json(req, { error: "El archivo no terminó de subir. Intenta de nuevo." }, 409);
+    if (!(INBOX_FILE_LIMITS[kind].mimes as readonly string[]).includes(info.mime)) return json(req, { error: "Formato de archivo no admitido." }, 400);
+    if (info.bytes <= 0) return json(req, { error: "El archivo está vacío." }, 400);
+    if (info.bytes > INBOX_FILE_LIMITS[kind].maxBytes) return json(req, { error: "El archivo pesa más de lo que permite WhatsApp." }, 413);
+    image = { path, ...info };
+  }
+  const msgKind = isImage ? "image" : isFile ? String(body.kind) : "text";
 
   // 0494: outside the 24 h window WhatsApp and Instagram only take an approved template (wa-templates); it opens again when the
   // customer writes (window_expires_at = last message of the customer + 24 h, trigger in the database)
@@ -93,9 +112,9 @@ Deno.serve(async (req) => {
     direction: "out",
     author_type: "user",
     author_id: auth.user.id,
-    kind: isImage ? "image" : "text",
+    kind: msgKind,
     body: text || null,
-    payload: image ? { media: { mime: image.mime, bytes: image.bytes } } : undefined,
+    payload: image ? { media: { mime: image.mime, bytes: image.bytes }, ...(fileName ? { filename: fileName } : {}) } : undefined,
     client_msg_id: clientMsgId,
     delivery_status: conv.channel_kind === "webchat" ? "delivered" : "pending",
   }).select("id,created_at").single();
@@ -104,12 +123,12 @@ Deno.serve(async (req) => {
   if (image) {
     // Same media row as customer images, so the inbox (RLS media_select) and the public chat poll render it.
     const { error: me } = await serviceClient().from("media").insert({
-      message_id: msg.id, conversation_id: convId, country: conv.country, kind: "image", source: "inbox",
+      message_id: msg.id, conversation_id: convId, country: conv.country, kind: msgKind, source: "inbox",
       storage_path: image.path, mime: image.mime, bytes: image.bytes,
     });
     if (me) {
       console.error("send-message media insert:", me.message);
-      return json(req, { error: "La imagen se guardó a medias; avisa a soporte." }, 500);
+      return json(req, { error: "El archivo se guardó a medias; avisa a soporte." }, 500);
     }
   }
 
@@ -118,7 +137,7 @@ Deno.serve(async (req) => {
     const { error: e2 } = await svc.schema("public").rpc("motor_outbox_enqueue", {
       p_conversation_id: convId, p_message_id: msg.id, p_message_created_at: msg.created_at, p_channel_kind: conv.channel_kind,
       // storage_path, not a URL: flushOutbox signs it at send time so retries never carry an expired link
-      p_payload: image ? { kind: "image", body: text || null, payload: { storage_path: image.path } } : { kind: "text", body: text },
+      p_payload: image ? { kind: msgKind, body: text || null, payload: { storage_path: image.path, ...(fileName ? { filename: fileName } : {}) } } : { kind: "text", body: text },
     });
     if (e2) return json(req, { error: `Mensaje guardado, pero no se pudo encolar el envío: ${e2.message}` }, 500);
     const r = await flushOutbox(5);

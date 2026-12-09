@@ -984,7 +984,7 @@ a.cpname:hover{color:var(--p600)}
 /* inbox composer: image reply (5-dic) */
 .cbox.drop{border-color:var(--p600);box-shadow:0 0 0 3px rgba(72,90,224,.18);background:var(--sunk)}
 .cbox .cimg{display:flex;align-items:center;gap:10px;padding:8px 10px 0}
-.cbox .cimg img,.cbox .cimg .ph{width:56px;height:56px;border-radius:var(--r-sm,8px);object-fit:cover;flex:none;background:var(--sunk);display:grid;place-items:center;border:1px solid var(--line)}
+.cbox .cimg img,.cbox .cimg video,.cbox .cimg .ph{width:56px;height:56px;border-radius:var(--r-sm,8px);object-fit:cover;flex:none;background:var(--sunk);display:grid;place-items:center;border:1px solid var(--line)}
 .cbox .cimg .ci{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;font-size:12.5px}
 .cbox .cimg.failed .ci b{color:var(--bad,#c62828)}
 .cbox .cimg .cbar{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:3px}

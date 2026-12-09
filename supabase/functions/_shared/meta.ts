@@ -1,7 +1,7 @@
 // Meta (WhatsApp Cloud API + Instagram Messaging): webhook signature, event processing and outbox sending.
 // Tokens are read from the Edge Function secret NAMED in channel_accounts.token_secret_name (never stored in tables).
 // Until the tokens exist, inbound events are stored and processed (text) and outbound sends fail with a clear error.
-import { processWhatsAppMedia, signedReadUrls, wakeAgentNow } from "./media.ts";
+import { processWhatsAppMedia, signedReadUrls, type WaMediaKind, wakeAgentNow } from "./media.ts";
 import { cartChange, cartEvent } from "./cart.ts";
 import { rpc, serviceClient } from "./supa.ts";
 
@@ -132,15 +132,20 @@ export async function processMetaBody(body: any): Promise<number> {
           const text = waMessageText(m) ?? (kind === "text" ? `[${m.type}]` : null);
           const r = await rpc<any>("motor_ingest", {
             p_conversation_id: conversationId, p_source: `wa:${phoneNumberId}`, p_external_key: m.id, p_kind: kind, p_body: text,
-            p_payload: { wa_type: m.type, media_id: m.audio?.id ?? m.image?.id ?? m.video?.id ?? m.document?.id ?? null, mime: m.audio?.mime_type ?? m.image?.mime_type ?? null },
+            p_payload: {
+              wa_type: m.type, media_id: m.audio?.id ?? m.image?.id ?? m.video?.id ?? m.document?.id ?? null,
+              mime: m.audio?.mime_type ?? m.image?.mime_type ?? m.video?.mime_type ?? m.document?.mime_type ?? null,
+              ...(m.document?.filename ? { filename: String(m.document.filename).slice(0, 200) } : {}),
+            },
             p_client_msg_id: null, p_external_id: m.id,
           });
-          // voice notes and images: same path as the web chat (Storage + media row + transcription; images go to the model)
-          const waMedia = kind === "audio" ? m.audio : kind === "image" ? m.image : null;
+          // voice notes and images: same path as the web chat (Storage + media row + transcription; images go to the model).
+          // Videos and documents (9-dic): stored too, so the advisor can open them; the model only sees "[video]"/"[documento]".
+          const waMedia = kind === "audio" ? m.audio : kind === "image" ? m.image : kind === "video" ? m.video : kind === "document" ? m.document : null;
           if (!r.duplicate && waMedia?.id) {
             const out = await processWhatsAppMedia({
-              token: tokenFor(account), graph: GRAPH, mediaId: waMedia.id, mime: waMedia.mime_type ?? (kind === "audio" ? "audio/ogg" : "image/jpeg"),
-              kind: kind as "audio" | "image", conversationId, country: inbox.country, messageId: r.message_id,
+              token: tokenFor(account), graph: GRAPH, mediaId: waMedia.id, mime: waMedia.mime_type ?? (kind === "audio" ? "audio/ogg" : kind === "image" ? "image/jpeg" : ""),
+              kind: kind as WaMediaKind, conversationId, country: inbox.country, messageId: r.message_id, fileName: m.document?.filename ?? null,
             }).catch((e) => { console.error("wa media:", e.message); return null; });
             if (out && (r.ai_active ?? r.handled_by === "ai")) await wakeAgentNow(conversationId, r.due_at).catch(() => {});
           }
@@ -174,6 +179,41 @@ export async function processMetaBody(body: any): Promise<number> {
     }
   }
   return n;
+}
+
+/** Videos/documents customers sent before 9-dic were never downloaded: fetch them now from WhatsApp (media ids live ~30 days). */
+export async function backfillWhatsAppMedia(days = 25, limit = 40): Promise<{ checked: number; stored: number; failed: number }> {
+  const db = serviceClient();
+  const { data: msgs, error } = await db.from("messages").select("id,conversation_id,country,kind,payload,created_at")
+    .in("kind", ["video", "document"]).eq("direction", "in").gte("created_at", new Date(Date.now() - days * 86400_000).toISOString())
+    .order("created_at", { ascending: false }).limit(500);
+  if (error) throw new Error(`backfill messages: ${error.message}`);
+  const ids = (msgs ?? []).map((m) => m.id);
+  const have = new Set<string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await db.from("media").select("message_id").in("message_id", ids.slice(i, i + 100));
+    for (const r of data ?? []) have.add(r.message_id as string);
+  }
+  const todo = (msgs ?? []).filter((m) => !have.has(m.id) && m.payload?.media_id).slice(0, limit);
+  let stored = 0, failed = 0;
+  const tokens = new Map<string, string | null>();
+  for (const m of todo) {
+    const { data: conv } = await db.from("conversations").select("inbox_id").eq("id", m.conversation_id).single();
+    const { data: inbox } = await db.from("inboxes").select("channel_account_id").eq("id", conv!.inbox_id).single();
+    if (!tokens.has(inbox!.channel_account_id)) {
+      const { data: acc } = await db.from("channel_accounts").select("id,kind,token_secret_name").eq("id", inbox!.channel_account_id).single();
+      tokens.set(inbox!.channel_account_id, acc?.kind === "whatsapp" ? tokenFor(acc) : null);
+    }
+    const token = tokens.get(inbox!.channel_account_id) ?? null;
+    if (!token) { failed++; continue; }
+    await processWhatsAppMedia({
+      token, graph: GRAPH, mediaId: String(m.payload.media_id), mime: String(m.payload.mime ?? ""), kind: m.kind as WaMediaKind,
+      conversationId: m.conversation_id, country: m.country, messageId: m.id, fileName: m.payload.filename ?? null,
+    }).catch(() => null);
+    const { data: md } = await db.from("media").select("storage_path").eq("message_id", m.id).maybeSingle();
+    if (md?.storage_path) stored++; else failed++;
+  }
+  return { checked: todo.length, stored, failed };
 }
 
 export async function processPendingWebhooks(limit = 20): Promise<number> {
@@ -229,7 +269,13 @@ export async function flushOutbox(limit = 20): Promise<{ sent: number; failed: n
         } else if (p.kind === "product_card") {
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: toWhatsAppText(cardCaption(p.payload)), preview_url: true } };
         } else if (["video", "image", "document"].includes(p.kind) && p.payload?.url) {
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: p.kind, [p.kind]: { link: p.payload.url, caption: p.body ? toWhatsAppText(p.body) : undefined } };
+          body = {
+            messaging_product: "whatsapp", to: ident!.external_id, type: p.kind,
+            [p.kind]: {
+              link: p.payload.url, caption: p.body ? toWhatsAppText(p.body) : undefined,
+              ...(p.kind === "document" && p.payload.filename ? { filename: String(p.payload.filename).slice(0, 200) } : {}),
+            },
+          };
         } else {
           const co = p.payload?.cart_checkout;
           const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : (p.body ?? "");

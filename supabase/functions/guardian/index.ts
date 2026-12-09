@@ -15,6 +15,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { runCampaigns, syncTemplates } from "../_shared/campaigns.ts";
 import { runOrderNotify } from "../_shared/order_notify.ts";
 import { runOrderReceived } from "../_shared/order_received.ts";
+import { backfillWhatsAppMedia } from "../_shared/meta.ts";
 import { hasInternalSecret, json } from "../_shared/http.ts";
 import { rpc, serviceClient } from "../_shared/supa.ts";
 import { auditConversation } from "../_shared/watchdog_audit.ts";
@@ -143,6 +144,9 @@ Deno.serve(async (req) => {
     }
     if (body.action === "order_received") {
       return json(req, await runOrderReceived({ dryRun: !!body.dry_run, limit: Math.min(Math.max(Number(body.limit ?? 30), 1), 200), budgetMs: Math.min(Number(body.budget_ms ?? 70_000), 110_000), testPhone: typeof body.test_phone === "string" ? body.test_phone : undefined }));
+    }
+    if (body.action === "media_backfill") {
+      return json(req, await backfillWhatsAppMedia(Math.min(Math.max(Number(body.days ?? 25), 1), 30), Math.min(Math.max(Number(body.limit ?? 40), 1), 100)));
     }
     if (body.action === "campaigns") return json(req, { ...(await runCampaigns(Math.min(Math.max(Number(body.budget_ms ?? 50_000), 5_000), 60_000))), ms: Math.round(performance.now() - t0) });
     if (body.action === "templates_sync") return json(req, { synced: await syncTemplates(body.country ?? null), ms: Math.round(performance.now() - t0) });

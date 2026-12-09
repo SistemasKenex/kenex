@@ -205,18 +205,23 @@ export interface PendingImage {
   clientMsgId: string;
   storagePath: string | null;
 }
+export type ReplyFileKind = 'image' | 'document' | 'video';
+/** Image, PDF/Office document or MP4 video from the composer (documents and video: WhatsApp only, 9-dic). */
 export async function sendImageReply(
   conversationId: string,
   file: Blob,
   caption: string,
   pending: PendingImage,
   onProgress?: (f: number) => void,
+  kind: ReplyFileKind = 'image',
+  fileName?: string | null,
 ): Promise<void> {
   if (!pending.storagePath) {
     const up = await invokeFn<{ upload_url: string; storage_path: string; content_type: string }>('send-message', {
       action: 'upload_url',
       conversation_id: conversationId,
-      mime: file.type || 'image/jpeg',
+      kind,
+      mime: file.type || (kind === 'image' ? 'image/jpeg' : ''),
       bytes: file.size,
     });
     await xhrPut(up.upload_url, file, up.content_type, onProgress);
@@ -226,8 +231,9 @@ export async function sendImageReply(
   await invokeFn('send-message', {
     conversation_id: conversationId,
     client_msg_id: pending.clientMsgId,
-    kind: 'image',
+    kind,
     storage_path: pending.storagePath,
+    file_name: kind === 'image' ? undefined : fileName || undefined,
     text: caption || undefined,
   });
 }
