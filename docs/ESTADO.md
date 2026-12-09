@@ -1,14 +1,42 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 9-dic-2026, 6:30 a. m. Caracas. Migraciones aplicadas hasta **0497** (0440–0497 con `supa_sql.py` por stdin, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` 1327b18 (verificado en `/api/version`).
+Corte: 9-dic-2026, 1:45 p. m. Caracas. Migraciones aplicadas hasta **0523** (0440–0523 con `supa_sql.py` por stdin, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` 4bc5f35.
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
 
-1. Leer primero «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+1. Leer primero «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### Para retomar (cierre del 9-dic, 1:45 p. m.)
+Sesión por Telegram (5200–5314). Todo publicado en `main` y aplicado en Supabase. De más viejo a más nuevo:
+- **0507** una conversación con varios canales (85f1436). **0508** Reparto con desglose por asesor: alerta / al día,
+  canal y embudo (d2c14d7). **0509** Almacén visible a asesores. **0510** respuestas rápidas creables por asesores
+  (cada uno edita las suyas). Acciones masivas del Inbox: reasignar y cerrar varias (0448a7f).
+- **Almacén**: filtros por tipo (estado/dirección/productos/monto). **0511** fotos «antes» sembradas. **0513** ya no
+  crea solicitudes por la creación de pedidos/despachos (49 viejas rechazadas). **0517** dos pestañas Para almacén /
+  Para ventas y «Pedir a ventas» desde el pedido. **0521** pestaña **Impresión**: pedidos con servicio IMPRESION y qué
+  imprimir (Shopify: propiedades de la línea, texto/fuente/vista previa; Odoo: nota), tabla `print_jobs`, cron 10 min.
+- **Pedidos**: **0514** Productos agrupados por filtro (`order_queue_lines`). **0515–0516** «En preparación» = Estado
+  en WMS de Odoo con pedido confirmado y entrega abierta (121 vs 132 del WMS). Detalle con todos los campos de Odoo.
+  Tarjetas por área (Ventas / Almacén). **0519–0520** inventario de Odoo (`product_stock`, cron 10 min: ONLINE a mano,
+  libre, total empresa) en Productos + alerta de quiebre **solo contra ONLINE** (Gabriel). Columnas ordenables,
+  por defecto «Queda» ascendente.
+- **0512** popup «se está tardando» del asesor solo con lo suyo. **0518** asistente IA también para el rol Almacén y con
+  `order_queue`/`order_queue_lines` legibles por RLS de `pedidos.view` (agente v6 con product_stock y print_jobs).
+- **0522** reordenamiento de carga cada 30 min (cron `kenex-rebalance`, ajuste `settings.rebalance`, tarjeta en
+  Equipo): más de 35 cede las sin responder a menos de 5, hasta 15, misma cola. Primera ronda movió 2.
+- **0523** «Ausente» manual y persistente: `presence_beat` / `presence_set` / `presence_sign_out`, `presence_log`.
+
+**Abierto con Gabriel:**
+1. Reordenamiento: los llenos son de «Pedidos y postventa» y ahí no hay nadie vacío conectado. ¿A) meter a
+   Gianfranco, Sebastián, Yeisy y McKervin en esa cola, o B) dejar que cruce colas dentro de la marca?
+2. Alerta de inventario: 58 en quiebre y 100 «cerca». ¿Dejar la alerta solo con quiebres?
+3. «Sin despacho»: ¿solo los 160 estrictos + tarjeta «Confirmado, sin WMS» (165) + 283 a «+7 días»?
+4. Quiénes son de almacén (para el rol Almacén) y si sumar a Cubitt Ventas a «VE · Información general».
+5. Verificar la primera solicitud automática real de Almacén después de 0513 (antes → después correcto).
 
 ### Para retomar (cierre del 9-dic, 6:30 a. m.)
 Sesión larga por Telegram (5157–5195). Todo está publicado en `main` y aplicado en Supabase; no queda nada a medias.
