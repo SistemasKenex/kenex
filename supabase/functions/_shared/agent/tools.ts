@@ -881,7 +881,7 @@ export class ToolExecutor {
         acceso: "pedido_conocido",
         nota: "Puedes dar estado, despacho, agencia y guía. Para montos, factura o datos personales pide los últimos 4 dígitos de la cédula o RIF del titular y usa request_identity. " +
           "Si quiere cancelar o cambiar el pedido: explica que lo gestiona un asesor, pide el motivo si no lo dio y traspasa (cambio_o_cancelacion), sin prometer reembolso ni anulación. " +
-          "Si solo quiere cambiar cómo o dónde lo recibe (retiro o delivery, otra agencia, oficina, ciudad o dirección), es cambio_entrega.",
+          "Si solo quiere cambiar cómo o dónde lo recibe (delivery o envío nacional, otra agencia, ciudad o dirección), es cambio_entrega; no le ofrezcas retirarlo en una oficina, sede o tienda.",
       };
   }
 

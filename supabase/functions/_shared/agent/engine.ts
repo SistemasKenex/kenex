@@ -26,6 +26,16 @@ export const MAX_TOOL_ROUNDS = 4;
 /** Handoff reasons that always reach a person, even if the model's final output forgets to say so. */
 const MUST_HANDOFF = new Set<string>(["pide_persona", "enojo_reclamo", "garantia_reclamo", "pago_no_reflejado", "cambio_o_cancelacion", "identidad_no_verificada", "nota_de_voz_ininteligible", "pago_asistido"]);
 const MAX_TOKENS = 4000;
+
+/** Sentence the reply ends with when it states stock (Kenex, PEN-15665: the store's stock can differ from the physical one). */
+export const STOCK_CONFIRM_LINE = "Un asesor va a confirmarte si esta disponibilidad es correcta.";
+const CATALOG_TOOLS = new Set(["catalog_search", "catalog_product", "cart_view", "cart_update"]);
+/** The reply tells the customer a product is in stock («está disponible», «quedan pocas unidades»), not that it is not. */
+export function statesAvailability(text: string): boolean {
+  if (text.includes(STOCK_CONFIRM_LINE)) return false;
+  const t = text.replace(/\bno\s+(?:est[aá]n?\s+|lo\s+tenemos\s+|hay\s+)?disponibles?\b/gi, "");
+  return /\bdisponibles?\b|pocas unidades|quedan pocos|quedan pocas/i.test(t);
+}
 /** Tools that change identity run first and one at a time; the rest of the round runs in parallel. */
 const SEQUENTIAL_TOOLS = new Set(["odoo_identify", "request_identity"]);
 
@@ -446,6 +456,13 @@ export class HaikuAgentEngine implements AgentEngine {
     // to the store's cart page, so the customer sees it grow (Gabriel, 6-dic-2026). A payment link this turn wins.
     if (output.mode === "reply" && !state.cartCheckout && ports.cart && (state.cartChanged || input.inbound.some((m) => m.kind === "cart"))) {
       state.cartCheckout = await cartSummary(ports.cart).catch(() => null);
+    }
+
+    // The store's stock can differ from the physical one: when the reply states a product is available after a catalog
+    // lookup, a person confirms it (Kenex, PEN-15665, 10-dic-2026). Appended here so it never depends on the model.
+    if (output.mode === "reply" && statesAvailability(replyText) && state.logs.some((l) => CATALOG_TOOLS.has(l.tool))) {
+      replyText += `\n\n${STOCK_CONFIRM_LINE}`;
+      guardFlags.push("appended_stock_confirm");
     }
 
     const stage = output.stage ?? state.stage;
