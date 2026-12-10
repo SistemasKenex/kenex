@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0540** (0440–0540 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0541** (0440–0541 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -32,6 +32,9 @@ Sesión por Telegram (`sesion-1c75ae3e`). Migraciones **0533–0540 aplicadas** 
 - **Auditoría IA / Alertas (0540 + `_shared/watchdog_audit.ts`):**
   - `motor_save_turn` sube `tool_calls.result_summary` de 500 a 2.000 caracteres (evita falsos positivos por truncar despacho/guía/Cashea).
   - `watchdog_audit.ts`: nota explícita sobre `estado: confirmado` en Odoo junto a despacho, cambio de `[link de compra]` a `(envió botón con enlace de compra)` y auto-cierre de alertas previas de `auditoria` cuando una nueva revisión da `ok`. Se marcaron revisadas las 14 alertas falsas/ya contestadas (bajaron de 31 a 18 reales).
+- **Popup de Reparto en el header (`RoundRobin.tsx`, `admin.ts`, `app.css`, 0541):**
+  - Rediseño completo del modal (920 px): 4 KPIs, selector por cola (con conteo de espera y alerta si está bloqueada), filtro de canal de venta (`Cashea`, `Shopify`, `Odoo`, `Al mayor`, `Sin canal`) y filtro de marca cuando la cola cubre ambas, carril visual del Round Robin (`1 -> 2 -> 3...`) ordenado por última asignación real de esa cola, buscador y 3 secciones claras (`Recibiendo ahora`, `En pausa / No pueden recibir`, y `Desconectados y fuera del reparto` colapsable) con desglose de carga desplegable por fila.
+  - SQL `0541`: `admin_round_robin` devuelve `presence_status` (separa «Ausente (manual)» de «Desconectado»), `idle_out`, alcance (`brands`, `verticals`, `labels`), `queue_ids` cubiertas y `queue_last_assigned`; `admin_round_robin_queues` añade `waiting_labels`; `admin_set_round_robin` activa solo colas cubiertas por `member_covers_queue` y se limpiaron los `queue_members` activos fuera de alcance.
 
 ### 9-dic, noche: PEN-15633/34/36/37 y retiro de pedidos web (publicado 9-dic)
 Ramas: `feat/pendientes-9dic-tarde` (ojito, Cashea, Posponer, inventario) y `fix/retiro-pedidos-web` (urgente, solo KB). Migraciones **0530, 0531 y 0532 (KB) aplicadas**; funciones desplegadas: agent-turn, webchat, meta-webhook, guardian (sin JWT), commerce-lookup, send-message, integrations-check, wa-templates. Prompt `2026-12-09.3`: envíos y retiro van primero a kb_search aunque la pregunta sea corta o traiga un pedido (Nova contestaba «¿dónde retiro mi pedido web?» sin buscar).

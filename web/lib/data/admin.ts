@@ -305,6 +305,17 @@ export interface RoundRobinRow {
   eligible: boolean;
   next_pos: number | null;
   reason: string | null;
+  /** 0541: live presence distinguishing manual away from offline. */
+  presence_status?: 'online' | 'away' | 'away_offline' | 'offline';
+  idle_out?: boolean;
+  /** 0541: effective scope (null = all brands / verticals / channels). */
+  brands?: string[] | null;
+  verticals?: string[] | null;
+  labels?: string[] | null;
+  /** 0541: active queues covered by this person's brand/vertical scope. */
+  queue_ids?: string[] | null;
+  /** 0541: last_assigned_at per queue_id for exact per-queue round-robin order. */
+  queue_last_assigned?: Record<string, string | null> | null;
 }
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function fetchRoundRobin(country: string): Promise<RoundRobinRow[]> {
@@ -338,6 +349,8 @@ export interface RoundRobinQueue {
   member_ids: string[] | null;
   /** Online members whose brand/funnel scope does not cover this queue (0527): they never get its conversations. */
   members_out_of_scope: number;
+  /** 0541: waiting conversations grouped by channel/label key (or 'sin'). */
+  waiting_labels?: Record<string, number> | null;
 }
 export async function fetchRoundRobinQueues(country: string): Promise<RoundRobinQueue[]> {
   const { data, error } = await (supabase().rpc as any)('admin_round_robin_queues', { p_country: country });
