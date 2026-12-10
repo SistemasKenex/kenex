@@ -12,7 +12,7 @@ const MARKETING_LIMIT =
 
 const REASONS: Record<string, string> = {
   '131049': MARKETING_LIMIT,
-  '130472': MARKETING_LIMIT,
+  '130472': 'WhatsApp no entregó esta plantilla de marketing: el número del cliente está en una prueba de Meta que las bloquea. Envía una plantilla de utilidad.',
   '131050': 'El cliente pidió no recibir mensajes de marketing de esta marca. Envía una plantilla de utilidad.',
   '131026': 'Este número no puede recibir el mensaje: no tiene WhatsApp, tiene la app desactualizada o no aceptó las condiciones de WhatsApp.',
   '131047': 'Pasaron más de 24 h desde el último mensaje del cliente: solo se puede enviar una plantilla aprobada.',
