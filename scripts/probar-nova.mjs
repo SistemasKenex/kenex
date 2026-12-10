@@ -1,11 +1,12 @@
 // Live check of Nova through the public web chat; the conversation is labelled `test` and resolved at the end.
+// Brand: NOVA_SLUG=casio-ve node scripts/probar-nova.mjs .env.local "pregunta" (default cubitt-ve).
 import fs from 'node:fs';
 const [envPath, ...preguntas] = process.argv.slice(2);
 const env = Object.fromEntries(fs.readFileSync(envPath, 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '')]));
 const FN = 'https://pfmorgdfdalskqetysax.supabase.co/functions/v1/webchat';
 const call = async (b) => (await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://cubitt.com.ve' }, body: JSON.stringify(b) })).json();
 const sql = async (q) => (await fetch('https://api.supabase.com/v1/projects/pfmorgdfdalskqetysax/database/query', { method: 'POST', headers: { Authorization: 'Bearer ' + env.SUPABASE_ACCESS_TOKEN, 'Content-Type': 'application/json', 'User-Agent': 'kenex-scripts' }, body: JSON.stringify({ query: q }) })).json();
-const s = await call({ action: 'start', slug: 'cubitt-ve' });
+const s = await call({ action: 'start', slug: process.env.NOVA_SLUG || 'cubitt-ve' });
 if (!s.session_token) { console.log('start', s); process.exit(1); }
 await sql(`update public.conversations set labels = array_append(coalesce(labels,'{}'),'test') where id = '${s.conversation_id}';`);
 let after = null;

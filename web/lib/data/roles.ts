@@ -43,6 +43,7 @@ export const AUTO_RULE_LABEL: Record<string, string> = {
   web: 'Automática: pedido de la tienda Shopify (SCU/SCA)',
   odoo: 'Automática: pedido creado en Odoo por un asesor (WhatsApp, corporativo, Mercado Libre)',
   mayor: 'Automática: compra al mayor (más de 20 unidades por producto)',
+  servicio: 'Automática: repuestos, ajustes o reparaciones fuera del catálogo (correas, pilas, carcasas)',
 };
 
 export interface LabelDef {

@@ -25,7 +25,8 @@ export const OUTPUT_SCHEMA = {
       },
     },
     vertical: { type: "string", enum: VERTICALS },
-    intent: { type: "string", enum: [...INTENTS] },
+    // garantia.servicio is set by the engine with the repuesto_o_servicio handoff, never chosen by the model (PEN-15676)
+    intent: { type: "string", enum: INTENTS.filter((i) => i !== "garantia.servicio") },
     stage: { type: "string", enum: STAGE_ENUM },
     products: { type: "array", items: { type: "string" }, description: "Productos o modelos mencionados." },
     order_refs: { type: "array", items: { type: "string" }, description: "Números de pedido mencionados (SCU…, SCA…, S…)." },

@@ -403,6 +403,8 @@ export class HaikuAgentEngine implements AgentEngine {
     let vertical = output.vertical;
     // Order handoffs land in the "Pedidos y postventa" queue (motor_save_turn picks the queue by vertical).
     if (handoff && ["cambio_o_cancelacion", "cambio_entrega", "pago_no_reflejado", "pedido_no_encontrado", "pedido_atrasado"].includes(handoff.reason)) vertical = "pedidos";
+    // Parts and repairs (PEN-15676) are handled by the service team, which lives in the «Garantías» queue.
+    if (handoff?.reason === "repuesto_o_servicio") vertical = "garantias";
     if (!handoff && output.mode === "reply" && warrantyClaim) {
       handoff = { reason: "garantia_reclamo", summary: `El cliente pide garantía, cambio o reporta un defecto. Último mensaje: ${lastCustomer}` };
       guardFlags.push("forced_handoff_warranty");
@@ -480,7 +482,7 @@ export class HaikuAgentEngine implements AgentEngine {
         : null,
       noReplyReason: output.mode === "no_reply" ? output.noReplyReason : undefined,
       vertical,
-      intent: guardFlags.includes("forced_handoff_warranty") ? "garantia.reclamo" : output.intent,
+      intent: guardFlags.includes("forced_handoff_warranty") ? "garantia.reclamo" : handoff?.reason === "repuesto_o_servicio" ? "garantia.servicio" : output.intent === "garantia.servicio" ? "garantia.requisitos" : output.intent,
       stage,
       products: catalogProductsOnly(output.products, state, input),
       orderRefs: output.orderRefs,

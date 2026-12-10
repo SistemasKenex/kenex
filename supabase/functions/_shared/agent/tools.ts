@@ -207,7 +207,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     name: "handoff_to_human",
     description:
       "Pasa la conversación a una persona del equipo. Úsala cuando el cliente lo pide, está molesto o reclama, abre un reclamo de garantía, reporta un pago no reflejado, pide cambio o cancelación, " +
-      "pide compra al mayor o descuentos especiales, la identidad no se pudo verificar tras 2 intentos, o no tienes la respuesta en la base de conocimiento. " +
+      "busca un repuesto o servicio técnico (correa, pila, carcasa, reparación, ajuste), pide compra al mayor o descuentos especiales, la identidad no se pudo verificar tras 2 intentos, o no tienes la respuesta en la base de conocimiento. " +
       "Llamarla traspasa de verdad la conversación (una persona la toma; tú sigues cubriendo hasta que responda): nunca la llames si no hace falta traspasar.",
     input_schema: obj({
       reason: { type: "string", enum: MODEL_HANDOFF_REASONS },
