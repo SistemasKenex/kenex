@@ -4,6 +4,7 @@
 import { processWhatsAppMedia, signedReadUrls, type WaMediaKind, wakeAgentNow } from "./media.ts";
 import { cartChange, cartEvent } from "./cart.ts";
 import { rpc, serviceClient } from "./supa.ts";
+import { activeConversationId, isActiveConversationConflict } from "./active_conversation.ts";
 
 const GRAPH = "https://graph.facebook.com/v23.0";
 
@@ -81,9 +82,8 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
     const { error: e2 } = await db.from("contact_identities").insert({ contact_id: contactId, channel_account_id: account.id, external_id: externalId, verified_level: account.kind === "whatsapp" ? 1 : 0 });
     if (e2 && !/duplicate/.test(e2.message)) throw new Error(`identity insert: ${e2.message}`);
   }
-  const { data: open } = await db.from("conversations").select("id").eq("contact_id", contactId).eq("inbox_id", inbox.id)
-    .neq("status", "resolved").order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (open) return { conversationId: open.id as string, inbox };
+  const open = await activeConversationId(db, contactId, inbox.id);
+  if (open) return { conversationId: open, inbox };
   // 0507: the customer already has an open conversation of this brand in another channel (web chat): it continues there,
   // now answering through this channel, instead of a second conversation for the same person
   const { data: other } = await db.rpc("motor_contact_open_conversation", { p_contact_id: contactId, p_brand: inbox.brand, p_country: inbox.country });
@@ -91,13 +91,23 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
     await db.rpc("motor_conversation_use_channel", { p_conversation_id: other, p_inbox_id: inbox.id, p_channel_kind: account.kind, p_reason: "inbound" });
     return { conversationId: other as string, inbox };
   }
-  // 0492: reply to a shipping notice → that closed conversation reopens (motor_ingest moves it to the first stage)
-  const { data: notice } = await db.rpc("motor_notice_conversation", { p_contact_id: contactId, p_inbox_id: inbox.id });
-  if (notice) return { conversationId: notice as string, inbox };
+  // 0557: the customer's latest case of this brand was resolved within reopen_same_case_hours (default 24), or it is the
+  // 0492 case (reply to a shipping notice within 15 days): that closed conversation reopens (motor_ingest moves it to the
+  // first stage and picks the advisor), answering through this channel, instead of a new one
+  const { data: back } = await db.rpc("motor_returning_conversation", { p_contact_id: contactId, p_brand: inbox.brand, p_country: inbox.country });
+  if (back) {
+    await db.rpc("motor_conversation_use_channel", { p_conversation_id: back, p_inbox_id: inbox.id, p_channel_kind: account.kind, p_reason: "inbound" });
+    return { conversationId: back as string, inbox };
+  }
   const { data: conv, error } = await db.from("conversations").insert({
     country: inbox.country, brand: inbox.brand, inbox_id: inbox.id, contact_id: contactId, channel_kind: account.kind, handled_by: "ai",
   }).select("id").single();
-  if (error) throw new Error(`conversation insert: ${error.message}`);
+  if (error) {
+    // 0559: another message of this customer created it a moment ago: continue in that one
+    const won = isActiveConversationConflict(error) ? await activeConversationId(db, contactId, inbox.id) : null;
+    if (won) return { conversationId: won, inbox };
+    throw new Error(`conversation insert: ${error.message}`);
+  }
   return { conversationId: conv.id as string, inbox };
 }
 

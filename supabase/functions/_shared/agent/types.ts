@@ -55,6 +55,7 @@ export const HANDOFF_REASONS = [
   "enojo_reclamo",
   "garantia_reclamo",
   "repuesto_o_servicio", // PEN-15676: Casio straps, batteries, cases, repairs and adjustments → the service team (garantías queue)
+  "difiere_de_asesor", // PEN-15685: order data (Odoo/Shopify/Cashea) differs from what an advisor told the customer in a recent case
   "pago_no_reflejado",
   "cambio_o_cancelacion",
   "pedido_no_encontrado",
@@ -133,6 +134,8 @@ export interface TurnInput {
   announcements?: Announcement[]; // Novedades (0441): promotions, events, situations with dates
   /** Odoo orders an advisor assigned to this conversation by hand (0453): known without asking the number. */
   linkedOrders?: string[];
+  /** What advisors told this customer in their recent cases (motor_context.recent_cases, 0558), newest case first. */
+  recentCases?: Array<{ number: number; date: string; intent?: string | null; vertical?: string | null; status?: string | null; advisorMessages: Array<{ at: string; text: string }> }>;
   /** Customer images for this turn only (Claude image blocks; base64 from Storage or a signed URL). */
   images?: Array<{
     source: { type: "base64"; media_type: "image/jpeg" | "image/png" | "image/webp"; data: string } | { type: "url"; url: string };

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, LoadMore, SkeletonRows } from '../ui';
 import { AssigneeChip } from '../AssigneeChip';
-import { Thread } from './Thread';
+import { GOTO_CASE_EVENT, Thread } from './Thread';
 import { SidePanel } from './SidePanel';
 import { DeleteLeadsDialog, type LeadToDelete } from './DeleteLeadsDialog';
 import { NewLeadModal } from './NewLead';
@@ -416,6 +416,12 @@ export function InboxView() {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [sheet]);
+  // jumping to a case from the contact sheet (phone/tablet) closes the sheet so the thread shows
+  useEffect(() => {
+    const close = () => setSheet(false);
+    window.addEventListener(GOTO_CASE_EVENT, close);
+    return () => window.removeEventListener(GOTO_CASE_EVENT, close);
+  }, []);
   const patchSelected = (patch: Partial<ConversationListItem>) => {
     if (!selected) return;
     // Gabriel, 9-dic: after passing it to someone else (or to the other brand) it leaves this view right away. Realtime

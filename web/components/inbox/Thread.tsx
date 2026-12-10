@@ -13,7 +13,8 @@ import {
   fetchLatestHandoff,
   fetchMediaFor,
   fetchMessages,
-  fetchPastConversations,
+  fetchContactCases,
+  type CaseInfo,
   fetchNewerMessages,
   moveStage,
   reassignConversation,
@@ -40,7 +41,7 @@ import { unfilledVariables } from '@/lib/quickReplies';
 import { DictationButton } from './Dictation';
 import { prepareImage } from '../public/Media';
 import { uuid } from '@/lib/format';
-import { dateLabel, errMsg, minutesSince, waitTxt } from '@/lib/format';
+import { dateLabel, dateTime, errMsg, minutesSince, waitTxt } from '@/lib/format';
 
 const DOC_MIMES = [
   'application/pdf',
@@ -69,7 +70,7 @@ interface ComposerImage {
   progress: number | null;
   failed: boolean;
 }
-import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel, handoffReasonLabel, intentLabel } from '@/lib/labels';
+import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, caseMotive, contactLabel, handoffReasonLabel, intentLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
 interface Props {
@@ -82,6 +83,33 @@ interface Props {
   onOpenSide?: () => void;
 }
 
+/** The side panel asks the thread to scroll to a case of the same contact (detail = conversation id). */
+export const GOTO_CASE_EVENT = 'kenex:goto-case';
+export const gotoCase = (id: string) => window.dispatchEvent(new CustomEvent<string>(GOTO_CASE_EVENT, { detail: id }));
+
+interface CaseSep {
+  id: string;
+  number: number;
+  current: boolean;
+  date: string;
+  motive: string;
+  who: string;
+  status: string;
+}
+type CaseLike = Pick<CaseInfo, 'id' | 'number' | 'status' | 'created_at' | 'intent' | 'summary' | 'assignee_user_id' | 'handled_by' | 'handoff_reason'>;
+/** What the separator before a case says: number, date, why, who attended and how it ended. */
+function caseSep(c: CaseLike, current: boolean, names: (id: string | null | undefined) => string | null): CaseSep {
+  return {
+    id: c.id,
+    number: c.number,
+    current,
+    date: dateTime(c.created_at),
+    motive: caseMotive(c),
+    who: names(c.assignee_user_id) ?? (c.handled_by === 'ai' ? 'Nova' : 'Sin asesor'),
+    status: STATUS_LABEL[c.status] ?? c.status,
+  };
+}
+
 export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const s = useSession();
   const toast = useToast();
@@ -90,9 +118,10 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const [cursor, setCursor] = useState<MsgCursor | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  // Once this conversation has no older messages, «Ver mensajes anteriores» goes on with the contact's earlier
-  // conversations, one page at a time (PEN-15662): `pastIdx` = the one being paged, `pastCursor` = its oldest loaded.
-  const past = useAsync(() => (conv.contact_id ? fetchPastConversations(conv.contact_id, conv.id, conv.created_at) : Promise.resolve([])), [conv.id], []);
+  // One thread per customer (PEN-15679): once this case has no older messages, scrolling up goes on with the contact's
+  // earlier cases (any channel), one page at a time: `pastIdx` = the case being paged, `pastCursor` = its oldest loaded.
+  const cases = useAsync(() => (conv.contact_id ? fetchContactCases(conv.contact_id) : Promise.resolve([])), [conv.id], []);
+  const pastCases = useMemo(() => (cases.data ?? []).filter((c) => c.id !== conv.id && c.created_at < conv.created_at), [cases.data, conv.id, conv.created_at]);
   const [pastIdx, setPastIdx] = useState(0);
   const [pastCursor, setPastCursor] = useState<MsgCursor | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -116,7 +145,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const stickBottom = useRef(true);
 
   const handoff = useAsync(() => fetchLatestHandoff(conv.id), [conv.id]);
-  const names = useNames([...msgs.map((m) => (m.author_type === 'user' ? m.author_id : null)), conv.assignee_user_id], conv.country);
+  const names = useNames([...msgs.map((m) => (m.author_type === 'user' ? m.author_id : null)), conv.assignee_user_id, ...pastCases.map((c) => c.assignee_user_id)], conv.country);
 
   const mediaRef = useRef<Record<string, Media>>({});
   useEffect(() => {
@@ -245,22 +274,29 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     } else if (['audio', 'image', 'video', 'document'].includes(m.kind)) addMedia([m]); // e.g. transcript/storage ready
   });
 
+  // Prepending older messages must not move what the advisor is reading: remember the height/offset before, restore after.
+  const prependAnchor = useRef<{ h: number; top: number } | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && stickBottom.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const a = prependAnchor.current;
+    if (a) {
+      prependAnchor.current = null;
+      el.scrollTop = a.top + (el.scrollHeight - a.h);
+    } else if (stickBottom.current) el.scrollTop = el.scrollHeight;
   }, [msgs]);
 
-  const nextPast = cursor ? null : past.data?.[pastIdx] ?? null;
+  const nextPast = cursor ? null : (pastCases[pastIdx] ?? null);
   const loadOlder = async () => {
     if ((!cursor && !nextPast) || loadingOlder) return;
     const el = scroller.current;
-    const prevH = el?.scrollHeight ?? 0;
     setLoadingOlder(true);
     stickBottom.current = false;
     try {
-      const prevConv = cursor ? null : past.data?.[pastIdx];
+      const prevConv = cursor ? null : pastCases[pastIdx];
       if (!cursor && !prevConv) return;
       const p = await fetchMessages(prevConv ? prevConv.id : conv.id, prevConv ? pastCursor : cursor);
+      if (el) prependAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
       setMsgs((x) => [...p.rows, ...x]);
       if (!prevConv) setCursor(p.next);
       else if (p.next) setPastCursor(p.next);
@@ -269,15 +305,63 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         setPastCursor(null);
       }
       addMedia(p.rows);
-      requestAnimationFrame(() => {
-        if (el) el.scrollTop = el.scrollHeight - prevH;
-      });
     } catch (e) {
       toast(errMsg(e), 'err');
     } finally {
       setLoadingOlder(false);
     }
   };
+
+  // Scrolling to the top pages in the next older stretch by itself; the «Ver…» button stays as the keyboard fallback.
+  const topRef = useRef<HTMLDivElement>(null);
+  const [jump, setJump] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  useEffect(() => {
+    const el = topRef.current;
+    const root = scroller.current;
+    if (!el || !root || loading || loadingOlder || jump || cases.loading || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((e) => e[0]?.isIntersecting && loadOlder(), { root, rootMargin: '160px 0px 0px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadOlder reads exactly these paging states
+  }, [loading, loadingOlder, cursor, pastIdx, pastCursor, nextPast?.id, msgs.length, jump, cases.loading]);
+
+  // The side panel asks to go to a case of this contact (event, since Thread and SidePanel are siblings).
+  useEffect(() => {
+    const h = (e: Event) => setJump((e as CustomEvent<string>).detail);
+    window.addEventListener(GOTO_CASE_EVENT, h);
+    return () => window.removeEventListener(GOTO_CASE_EVENT, h);
+  }, []);
+  useEffect(() => {
+    if (!jump || loading || loadingOlder || cases.loading) return;
+    const root = scroller.current;
+    if (!root) return;
+    const target = root.querySelector<HTMLElement>(`[data-case="${CSS.escape(jump)}"]`);
+    if (target) {
+      stickBottom.current = false;
+      target.scrollIntoView({ block: 'start' });
+      setFlash(jump);
+      setJump(null);
+      return;
+    }
+    const idx = pastCases.findIndex((c) => c.id === jump);
+    if (jump === conv.id && !nextPast && !cursor) {
+      // no earlier case shown: the current one is the whole thread
+      stickBottom.current = true;
+      root.scrollTop = root.scrollHeight;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the jump is a one-shot request answered here
+      setJump(null);
+    } else if (jump !== conv.id && (idx < 0 || idx < pastIdx)) {
+      toast('Ese caso no tiene mensajes para mostrar.', 'err');
+      setJump(null);
+    } else loadOlder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-check after every page that loads
+  }, [jump, msgs, loading, loadingOlder, cases.loading, cursor, pastIdx]);
+  useEffect(() => {
+    if (!flash) return;
+    const t = setTimeout(() => setFlash(null), 2000);
+    return () => clearTimeout(t);
+  }, [flash]);
 
   // ---------- stages of this conversation's vertical ----------
   const vstages = useMemo(() => stages.filter((x) => x.pipeline.vertical === conv.vertical).sort((a, b) => a.position - b.position), [stages, conv.vertical]);
@@ -505,7 +589,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const qr = useQuickReplies({ conv, text, setText, taRef: ta, enabled: canWrite && !dictating, onTemplate: canTemplate && mode === 'reply' ? (id) => (setTplPick(id), setTplOpen(true)) : undefined });
 
   // Day separators
-  const items: ({ day: string } | { chan: string } | { conv: string } | { m: Message })[] = [];
+  const items: ({ day: string } | { chan: string } | { sep: CaseSep } | { m: Message; old: boolean })[] = [];
   let lastDay = '';
   let lastConv = '';
   // 0507: when the customer moved between channels, a line marks where each stretch starts
@@ -513,9 +597,15 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   let lastChan = '';
   for (const m of msgs) {
     if (m.conversation_id !== lastConv) {
-      const pc = past.data?.find((x) => x.id === m.conversation_id);
-      if (pc) items.push({ conv: `Conversación anterior #${pc.number} · ${STATUS_LABEL[pc.status] ?? pc.status}` });
-      else if (lastConv) items.push({ conv: `Esta conversación #${conv.number}` });
+      const pi = pastCases.findIndex((x) => x.id === m.conversation_id);
+      // a case gets its separator only once its first message is on screen (its pages load from the newest back)
+      if (pi >= 0 && pi < pastIdx) items.push({ sep: caseSep(pastCases[pi], false, names) });
+      else if (m.conversation_id === conv.id && lastConv && !cursor) {
+        const mine = cases.data?.find((x) => x.id === conv.id);
+        items.push({
+          sep: caseSep({ ...conv, handoff_reason: mine?.handoff_reason ?? handoff.data?.reason ?? null }, true, names),
+        });
+      }
       lastConv = m.conversation_id;
       lastDay = '';
     }
@@ -528,7 +618,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       items.push({ chan: m.channel_kind });
       lastChan = m.channel_kind;
     }
-    items.push({ m });
+    items.push({ m, old: m.conversation_id !== conv.id });
   }
 
   // Channel context folded into the status strip (one thin line); a closed 24 h window keeps its own warning.
@@ -752,13 +842,13 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             </details>
           ) : null}
           {cursor || nextPast ? (
-            <div className="older">
+            <div className="older" ref={topRef}>
               <button className="btn xs ghost" onClick={loadOlder} disabled={loadingOlder}>
                 {loadingOlder
                   ? 'Cargando…'
                   : cursor || pastCursor
                     ? 'Ver mensajes anteriores'
-                    : `Ver conversación anterior #${nextPast!.number} · ${dateLabel(nextPast!.created_at)}`}
+                    : `Ver caso anterior #${nextPast!.number} · ${dateTime(nextPast!.created_at)}`}
               </button>
             </div>
           ) : null}
@@ -770,10 +860,23 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               <div className="day" key={`d${i}`}>
                 <span>{x.day}</span>
               </div>
-            ) : 'conv' in x ? (
-              <div className="day conv-sep" key={`v${i}`}>
-                <span>
-                  <Icon name="history" size="xs" /> {x.conv}
+            ) : 'sep' in x ? (
+              <div
+                className={`case-sep${x.sep.current ? ' cur' : ''}${flash === x.sep.id ? ' flash' : ''}`}
+                key={`s${x.sep.id}`}
+                data-case={x.sep.id}
+                role="separator"
+                aria-label={`${x.sep.current ? 'Caso actual' : 'Caso'} #${x.sep.number}`}
+              >
+                <span className="cs-l1">
+                  <Icon name="history" size="xs" />
+                  <b>{x.sep.current ? `Caso actual #${x.sep.number}` : `Caso #${x.sep.number}`}</b>
+                  <span>· {x.sep.date}</span>
+                </span>
+                <span className="cs-l2">
+                  <span className="cs-motive">{x.sep.motive}</span>
+                  <span>· {x.sep.who}</span>
+                  <span className="cs-status">· {x.sep.status}</span>
                 </span>
               </div>
             ) : 'chan' in x ? (
@@ -783,13 +886,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                 </span>
               </div>
             ) : (
-              <MessageItem
-                key={x.m.id}
-                m={x.m}
-                media={media[x.m.id]}
-                authorName={x.m.author_type === 'user' ? names(x.m.author_id) : null}
-                onReply={canQuote(x.m) ? startReply : undefined}
-              />
+              <div className={x.old ? 'case-old' : undefined} key={x.m.id}>
+                <MessageItem
+                  m={x.m}
+                  media={media[x.m.id]}
+                  authorName={x.m.author_type === 'user' ? names(x.m.author_id) : null}
+                  onReply={canQuote(x.m) ? startReply : undefined}
+                />
+              </div>
             ),
           )}
         </div>

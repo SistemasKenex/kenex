@@ -315,6 +315,10 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     forbiddenTokens: Array.isArray(ctx.forbidden_tokens) ? ctx.forbidden_tokens.map(String) : [],
     announcements,
     linkedOrders,
+    recentCases: (Array.isArray(ctx.recent_cases) ? ctx.recent_cases : []).map((c: any) => ({
+      number: Number(c.number), date: String(c.created_at ?? ""), intent: c.intent ?? null, vertical: c.vertical ?? null, status: c.status ?? null,
+      advisorMessages: (Array.isArray(c.advisor_messages) ? c.advisor_messages : []).map((m: any) => ({ at: String(m.at ?? ""), text: String(m.text ?? "") })),
+    })),
     images: images.map((i) => ({ source: i.source, label: i.label })),
     voiceFailuresInRow,
     // handed off, nobody answered yet: wait mode above returns first (0554); kept for the engine's own guards

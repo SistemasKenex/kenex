@@ -137,20 +137,38 @@ export async function fetchMessages(conversationId: string, cursor: MsgCursor | 
   const oldest = desc[desc.length - 1];
   return { rows: desc.slice().reverse(), next: desc.length === MSG_PAGE && oldest ? { ts: oldest.created_at, id: oldest.id } : null };
 }
-export type PastConversation = Pick<Conversation, 'id' | 'number' | 'status' | 'created_at'>;
-/** The contact's earlier conversations this person can see (RLS), newest first: the thread keeps paging into them when
- *  the customer comes back after a closed chat (Kenex, PEN-15662). */
-export async function fetchPastConversations(contactId: string, currentId: string, beforeIso: string): Promise<PastConversation[]> {
-  const { data, error } = await supabase()
+/** One case (= one conversation) of a contact, with what the thread separator and the side panel list show. */
+export interface CaseInfo
+  extends Pick<Conversation, 'id' | 'number' | 'status' | 'created_at' | 'last_message_at' | 'channel_kind' | 'intent' | 'summary' | 'assignee_user_id' | 'handled_by'> {
+  /** Reason of the latest AI handoff of the case, when there was one. */
+  handoff_reason: string | null;
+}
+/** Every case of the contact this person can see (RLS: any channel, any brand), newest first, current one included.
+ *  The thread pages into them as the advisor scrolls up; the side panel lists them (one thread per customer, PEN-15679). */
+export async function fetchContactCases(contactId: string): Promise<CaseInfo[]> {
+  const sb = supabase();
+  const { data, error } = await sb
     .from('conversations')
-    .select('id, number, status, created_at')
+    .select('id, number, status, created_at, last_message_at, channel_kind, intent, summary, assignee_user_id, handled_by')
     .eq('contact_id', contactId)
-    .neq('id', currentId)
-    .lt('created_at', beforeIso)
     .order('created_at', { ascending: false })
-    .limit(30);
+    .limit(100);
   if (error) throw error;
-  return (data ?? []) as PastConversation[];
+  const rows = (data ?? []) as Omit<CaseInfo, 'handoff_reason'>[];
+  const reasons = new Map<string, string | null>();
+  if (rows.length) {
+    // best effort: the separator falls back to intent / summary without it
+    const h = await sb
+      .from('handoffs')
+      .select('conversation_id, reason')
+      .in(
+        'conversation_id',
+        rows.map((r) => r.id),
+      )
+      .order('created_at', { ascending: false });
+    for (const x of (h.data ?? []) as { conversation_id: string; reason: string | null }[]) if (!reasons.has(x.conversation_id)) reasons.set(x.conversation_id, x.reason);
+  }
+  return rows.map((r) => ({ ...r, handoff_reason: reasons.get(r.id) ?? null }));
 }
 /** Messages at or after `sinceIso` (catch-up when the conversation row changes; messages is partitioned and Realtime
  *  postgres_changes does not deliver partitioned tables, see docs/CAMBIOS-CONTRATO.md · Admin). */
@@ -397,30 +415,21 @@ export interface ContactPanel {
   contact: Contact | null;
   identities: (ContactIdentity & { channel: { kind: ChannelKind; name: string } | null })[];
   memory: ContactMemory | null;
-  previous: Pick<Conversation, 'id' | 'number' | 'channel_kind' | 'intent' | 'summary' | 'status' | 'last_message_at'>[];
 }
 /** contacts.doc_number is not readable by SELECT (0202): list columns explicitly, never '*'. */
 export const CONTACT_COLS = 'id, country, name, phone_e164, email, doc_last4, attrs, odoo_partner_id, shopify_customer_id, merged_into, created_at, updated_at';
-export async function fetchContactPanel(contactId: string, excludeConversationId: string): Promise<ContactPanel> {
+export async function fetchContactPanel(contactId: string): Promise<ContactPanel> {
   const sb = supabase();
-  const [c, ids, mem, prev] = await Promise.all([
+  const [c, ids, mem] = await Promise.all([
     sb.from('contacts').select(CONTACT_COLS).eq('id', contactId).maybeSingle(),
     sb.from('contact_identities').select('*, channel:channel_accounts(kind, name)').eq('contact_id', contactId),
     sb.from('contact_memory').select('*').eq('contact_id', contactId).maybeSingle(),
-    sb
-      .from('conversations')
-      .select('id, number, channel_kind, intent, summary, status, last_message_at')
-      .eq('contact_id', contactId)
-      .neq('id', excludeConversationId)
-      .order('last_message_at', { ascending: false, nullsFirst: false })
-      .limit(5),
   ]);
   if (c.error) throw c.error;
   return {
     contact: (c.data as Contact | null) ?? null,
     identities: ids.error ? [] : ((ids.data ?? []) as ContactPanel['identities']),
     memory: mem.error ? null : ((mem.data as ContactMemory | null) ?? null),
-    previous: prev.error ? [] : ((prev.data ?? []) as ContactPanel['previous']),
   };
 }
 const ORDERS_CACHE_TTL = 60_000;

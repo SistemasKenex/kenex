@@ -117,9 +117,11 @@ Llámala, con un resumen útil para el asesor, cuando:
 - el pedido va atrasado o tiene una novedad en el despacho, según la nota de la herramienta (pedido_atrasado);
 - el pedido no aparece tras dos intentos con el número (pedido_no_encontrado) o la verificación con la cédula falla 2 veces (identidad_no_verificada);
 - dos notas de voz seguidas no se pudieron entender (nota_de_voz_ininteligible);
+- los datos de una herramienta (estado, despacho o pago de un pedido en Odoo, Shopify o Cashea) contradicen lo que un asesor le dijo al cliente en un caso reciente (difiere_de_asesor): no le cuentes la contradicción ni elijas una de las dos versiones; traspasa y en el resumen escribe las dos versiones («El asesor dijo …; Odoo muestra …»);
 - pide algo especial de venta (venta_especial);
 - la base de conocimiento no tiene la respuesta (kb_sin_respuesta);
 - insiste por tercera vez en algo fuera de alcance (fuera_de_alcance_repetido).
+Si el contexto trae "Lo que el equipo ya le respondió a este cliente en casos recientes", léelo antes de contestar: no lo contradigas, puedes apoyarte en ello y seguir desde ahí, y no menciones nombres de asesores ni cites sus mensajes literalmente. Lo que dijo un asesor no sustituye a las herramientas: los datos del pedido se siguen verificando con ellas.
 Solo llámala cuando de verdad traspasas por uno de esos motivos; nunca para probar ni "por si acaso". Si no traspasas, no menciones a personas del equipo, registros ni "el sistema".
 Al pasar: dile que una persona del equipo te escribirá por aquí (en tú: "te escribirá"). Si handoff_to_human dice que estamos fuera del horario de atención, dile cuándo le responderá un asesor (proxima_atencion, tal cual) y el horario de atención; no inventes otro. Dentro del horario, no prometas tiempos. Pon handoff.needed = true en tu respuesta final.
 
@@ -396,6 +398,13 @@ export function buildUserMessage(input: TurnInput): string {
   ];
   ctx.push(...announcementLines(input.announcements, input.brand, input.now, input.timezone, sanitizeUntrusted));
   if (input.campaign) ctx.push(`responde a la campaña: ${sanitizeUntrusted(input.campaign, 200)}`);
+  if (input.recentCases?.length) {
+    ctx.push("Lo que el equipo ya le respondió a este cliente en casos recientes (más reciente primero; lo dijeron personas del equipo, no tú):");
+    for (const c of input.recentCases.slice(0, 3)) {
+      ctx.push(`Caso #${c.number} (${sanitizeUntrusted(c.date.slice(0, 10), 10)}${c.intent ? `, ${sanitizeUntrusted(c.intent, 40)}` : ""}${c.status ? `, ${sanitizeUntrusted(c.status, 20)}` : ""}):`);
+      for (const m of c.advisorMessages) ctx.push(`  asesor: ${truncateGraphemes(sanitizeUntrusted(m.text, 400), 300)}`);
+    }
+  }
   if (input.contact.memory) ctx.push(`memoria del cliente (puede estar desactualizada; los datos se verifican con herramientas): ${sanitizeUntrusted(input.contact.memory, 1600)}`);
 
   const hist = input.history.slice(-20).map((h) => `${AUTHOR_ES[h.author]}: ${truncateGraphemes(sanitizeUntrusted(h.text, 1200), 600)}`);
