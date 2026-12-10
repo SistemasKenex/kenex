@@ -11,6 +11,7 @@ import { bsLabel } from "./agent/tools.ts";
 import { hoursText } from "./agent/hours.ts";
 import { imageSourceFor } from "./media.ts";
 import { DispatchLabels } from "./dispatch_label.ts";
+import { decideWaitTurn } from "./agent/wait_mode.ts";
 
 let engine: HaikuAgentEngine | null = null;
 let odoo: OdooCommerce | null | undefined;
@@ -243,6 +244,32 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     if (m.kind !== "text") return { kind: "other", text: m.body ?? m.kind, at: m.created_at };
     return { kind: "text", text: quotePrefix(m.payload) + (m.body ?? ""), at: m.created_at };
   });
+  // Wait mode (0554): handed off / taken and the person has not written yet. Nova answers nothing here: no model call.
+  // Out of hours she says once per closed period when the team attends; new case data becomes one private note.
+  if (conv.handled_by === "human" && !conv.human_replied_at) {
+    const hrs = hoursText(ctx.hours ?? null, new Date());
+    const shadow = ctx.inbox?.ai_mode === "shadow";
+    const decision = decideWaitTurn({
+      inbound,
+      humanHours: hrs?.schedule ?? null,
+      humanAvailableNow: hrs ? hrs.openNow : null,
+      humanNextOpen: hrs?.nextOpen ?? null,
+      periodKey: ctx.hours?.next_open_local ?? null,
+      noticedPeriods: messages.filter((m) => m.payload?.type === "ooh_notice").map((m) => String(m.payload.period ?? "")),
+    });
+    const saved = await rpc<any>("motor_save_turn", {
+      p: {
+        ...base,
+        wait_mode: true,
+        shadow,
+        run: { model: null, outcome: decision.reply && !shadow ? "answered" : "silent", guard_flags: ["wait_mode"], cost_usd: 0 },
+        replies: decision.reply && !shadow ? [{ kind: "text", body: decision.reply.text, payload: decision.reply.payload }] : [],
+        note: decision.note ? { body: decision.note } : null,
+      },
+    });
+    return { conversationId, outcome: saved?.outcome ?? "silent", skipped: "wait_mode", assignedTo: saved?.assigned_to ?? null };
+  }
+
   // The satisfaction survey (0448) is a system message: Nova sees it so a "9" or a comment right after makes sense.
   const isCsat = (m: any) => m.author_type === "system" && m.direction === "out" && m.payload?.type === "csat";
   const history: HistoryItem[] = messages.filter((m) => !m.is_new && (AUTHOR[m.author_type] || isCsat(m)))
@@ -290,7 +317,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     linkedOrders,
     images: images.map((i) => ({ source: i.source, label: i.label })),
     voiceFailuresInRow,
-    // handed off, nobody answered yet: the AI keeps attending in the meantime (0430)
+    // handed off, nobody answered yet: wait mode above returns first (0554); kept for the engine's own guards
     waitingForHuman: conv.handled_by === "human" && !conv.human_replied_at,
     // shipping-label photos already sent in the last 6 h (0452): not attached again
     sentLabels: messages
