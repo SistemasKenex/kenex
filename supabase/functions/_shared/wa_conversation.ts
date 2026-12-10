@@ -2,6 +2,7 @@
 // template sent from a web-chat lead or to another number). Same contact rules as the webhook (meta.ts): identity of
 // that WhatsApp number → contact with the same phone → new contact.
 import { serviceClient } from "./supa.ts";
+import { activeConversationId, isActiveConversationConflict } from "./active_conversation.ts";
 
 /** «0412-1234567», «4121234567», «+58 412…» → 584121234567 (digits, as WhatsApp uses it). Null when it does not look like a phone. */
 export function waDigits(input: unknown): string | null {
@@ -48,9 +49,8 @@ export async function ensureWaConversation(accountId: string, inbox: WaInbox, wa
     if (e2 && !/duplicate/.test(e2.message)) throw new Error(`identity: ${e2.message}`);
   }
   // an open conversation of the customer in this number: the template goes there
-  const { data: open } = await db.from("conversations").select("id").eq("contact_id", contactId).eq("inbox_id", inbox.id).neq("status", "resolved")
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (open) return { contactId, conversationId: open.id as string, created: false };
+  const open = await activeConversationId(db, contactId, inbox.id);
+  if (open) return { contactId, conversationId: open, created: false };
   // 0507: an open conversation of the same customer and brand in another channel (web chat): the template goes there and
   // the conversation answers by WhatsApp from now on (one conversation per customer, Gabriel 9-dic)
   const { data: other } = await db.rpc("motor_contact_open_conversation", { p_contact_id: contactId, p_brand: inbox.brand, p_country: inbox.country });
@@ -76,6 +76,11 @@ export async function ensureWaConversation(accountId: string, inbox: WaInbox, wa
     status: opts.closed ? "resolved" : "open", resolved_at: opts.closed ? now : null,
     summary: opts.summary ?? null, labels: opts.labels ?? [],
   }).select("id").single();
-  if (error) throw new Error(`conversation: ${error.message}`);
+  if (error) {
+    // 0559: a message of the customer created the active conversation a moment ago: the template goes there
+    const won = isActiveConversationConflict(error) ? await activeConversationId(db, contactId, inbox.id) : null;
+    if (won) return { contactId, conversationId: won, created: false };
+    throw new Error(`conversation: ${error.message}`);
+  }
   return { contactId, conversationId: conv.id as string, created: true };
 }
