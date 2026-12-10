@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0547** (0440–0547 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0548** (0440–0548 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,11 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 10-dic, tarde: respuestas citadas y reacciones como WhatsApp (0548, publicado; meta-webhook, send-message, agent-turn y guardian redesplegados)
+- `messages.payload.reply_to` = foto del mensaje citado `{wamid,id,at,author,name,kind,text}` (`motor_reply_ref`, solo service_role); `payload.reactions.customer` = emoji del cliente (`motor_message_reaction`). Backfill de 35 días desde `kenex_motor.webhook_events`.
+- Inbox: cita arriba de la burbuja (clic → salta y resalta el original), reacción en la esquina, botón «Responder» al pasar el mouse (solo WhatsApp, ventana abierta, mensaje con wamid); `send-message` acepta `reply_to` y el outbox manda `context.message_id`.
+- Nova lee el prefijo «[respondiendo a …]» (`_shared/quote.ts`).
 
 ### 10-dic, mediodía: «Más vendidos» y pasar a la otra marca con asesor (0545–0547, publicado)
 - 0545: `orders_top_products(country, days 1..30, brand)` (guard pedidos/almacén view) alimenta la tarjeta «Más vendidos» de Pedidos (top 10, por día, stock ONLINE/total, días que alcanza). `kenex_meta.product_label/product_image`; el backfill de líneas ahora cubre pedidos `sale` enviados/entregados de 35 días (cron `kenex-order-lines-backfill` cada 3 min). `orders_stock_alerts` devuelve `name`.
