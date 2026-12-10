@@ -5,6 +5,7 @@ import { Avatar } from '../ui';
 import { clockTime, fmt, usd } from '@/lib/format';
 import { fetchToolCalls } from '@/lib/data/admin';
 import { cardEchoesTitle } from '@/lib/labels';
+import { deliveryErrorText, type DeliveryError } from '@/lib/whatsappErrors';
 import { bodyHasCheckoutLink, cartEventText, checkoutOf, isCartEvent } from '@/lib/cart';
 import { supabase } from '@/lib/supabase/client';
 import type { CartCheckoutPayload, Json, Media, Message, ProductCardPayload, ToolCall } from '@/lib/types';
@@ -335,6 +336,7 @@ export function MessageItem({ m, media, authorName }: { m: Message; media?: Medi
   const inbound = m.direction === 'in';
   const ai = m.author_type === 'ai';
   const cards = m.kind === 'product_card' ? productCards(m.payload) : [];
+  const failReason = m.delivery_status === 'failed' ? deliveryErrorText(asObj(m.payload).delivery_error as DeliveryError | undefined) : null;
   const isMedia = ['image', 'audio', 'video', 'document'].includes(m.kind);
   const bubble = isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>;
   if (inbound)
@@ -385,6 +387,12 @@ export function MessageItem({ m, media, authorName }: { m: Message; media?: Medi
             </span>
           ) : null}
         </div>
+        {failReason ? (
+          <div className="fail-reason" role="note">
+            <Icon name="alert" size="xs" />
+            <span>{failReason}</span>
+          </div>
+        ) : null}
       </div>
     </div>
   );

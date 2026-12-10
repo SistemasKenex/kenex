@@ -161,9 +161,17 @@ export async function processMetaBody(body: any): Promise<number> {
       }
       if (Array.isArray(v.statuses)) {
         for (const s of v.statuses) {
-          await db.from("messages").update({ delivery_status: s.status }).eq("external_id", s.id).gte("created_at", new Date(Date.now() - 7 * 86400_000).toISOString());
+          const since = new Date(Date.now() - 7 * 86400_000).toISOString();
+          await db.from("messages").update({ delivery_status: s.status }).eq("external_id", s.id).gte("created_at", since);
           // campaign recipients (0488): the wamid of a template sent by the runner
           const err = s.errors?.[0];
+          // PEN-15652 (10-dic): keep Meta's reason on the message, so the inbox can say why it was not delivered
+          if (s.status === "failed" && err) {
+            await rpc("motor_message_delivery_error", {
+              p_wamid: s.id, p_since: since,
+              p_error: { code: err.code ?? null, title: err.title ?? err.message ?? null, details: err.error_data?.details ?? null },
+            }).catch((e) => console.error("delivery error:", (e as Error).message));
+          }
           await rpc("motor_campaign_status", {
             p_wamid: s.id, p_status: s.status, p_ts: s.timestamp ? new Date(Number(s.timestamp) * 1000).toISOString() : null,
             p_error_code: err?.code ?? null, p_error: err ? (err.error_data?.details ?? err.message ?? err.title ?? null) : null,

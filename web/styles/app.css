@@ -1926,3 +1926,7 @@ a.cv{color:inherit;text-decoration:none}
   .rrd-search{width:100%}
   .rrd-sec-r{display:none}
 }
+
+/* why WhatsApp did not deliver a message (PEN-15652) */
+.fail-reason{display:flex;align-items:flex-start;gap:6px;margin-top:4px;max-width:420px;margin-left:auto;font-size:11.5px;line-height:1.35;color:var(--bad);text-align:left}
+.fail-reason svg{flex:none;margin-top:2px}

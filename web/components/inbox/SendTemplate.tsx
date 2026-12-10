@@ -140,7 +140,11 @@ export function SendTemplateModal({
         </div>
       </TemplateChooser>
       <div className="modal-f">
-        {t?.category === 'marketing' ? <span className="hint" style={{ marginRight: 'auto' }}>Meta la cobra como marketing.</span> : null}
+        {t?.category === 'marketing' ? (
+          <span className="hint" style={{ marginRight: 'auto' }}>
+            Es de marketing: Meta la cobra aparte y puede no entregarla si el cliente ya recibió varias. Para retomar un caso, mejor una de utilidad.
+          </span>
+        ) : null}
         <button className="btn" onClick={onClose}>
           Cancelar
         </button>
