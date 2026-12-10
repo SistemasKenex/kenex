@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0550** (0440–0550 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0553** (0440–0553 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 10-dic, tarde (2): buscar producto en todo, repuestos al servicio técnico (0551–0553, publicado)
+- 0551 (PEN-15673 reabierto): un solo buscador de producto compartido (`app.product_search_codes/_orders/_hit`) para la caja de Pedidos y ⌘K (`search_orders` ahora encuentra «por producto»). En ⌘K un producto lleva a Catálogo solo con permiso; si no, a Pedidos con ese producto, y la base de conocimiento solo aparece con permiso (Delia: rol sin Catálogo veía «error»).
+- 0552 (PEN-15676): motivo de traspaso `repuesto_o_servicio` (correas, pilas, carcasas, ajustes, reparación; también foto sola de reloj usado) → vertical garantías (cola «Garantías», Gilbert cubre Casio) e intent `garantia.servicio`, que pone la etiqueta automática «Repuestos y servicio» (`auto_rule = 'servicio'`, `trg_intent_label` generalizado). El intent lo fija el motor, no el modelo (0553 limpió una etiqueta puesta por el modelo).
+- Web: nombres legibles de intent en Inbox, Etapas, Agente y Analítica (`intentLabel` en lib/labels.ts).
+- `scripts/probar-nova.mjs` acepta `NOVA_SLUG=casio-ve`.
+- PEN-15678 (Andrés, hilos y Nova) se dividió en PEN-15679…15685; el original queda En proceso hasta cerrar todos.
 
 ### 10-dic, tarde: Analítica vuelve a cargar y buscar pedidos por producto (0549–0550, publicado)
 - 0549: `app.analytics_build` en una pasada (traspasos con un lateral y SLA de la conversación unida; asesores agrupados por fuente; turnos por hora agrupados). 7 días 10 s → 2,5 s; 90 días 2,8 s (límite de `authenticated`: 8 s). Resultados idénticos salvo el foto en vivo «abiertas ahora». Pestaña Asesores: mosaico «Conversaciones que entraron · solo con Nova · pasaron a un asesor» (PEN-15672).
