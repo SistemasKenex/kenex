@@ -256,7 +256,20 @@ export interface StockAlerts {
   deficit: number;
   near: number;
   restock: number;
-  items: { p: string; q: number; n: number; on_hand: number | null; total: number | null; left: number | null; level: 'deficit' | 'near' | 'restock' }[];
+  items: { p: string; name?: string; q: number; n: number; on_hand: number | null; total: number | null; left: number | null; level: 'deficit' | 'near' | 'restock' }[];
+}
+/** «Más vendidos» (0545, PEN-15659): top 10 by units sold in the last `days`, with how long the ONLINE stock lasts. */
+export interface TopProducts {
+  days: number;
+  stock_at: string | null;
+  orders: number;
+  orders_with_lines: number;
+  items: { p: string; name: string; image: string | null; q: number; n: number; per_day: number; on_hand: number | null; total: number | null; days_left: number | null }[];
+}
+export async function fetchTopProducts(country: string, days: number, brand: string | null): Promise<TopProducts> {
+  const { data, error } = await rpc('orders_top_products', { p_country: country, p_days: days, p_brand: brand });
+  if (error) throw error;
+  return data as TopProducts;
 }
 export async function fetchStockAlerts(country: string, brand: string | null): Promise<StockAlerts> {
   const { data, error } = await rpc('orders_stock_alerts', { p_country: country, p_brand: brand });

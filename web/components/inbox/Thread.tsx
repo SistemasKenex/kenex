@@ -329,8 +329,12 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       userId ? (userId === s.userId ? 'Ahora la atiendes tú' : `Reasignada a ${name ?? 'otro asesor'}`) : 'Devuelta a la cola',
     );
   // 0502: a conversation of the other brand goes to that brand's round robin
-  const toBrand = (brand: string) =>
-    act(() => changeConversationBrand(conv.id, brand), { brand, assignee_user_id: null, handled_by: 'human' }, `Pasada a ${BRAND_LABEL[brand] ?? brand}: el reparto la asigna`);
+  const toBrand = (brand: string, userId: string | null, name: string | null) =>
+    act(
+      () => changeConversationBrand(conv.id, brand, userId),
+      { brand, assignee_user_id: userId, handled_by: 'human' },
+      userId ? `Pasada a ${BRAND_LABEL[brand] ?? brand}: ahora la atiende ${name ?? 'esa persona'}` : `Pasada a ${BRAND_LABEL[brand] ?? brand}: el reparto la asigna`,
+    );
   const giveBack = () => act(() => releaseToAi(conv.id), { handled_by: 'ai', ai_paused: false }, 'Devuelta a la IA');
   // «Cerrar conversación» (Gabriel, 6-dic; 0451): to the funnel's closing stage + resolved. «Reabrir» goes back.
   const closeWith = (stage: StageWithPipeline | null) =>

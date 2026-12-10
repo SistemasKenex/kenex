@@ -292,9 +292,10 @@ export interface TransferTarget {
   is_current: boolean;
 }
 /** Who can receive this conversation (RPC conversation_transfer_targets, 0445): admin/supervisor of the country or the
- *  advisor who holds it may ask. */
-export async function fetchTransferTargets(id: string): Promise<TransferTarget[]> {
-  const { data, error } = await supabase().rpc('conversation_transfer_targets', { p_conversation_id: id });
+ *  advisor who holds it may ask. With `brand`, the team of that other brand (0546). */
+export async function fetchTransferTargets(id: string, brand?: string): Promise<TransferTarget[]> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_brand is newer than the generated types
+  const { data, error } = await (supabase() as any).rpc('conversation_transfer_targets', { p_conversation_id: id, ...(brand ? { p_brand: brand } : {}) });
   if (error) throw error;
   return (data ?? []) as TransferTarget[];
 }
@@ -302,10 +303,10 @@ export async function reassignConversation(id: string, userId: string | null): P
   const { error } = await supabase().rpc('reassign_conversation', { p_conversation_id: id, p_user_id: userId as string /* null = back to the queue */ });
   if (error) throw error;
 }
-/** «Pasar a la otra marca» (0502): leaves the advisor and goes to the round robin of that brand. */
-export async function changeConversationBrand(id: string, brand: string): Promise<void> {
+/** «Pasar a la otra marca» (0502): to a chosen person of that brand (0546) or, without one, to its round robin. */
+export async function changeConversationBrand(id: string, brand: string, userId: string | null = null): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- function newer than the generated types
-  const { error } = await (supabase() as any).rpc('conversation_change_brand', { p_conversation_id: id, p_brand: brand });
+  const { error } = await (supabase() as any).rpc('conversation_change_brand', { p_conversation_id: id, p_brand: brand, p_user_id: userId });
   if (error) throw error;
 }
 /** "Devolver a la IA". */
