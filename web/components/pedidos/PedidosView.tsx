@@ -11,6 +11,7 @@ import { Icon } from '../Icon';
 import { NewLeadModal } from '../inbox/NewLead';
 import { OrderProductsPanel } from './OrderProducts';
 import { StockAlert } from './StockAlert';
+import { TopProducts } from './TopProducts';
 import { OrderRequests } from '../almacen/OrderRequests';
 import { BrandTag, Empty, ErrorState, Loading, SortTh, useToast, type SortDir } from '../ui';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
@@ -306,6 +307,7 @@ export function PedidosView() {
           setShowProducts(true);
         }}
       />
+      <TopProducts country={s.country} brand={brand} />
       <div className="oq-kpis grouped" role="group" aria-label="Etapas de la cola">
         <div
           role="button"

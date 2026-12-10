@@ -6,6 +6,7 @@ import { Icon } from '../Icon';
 import { useAsync } from '@/lib/hooks';
 import { fmt } from '@/lib/format';
 import { fetchStockAlerts } from '@/lib/data/orders';
+import { ProductName } from './ProductName';
 
 const LEVEL = { deficit: 'Quiebre', near: 'Cerca', restock: 'Reponer en ONLINE' } as const;
 
@@ -53,7 +54,9 @@ export function StockAlert({ country, brand, onShowProducts }: { country: string
             <tbody>
               {d.items.map((i) => (
                 <tr key={i.p}>
-                  <td>{i.p}</td>
+                  <td>
+                    <ProductName name={i.name} code={i.p} />
+                  </td>
                   <td>
                     <span className={`pill ${i.level === 'deficit' ? 'bad' : i.level === 'near' ? 'warn' : ''}`}>{LEVEL[i.level]}</span>
                   </td>
