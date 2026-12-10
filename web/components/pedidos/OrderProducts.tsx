@@ -8,6 +8,7 @@ import { buildXlsx, downloadBlob } from '@/lib/xlsx';
 import { useAsync } from '@/lib/hooks';
 import { dateTime, fmt, norm } from '@/lib/format';
 import { fetchOrderProducts, type OrderProducts, type OrderQueueFilters } from '@/lib/data/orders';
+import { ProductName } from './ProductName';
 
 type Item = OrderProducts['items'][number];
 type SortKey = 'p' | 'q' | 'n' | 'on_hand' | 'total' | 'left';
@@ -24,9 +25,9 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
     return v != null ? Number(v) : null;
   };
   const items = (d.data?.items ?? [])
-    .filter((i) => !q || norm(i.p).includes(norm(q)))
+    .filter((i) => !q || norm(`${i.p} ${i.name ?? ''}`).includes(norm(q)))
     .sort((a, b) => {
-      if (sort.key === 'p') return (sort.dir === 'asc' ? 1 : -1) * a.p.localeCompare(b.p, 'es');
+      if (sort.key === 'p') return (sort.dir === 'asc' ? 1 : -1) * (a.name ?? a.p).localeCompare(b.name ?? b.p, 'es');
       const x = val(a, sort.key);
       const y = val(b, sort.key);
       if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1; // no stock data: always last
@@ -35,7 +36,7 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
   const total = items.reduce((a, i) => a + Number(i.q), 0);
   const missing = d.data ? d.data.orders - d.data.with_lines : 0;
   const exportXlsx = () => {
-    const blob = buildXlsx([{ name: 'Productos', rows: [['Producto', 'Cantidad pedida', 'Pedidos', 'En ONLINE', 'Libre ONLINE', 'Total empresa', 'Queda (ONLINE − pedido)'], ...items.map((i) => [i.p, Number(i.q), Number(i.n), i.on_hand ?? '', i.free ?? '', i.total ?? '', i.on_hand != null ? Number(i.on_hand) - Number(i.q) : ''])], widths: [40, 14, 10, 12, 12, 14, 22] }]);
+    const blob = buildXlsx([{ name: 'Productos', rows: [['Código', 'Producto', 'Cantidad pedida', 'Pedidos', 'En ONLINE', 'Libre ONLINE', 'Total empresa', 'Queda (ONLINE − pedido)'], ...items.map((i) => [i.p, i.name ?? i.p, Number(i.q), Number(i.n), i.on_hand ?? '', i.free ?? '', i.total ?? '', i.on_hand != null ? Number(i.on_hand) - Number(i.q) : ''])], widths: [16, 40, 14, 10, 12, 12, 14, 22] }]);
     downloadBlob(blob, `productos-${label.toLowerCase().replace(/\s+/g, '-')}.xlsx`);
   };
   return (
@@ -84,7 +85,9 @@ export function OrderProductsPanel({ country, filters, label }: { country: strin
             <tbody>
               {items.map((i) => (
                 <tr key={i.p}>
-                  <td style={{ whiteSpace: 'normal' }}>{i.p}</td>
+                  <td style={{ whiteSpace: 'normal' }}>
+                    <ProductName name={i.name} code={i.p} />
+                  </td>
                   <td className="tnum" style={{ textAlign: 'right' }}>
                     <b>{fmt(Number(i.q))}</b>
                   </td>

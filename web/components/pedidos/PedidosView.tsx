@@ -439,7 +439,7 @@ export function PedidosView() {
         </button>
         <label className="oq-search">
           <Icon name="search" size="sm" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, Cashea, cédula, teléfono, guía o nombre" aria-label="Buscar pedido" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, Cashea, cédula, teléfono, guía, nombre o producto" aria-label="Buscar pedido" />
           {q ? (
             <button className="iconbtn" onClick={() => setQ('')} aria-label="Limpiar búsqueda">
               <Icon name="x" size="xs" />
@@ -495,6 +495,12 @@ export function PedidosView() {
                     <td className="oq-cust">
                       <div>{r.customer_name ?? <span className="faint">Sin datos (falta en Odoo)</span>}</div>
                       <div className="faint oq-small">{[r.customer_vat, r.phone].filter(Boolean).join(' · ')}</div>
+                      {r.match_products ? (
+                        <div className="oq-match" title={`Este pedido incluye: ${r.match_products}`}>
+                          <Icon name="bag" size="xs" />
+                          <span>{r.match_products}</span>
+                        </div>
+                      ) : null}
                     </td>
                     <td>
                       <div className="row" style={{ gap: 6 }}>

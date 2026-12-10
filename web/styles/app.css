@@ -1983,3 +1983,8 @@ div.rq-in{cursor:default}
 .creply{padding:6px 8px 0}
 .creply .rq{margin:0}
 .creply .rq-in{background:var(--surface-2)}
+
+/* 0550 · Pedidos search by product: which products of the order matched */
+.oq-match{display:flex;align-items:flex-start;gap:4px;margin-top:3px;font-size:11.5px;color:var(--p600);font-weight:600;line-height:1.3}
+.oq-match svg{flex:none;margin-top:1px}
+.oq-match span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}

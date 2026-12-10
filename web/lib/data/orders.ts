@@ -52,6 +52,8 @@ export interface OrderQueueRow {
   /** 0533: true when open Odoo delivery has products without reserved stock in (0114) ONLINE («Yucas») */
   stock_blocked: boolean;
   stock_avail: string | null;
+  /** 0550: the search matched these products of the order («VIVA 2 · Rose Gold ×1, …»); null otherwise */
+  match_products?: string | null;
 }
 
 export interface OrderStageCount {
@@ -234,7 +236,7 @@ export interface OrderProducts {
   with_lines: number;
   stock_at?: string | null;
   /** on_hand/free/forecast: almacén ONLINE; total: toda la empresa (Odoo, cada 10 min) */
-  items: { p: string; q: number; n: number; on_hand?: number | null; free?: number | null; forecast?: number | null; total?: number | null }[];
+  items: { p: string; name?: string | null; q: number; n: number; on_hand?: number | null; free?: number | null; forecast?: number | null; total?: number | null }[];
 }
 export async function fetchOrderProducts(country: string, f: OrderQueueFilters): Promise<OrderProducts> {
   const q = f.q.trim();
