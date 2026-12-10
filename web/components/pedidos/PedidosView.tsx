@@ -3,6 +3,7 @@
 // team. A pending order moves through «Falta en Odoo» → «Por confirmar» → «Sin despacho» → «En preparación» and is ready
 // when it leaves with a guide (Enviado). Read only: the list, the link to the customer's conversation and the detail of
 // the three platforms. Data: lib/data/orders.ts (0473).
+import { AgencyValue } from '../AgencyValue';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -731,7 +732,7 @@ export function OrderDrawer({
                   </div>
                   <KV
                     rows={[
-                      ['Agencia', [x.agency, x.category].filter(Boolean).join(' · ')],
+                      ['Agencia', x.agency || x.label_agency || x.category ? <AgencyValue agency={x.agency} labelAgency={x.label_agency} suffix={x.category} /> : null],
                       ['Guía', x.tracking_code],
                       ['Número MRW', x.mrw_number],
                       ['Salió', x.left_at],

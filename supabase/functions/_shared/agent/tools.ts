@@ -14,6 +14,7 @@ import { type OrderRecord, parseOrderRef } from "../odoo.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChannelEs, type CasheaOrderStatus, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
+import { agencyFromLabel } from "../dispatch_label.ts";
 import { MAX_UNVERIFIED_ORDER_LOOKUPS } from "./guard.ts";
 import { asksForPerson, customerTextForVerify, foldText } from "./prompt.ts";
 import {
@@ -1334,13 +1335,6 @@ const CASHEA_DELIVERY_TYPE_ES: Record<string, string> = {
 
 /** Courier agencies that print a tracking label (internal deliveries and apps have none). */
 const SHIPPING_AGENCY = /\b(mrw|zoom|tealca|domesa)\b/i;
-
-/** Agency to tell the customer: the carrier printed on the label when it names another one than Odoo's field (PEN-15630). */
-export function agencyFromLabel(odooAgency: string | null, labelCarrier: string | null): { agency: string | null; fromLabel: boolean } {
-  if (!labelCarrier || labelCarrier === "OTRA" || labelCarrier === "MRW") return { agency: odooAgency, fromLabel: false };
-  if (new RegExp(`\\b${labelCarrier}\\b`, "i").test(odooAgency ?? "")) return { agency: odooAgency, fromLabel: false };
-  return { agency: labelCarrier, fromLabel: true };
-}
 
 /** Odoo tracking status → what Nova may say (Odoo since 1-nov: Pendiente 2114, Enviado 11040, En ruta 6, Entregado 32, Devuelto 2). */
 const STATUS_NOTE: Record<string, string> = {

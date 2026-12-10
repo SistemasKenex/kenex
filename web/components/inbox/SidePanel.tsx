@@ -1,4 +1,5 @@
 'use client';
+import { AgencyValue } from '../AgencyValue';
 import { Icon } from '../Icon';
 import { useRef, useState } from 'react';
 import { Chan, ErrorState, Loading, useToast } from '../ui';
@@ -186,7 +187,9 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
                 {o.dispatch ? (
                   <dl className="disp">
                     <dt>Agencia</dt>
-                    <dd>{o.dispatch.agency ?? '—'}</dd>
+                    <dd>
+                      <AgencyValue agency={o.dispatch.agency} labelAgency={o.dispatch.label_agency} />
+                    </dd>
                     <dt>Guía</dt>
                     <dd className="mono">{o.dispatch.tracking ?? '—'}</dd>
                     <dt>Estado</dt>

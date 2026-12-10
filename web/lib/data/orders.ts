@@ -134,6 +134,8 @@ export interface OdooDispatchDetail {
   date: string | null;
   left_at: string | null;
   agency: string | null;
+  /** carrier printed on the label when it differs from `agency` (PEN-15630) */
+  label_agency?: string | null;
   category: string | null;
   tracking_code: string | null;
   mrw_number: string | null;

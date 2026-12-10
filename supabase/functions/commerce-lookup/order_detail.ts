@@ -6,7 +6,7 @@ import { odooFromEnv, type OrderRecord } from "../_shared/odoo.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, cancellationOf, casheaCancelledByEs, casheaChannelEs } from "../_shared/cashea.ts";
 import { STORES } from "../_shared/shopify.ts";
 import { shopifyFor } from "../_shared/agent/ports_db.ts";
-import { DispatchLabels } from "../_shared/dispatch_label.ts";
+import { agencyFromLabel, DispatchLabels } from "../_shared/dispatch_label.ts";
 import { serviceClient, type userClient } from "../_shared/supa.ts";
 
 type Db = NonNullable<ReturnType<typeof userClient>>;
@@ -138,15 +138,18 @@ async function odooDetail(name: string) {
   const dispatches = await Promise.all(d.dispatches.map(async (x) => {
     const e = extra.get(x.id) ?? {};
     const label = x.labelAtUtc ? { id: x.id, labelAtUtc: x.labelAtUtc } : null;
-    const [mrw, url] = await Promise.all([
+    const [mrw, url, carrier] = await Promise.all([
       label && /^CS-/i.test(x.trackingCode ?? "") ? labels.trackingNumber(label).catch(() => null) : Promise.resolve(null),
       label ? labels.signedUrl(label).catch(() => null) : Promise.resolve(null),
+      label ? labels.carrier(label).catch(() => null) : Promise.resolve(null), // PEN-15630
     ]);
+    const fromLabel = agencyFromLabel(x.agency, carrier);
     return {
       name: x.dispatch,
       date: x.date,
       left_at: x.labelAt,
       agency: x.agency,
+      label_agency: fromLabel.fromLabel ? fromLabel.agency : null,
       category: x.category,
       tracking_code: x.trackingCode,
       mrw_number: mrw,

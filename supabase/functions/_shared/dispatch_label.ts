@@ -35,6 +35,13 @@ interface LabelRow {
  *  ever overrides Odoo or holds the MRW notice. */
 export const LABEL_CARRIERS = ["MRW", "ZOOM", "TEALCA", "DOMESA", "OTRA"] as const;
 
+/** Agency to tell the customer: the carrier printed on the label when it names another one than Odoo's field (PEN-15630). */
+export function agencyFromLabel(odooAgency: string | null, labelCarrier: string | null): { agency: string | null; fromLabel: boolean } {
+  if (!labelCarrier || labelCarrier === "OTRA" || labelCarrier === "MRW") return { agency: odooAgency, fromLabel: false };
+  if (new RegExp(`\\b${labelCarrier}\\b`, "i").test(odooAgency ?? "")) return { agency: odooAgency, fromLabel: false };
+  return { agency: labelCarrier, fromLabel: true };
+}
+
 /** Carrier of a label read: MRW when its number was read top and bottom; otherwise the name printed on it. */
 export function carrierOf(top: unknown, bottom: unknown, printed: unknown): string | null {
   return agreedTrackingNumber(top, bottom) ? "MRW" : normalizeCarrier(printed);

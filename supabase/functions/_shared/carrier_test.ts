@@ -1,7 +1,6 @@
 import { assert, assertEquals, assertFalse } from "@std/assert";
-import { carrierOf, normalizeCarrier } from "./dispatch_label.ts";
+import { agencyFromLabel, carrierOf, normalizeCarrier } from "./dispatch_label.ts";
 import { labelIsNotMrw } from "./order_notify.ts";
-import { agencyFromLabel } from "./agent/tools.ts";
 
 // PEN-15630: SCU30087 changed from MRW to a Zoom office; Odoo kept «MRW» and the MRW notice went out with a Zoom guide.
 Deno.test("label carrier: a read MRW number means MRW", () => {

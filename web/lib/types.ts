@@ -594,7 +594,7 @@ export interface CommerceOrder {
   currency?: string | null;
   items?: string[] | null;
   invoice_status?: string | null;
-  dispatch?: { agency?: string | null; tracking?: string | null; status?: string | null; date?: string | null } | null;
+  dispatch?: { agency?: string | null; label_agency?: string | null; tracking?: string | null; status?: string | null; date?: string | null } | null;
   /** The same order in Cashea (copy refreshed from the Cashea API), when Odoo has the Cashea order number. */
   cashea?: {
     order?: string;

@@ -8,7 +8,7 @@ import { odooFromEnv, type OdooCommerce, type OrderRecord, parseOrderRef } from 
 import { DbCasheaPort, ShopifyWebOrdersPort } from "../_shared/agent/ports_db.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChannelEs } from "../_shared/cashea.ts";
 import { serviceClient, userClient } from "../_shared/supa.ts";
-import { DispatchLabels } from "../_shared/dispatch_label.ts";
+import { agencyFromLabel, DispatchLabels } from "../_shared/dispatch_label.ts";
 import { orderDetail } from "./order_detail.ts";
 
 Deno.serve(async (req) => {
@@ -85,6 +85,9 @@ Deno.serve(async (req) => {
       const mrw = dp?.labelAtUtc && /^CS-/i.test(dp.trackingCode ?? "")
         ? await labels.trackingNumber({ id: dp.id, labelAtUtc: dp.labelAtUtc }).catch(() => null)
         : null;
+      // PEN-15630: the carrier printed on the label, only when it names another agency than Odoo's (cached read)
+      const labelCarrier = dp?.labelAtUtc ? await labels.carrier({ id: dp.id, labelAtUtc: dp.labelAtUtc }).catch(() => null) : null;
+      const fromLabel = dp ? agencyFromLabel(dp.agency, labelCarrier) : null;
       out.push({
         source: "odoo",
         ref: o.ref,
@@ -95,7 +98,7 @@ Deno.serve(async (req) => {
         items: [],
         invoice_status: inv.statusEs,
         invoices: inv.invoices.map((i) => ({ number: i.number, date: i.date, payment: i.paymentStateEs })),
-        dispatch: dp ? { agency: dp.agency, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: pickingStatusEs(d.pickings[0].state, o.state), date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
+        dispatch: dp ? { agency: dp.agency, label_agency: fromLabel?.fromLabel ? fromLabel.agency : null, tracking: mrw ?? dp.trackingCode, status: dp.status, date: dp.labelAt ?? dp.date } : (d.pickings[0] ? { agency: null, tracking: null, status: pickingStatusEs(d.pickings[0].state, o.state), date: d.pickings[0].doneDate ?? d.pickings[0].scheduledDate } : null),
         url: null,
         linked: linkedOf.get(o.ref) ?? null,
         // the same order in Cashea (Gabriel, msg 5069): status, who cancelled, data age and a mismatch flag
