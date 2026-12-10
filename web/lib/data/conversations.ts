@@ -323,11 +323,17 @@ export async function setStatus(id: string, status: ConversationStatus): Promise
   if (error) throw error;
 }
 /** «Cerrar conversación» (0451): moves to the funnel's closing stage and resolves. With several closing stages
- *  (Ganada/Perdida, aprobada/rechazada) and no `stageKey`, returns 'choose_stage' so the screen asks. */
-export async function closeConversation(id: string, stageKey?: string | null, reason?: string | null): Promise<'ok' | 'choose_stage'> {
-  const { data, error } = await supabase().rpc('close_conversation', { p_conversation_id: id, p_stage_key: stageKey ?? undefined, p_reason: reason ?? undefined });
+ *  (Ganada/Perdida, aprobada/rechazada) and no `stageKey`, returns 'choose_stage' so the screen asks.
+ *  0556: if the last public message is an unanswered question it returns 'waiting' (the case is now «Esperando al
+ *  cliente») unless `force` closes it on purpose. */
+/** 'waiting' (0556): the last public message is an unanswered question; it closes by itself after `waitHours`. */
+export type CloseResult = { result: 'ok' | 'choose_stage' | 'waiting'; waitHours: number };
+export async function closeConversation(id: string, stageKey?: string | null, reason?: string | null, force = false): Promise<CloseResult> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_force (0556) is newer than the generated types
+  const { data, error } = await (supabase() as any).rpc('close_conversation', { p_conversation_id: id, p_stage_key: stageKey ?? undefined, p_reason: reason ?? undefined, p_force: force });
   if (error) throw error;
-  return (data as { error?: string } | null)?.error === 'choose_stage' ? 'choose_stage' : 'ok';
+  const r = data as { error?: string; waiting?: boolean; hours?: number } | null;
+  return { result: r?.waiting ? 'waiting' : r?.error === 'choose_stage' ? 'choose_stage' : 'ok', waitHours: r?.hours ?? 24 };
 }
 /** «Reabrir» (0451): open again, back to the open stage it was in before closing. Also «Reactivar» a postponed one
  *  (0530: its pending follow-ups are cancelled). */

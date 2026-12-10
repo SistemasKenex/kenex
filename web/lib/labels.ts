@@ -15,7 +15,7 @@ export const CHANNEL_LABEL: Record<ChannelKind, string> = { whatsapp: 'WhatsApp'
 /** Prototype classes: .chan.wa / .chan.ig / .chan.web */
 export const CHANNEL_CLASS: Record<ChannelKind, 'wa' | 'ig' | 'web'> = { whatsapp: 'wa', instagram: 'ig', webchat: 'web' };
 
-export const STATUS_LABEL: Record<ConversationStatus, string> = { open: 'Abierta', pending: 'Pendiente', snoozed: 'Pospuesta', resolved: 'Resuelta' };
+export const STATUS_LABEL: Record<ConversationStatus, string> = { open: 'Abierta', pending: 'Esperando al cliente', snoozed: 'Pospuesta', resolved: 'Resuelta' };
 export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', supervisor: 'Supervisor', agent: 'Asesor', campaigns: 'Campañas' };
 export const ROLE_PILL: Record<Role, string> = { admin: 'r-admin', supervisor: 'r-sup', agent: 'r-asesor', campaigns: 'r-camp' };
 export const AI_MODE_LABEL: Record<AiMode, string> = { off: 'Apagado', shadow: 'Sombra', auto: 'Automático' };

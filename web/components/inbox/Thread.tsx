@@ -109,6 +109,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const [lostReason, setLostReason] = useState(LOST_REASONS[0]);
   // «Cerrar conversación» when the funnel has several closing stages (Ganada/Perdida…): which one, and the reason if lost
   const [closeAsk, setCloseAsk] = useState<StageWithPipeline | 'pick' | null>(null);
+  // 0556: the last question has no answer: the case went to «Esperando al cliente»; closing anyway needs a second click
+  const [waitAsk, setWaitAsk] = useState<{ stage: StageWithPipeline | null; hours: number } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stickBottom = useRef(true);
 
@@ -290,6 +292,10 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   // Open/won stages move right away from the header picker; "lost" goes through the modal for the reason.
   const doMove = async (target: StageWithPipeline | null = stageMove) => {
     if (!target) return;
+    if (target.kind !== 'open' && target.pipeline.vertical === conv.vertical) {
+      setStageMove(null);
+      return closeWith(target, false);
+    }
     setBusy(true);
     try {
       const otherFunnel = target.pipeline.vertical !== conv.vertical;
@@ -339,22 +345,35 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     );
   const giveBack = () => act(() => releaseToAi(conv.id), { handled_by: 'ai', ai_paused: false }, 'Devuelta a la IA');
   // «Cerrar conversación» (Gabriel, 6-dic; 0451): to the funnel's closing stage + resolved. «Reabrir» goes back.
-  const closeWith = (stage: StageWithPipeline | null) =>
-    act(
-      async () => {
-        const r = await closeConversation(conv.id, stage?.key ?? null, stage?.kind === 'lost' ? lostReason : null);
-        if (r === 'choose_stage') throw new Error('Elige cómo se cierra la conversación.');
-        setCloseAsk(null);
-      },
-      { status: 'resolved' },
-      stage ? `Conversación cerrada · «${stage.name}»` : 'Conversación cerrada',
-    );
-  const close = () => {
-    // already in a closing stage, or a single one: close right away; several: ask
-    if (cur && cur.kind !== 'open') return closeWith(null);
-    if (closingStages.length > 1) return setCloseAsk('pick');
-    return closeWith(null);
+  const forceClose = useRef(false); // the advisor already chose «Cerrar de todas formas»: the stage picker must not ask again
+  const closeWith = async (stage: StageWithPipeline | null, force = forceClose.current) => {
+    forceClose.current = force;
+    setBusy(true);
+    try {
+      const { result: r, waitHours } = await closeConversation(conv.id, stage?.key ?? null, stage?.kind === 'lost' ? lostReason : null, force);
+      if (r === 'choose_stage') {
+        setCloseAsk('pick');
+        return;
+      }
+      const fresh = await fetchConversation(conv.id).catch(() => null);
+      const patch: Partial<ConversationListItem> = { status: r === 'waiting' ? 'pending' : 'resolved' };
+      onChanged(fresh ? { ...patch, ...fresh, contact: fresh.contact ?? conv.contact } : patch);
+      setCloseAsk(null);
+      if (r === 'waiting') {
+        setWaitAsk({ stage, hours: waitHours });
+        return;
+      }
+      setWaitAsk(null);
+      forceClose.current = false;
+      toast(stage ? `Conversación cerrada · «${stage.name}»` : 'Conversación cerrada');
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(false);
+    }
   };
+  // The server decides: it asks which closing stage (several) or says the case waits for the customer (open question)
+  const close = () => closeWith(null, false);
   const closeOrReopen = () => (conv.status === 'resolved' ? act(() => reopenConversation(conv.id), { status: 'open' }, 'Conversación reabierta') : close());
   // 0530: back to the open ones; the database cancels the pending follow-ups
   const reactivate = () => act(() => reopenConversation(conv.id), { status: 'open', snoozed_until: null }, 'Conversación reactivada · seguimientos cancelados');
@@ -981,6 +1000,22 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           </div>
         </div>
       )}
+
+      {waitAsk ? (
+        <Modal title="Esperando al cliente" onClose={() => setWaitAsk(null)}>
+          <p style={{ margin: '0 0 12px', lineHeight: 1.6 }}>
+            Quedó en «Esperando al cliente»: tu última pregunta no tiene respuesta. Se cerrará sola si el cliente no responde en {waitAsk.hours} h.
+          </p>
+          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+            <button className="btn" onClick={() => setWaitAsk(null)}>
+              Entendido
+            </button>
+            <button className="btn" onClick={() => closeWith(waitAsk.stage, true)} disabled={busy}>
+              Cerrar de todas formas
+            </button>
+          </div>
+        </Modal>
+      ) : null}
 
       {closeAsk ? (
         <Modal title="Cerrar conversación" onClose={() => setCloseAsk(null)}>

@@ -102,13 +102,15 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
   const run = async () => {
     setBusy(true);
     let ok = 0;
+    let waiting = 0;
     const errors: string[] = [];
     for (const it of items) {
       const key = it.vertical ? (pick[it.vertical] ?? null) : null;
       try {
-        const r = await closeConversation(it.id, key, key === 'lost' ? reason : null);
-        if (r === 'choose_stage') throw new Error('falta elegir cómo se cierra');
-        ok++;
+        const { result } = await closeConversation(it.id, key, key === 'lost' ? reason : null);
+        if (result === 'choose_stage') throw new Error('falta elegir cómo se cierra');
+        if (result === 'waiting') waiting++;
+        else ok++;
       } catch (e) {
         errors.push(errMsg(e));
       }
@@ -116,7 +118,7 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
     }
     setBusy(false);
     if (errors.length) toast(`${fmt(ok)} cerradas · ${fmt(errors.length)} no se pudieron${/not allowed/.test(errors[0]) ? ' (no son tuyas)' : `: ${errors[0]}`}`, 'err');
-    else toast(`${fmt(ok)} conversaciones cerradas`);
+    else toast(`${fmt(ok)} conversaciones cerradas${waiting ? ` · ${fmt(waiting)} quedaron esperando al cliente (su última pregunta no tiene respuesta)` : ''}`);
     onDone();
   };
   return (
