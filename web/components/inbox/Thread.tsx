@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, Chan, ErrorState, Loading, Modal, Vert, useToast } from '../ui';
-import { MessageItem } from './MessageItem';
+import { MessageItem, ReplyQuote } from './MessageItem';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { useMessageBroadcast } from '@/lib/realtime';
@@ -97,6 +97,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'reply' | 'note'>('reply');
   const [text, setText] = useState('');
+  // 0548: the advisor answers a specific message (WhatsApp shows it quoted)
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [img, setImg] = useState<ComposerImage | null>(null);
@@ -402,8 +404,9 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     setSending(true);
     setImg({ ...img, progress: 0, failed: false });
     try {
-      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)), img.kind, img.name, viaOther);
+      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)), img.kind, img.name, viaOther, quoteId);
       clearImg();
+      setReplyTo(null);
       setText('');
       stickBottom.current = true;
       catchUp();
@@ -425,7 +428,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         if (!s.userId) throw new Error('Sin sesión');
         await addNote(conv, s.userId, t);
       } else {
-        await sendReply(conv.id, t, viaOther);
+        await sendReply(conv.id, t, viaOther, quoteId);
+        setReplyTo(null);
         // the conversation goes to the top of the list right away (Gabriel, 9-dic); realtime confirms it after
         onChanged({ last_message_at: new Date().toISOString(), last_message_preview: t.slice(0, 140), last_message_author_type: 'user', last_message_direction: 'out' });
       }
@@ -459,6 +463,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const ta = useRef<HTMLTextAreaElement>(null);
   const [dictating, setDictating] = useState(false);
   const canWrite = !(mode === 'reply' && !windowOpen);
+  // quoting needs the WhatsApp id of a message of this conversation, and a composer that can answer now
+  const canQuote = (m: Message) => via === 'whatsapp' && windowOpen && !aiHandling && m.conversation_id === conv.id && !!m.external_id && !m.is_private;
+  const quoteId = mode === 'reply' && replyTo ? replyTo.id : null;
+  const startReply = (m: Message) => {
+    setMode('reply');
+    setReplyTo(m);
+    requestAnimationFrame(() => ta.current?.focus());
+  };
   const canTemplate = s.can('plantillas', 'send') && s.can('conversaciones', 'edit') && conv.channel_kind !== 'instagram';
   const [tplPick, setTplPick] = useState<string | null>(null);
   // 0530: «Posponer» with automatic follow-ups (WhatsApp, templates only)
@@ -746,7 +758,13 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                 </span>
               </div>
             ) : (
-              <MessageItem key={x.m.id} m={x.m} media={media[x.m.id]} authorName={x.m.author_type === 'user' ? names(x.m.author_id) : null} />
+              <MessageItem
+                key={x.m.id}
+                m={x.m}
+                media={media[x.m.id]}
+                authorName={x.m.author_type === 'user' ? names(x.m.author_id) : null}
+                onReply={canQuote(x.m) ? startReply : undefined}
+              />
             ),
           )}
         </div>
@@ -802,6 +820,23 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               pickImage(f);
             }}
           >
+            {mode === 'reply' && replyTo ? (
+              <div className="creply" data-testid="composer-reply">
+                <ReplyQuote
+                  r={{
+                    id: replyTo.id,
+                    author: replyTo.direction === 'in' ? 'customer' : replyTo.author_type,
+                    name: replyTo.direction === 'in' ? name : replyTo.author_type === 'user' ? names(replyTo.author_id) : null,
+                    kind: replyTo.kind,
+                    text: replyTo.body ?? '',
+                  }}
+                  onClose={() => {
+                    setReplyTo(null);
+                    ta.current?.focus();
+                  }}
+                />
+              </div>
+            ) : null}
             {mode === 'reply' && (img || preparing) ? (
               <div className={`cimg ${img?.failed ? 'failed' : ''}`} data-testid="composer-image">
                 {img?.kind === 'video' ? (
@@ -856,6 +891,11 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (qr.onKeyDown(e)) return;
+                if (e.key === 'Escape' && replyTo) {
+                  e.preventDefault();
+                  setReplyTo(null);
+                  return;
+                }
                 // Enter sends, Shift+Enter is a new line (Gabriel, 9-dic); not while composing an accent/IME character
                 if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
                   if (dictating) return;

@@ -297,7 +297,89 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
   );
 }
 
-export function MessageItem({ m, media, authorName }: { m: Message; media?: Media; authorName?: string | null }) {
+// 0548: WhatsApp replies and reactions. payload.reply_to is a snapshot of the quoted message; reactions.customer the
+// customer's emoji on this one.
+interface ReplyRef {
+  id?: string;
+  author?: string;
+  name?: string | null;
+  kind?: string;
+  text?: string;
+}
+const KIND_LABEL: Record<string, { icon: 'image' | 'mic' | 'video' | 'file' | 'bag'; label: string }> = {
+  image: { icon: 'image', label: 'Foto' },
+  audio: { icon: 'mic', label: 'Nota de voz' },
+  video: { icon: 'video', label: 'Video' },
+  document: { icon: 'file', label: 'Documento' },
+  product_card: { icon: 'bag', label: 'Ficha de producto' },
+};
+export function replyRefOf(payload: Json | undefined): ReplyRef | null {
+  const r = asObj(payload).reply_to;
+  return r && typeof r === 'object' && !Array.isArray(r) ? (r as ReplyRef) : null;
+}
+/** Who wrote the quoted message, in the words of the team. */
+export function replyAuthor(r: ReplyRef): string {
+  if (r.author === 'customer') return r.name || 'Cliente';
+  if (r.author === 'ai') return 'IA';
+  if (r.author === 'user') return r.name || 'Asesor';
+  if (r.author === 'system') return 'Sistema';
+  return 'Mensaje anterior';
+}
+/** Quoted message (WhatsApp style): click takes you to it when it is loaded in the thread. */
+export function ReplyQuote({ r, onClose }: { r: ReplyRef; onClose?: () => void }) {
+  const k = r.kind ? KIND_LABEL[r.kind] : undefined;
+  const text = r.text?.trim() || k?.label || (r.author ? 'Mensaje' : 'Un mensaje que ya no está cargado');
+  const go = () => {
+    const el = r.id ? document.querySelector<HTMLElement>(`[data-msg="${r.id}"]`) : null;
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('flash');
+    void el.offsetWidth; // restart the highlight
+    el.classList.add('flash');
+  };
+  const body = (
+    <>
+      <b>{replyAuthor(r)}</b>
+      <span className="qt">
+        {k ? <Icon name={k.icon} size="xs" /> : null}
+        {text}
+      </span>
+    </>
+  );
+  return (
+    <div className={`rq ${r.author === 'customer' ? 'c' : r.author === 'ai' ? 'ai' : 'h'}`}>
+      {onClose ? (
+        <div className="rq-in">{body}</div>
+      ) : (
+        <button type="button" className="rq-in" onClick={go} title={r.id ? 'Ir al mensaje citado' : undefined}>
+          {body}
+        </button>
+      )}
+      {onClose ? (
+        <button type="button" className="iconbtn" onClick={onClose} aria-label="No responder a este mensaje" title="Quitar cita">
+          <Icon name="x" size="sm" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+function Reaction({ payload }: { payload: Json | undefined }) {
+  const r = asObj(asObj(payload).reactions).customer;
+  return typeof r === 'string' && r ? (
+    <span className="rx" title="Reacción del cliente" aria-label={`El cliente reaccionó con ${r}`}>
+      {r}
+    </span>
+  ) : null;
+}
+function ReplyAction({ onReply }: { onReply?: () => void }) {
+  return onReply ? (
+    <button type="button" className="mact" onClick={onReply} aria-label="Responder a este mensaje" title="Responder a este mensaje">
+      <Icon name="reply" size="sm" />
+    </button>
+  ) : null;
+}
+
+export function MessageItem({ m, media, authorName, onReply }: { m: Message; media?: Media; authorName?: string | null; onReply?: (m: Message) => void }) {
   const time = clockTime(m.created_at);
   const checkout = checkoutOf(m.payload);
   if (isCartEvent(m.payload)) {
@@ -338,12 +420,25 @@ export function MessageItem({ m, media, authorName }: { m: Message; media?: Medi
   const cards = m.kind === 'product_card' ? productCards(m.payload) : [];
   const failReason = m.delivery_status === 'failed' ? deliveryErrorText(asObj(m.payload).delivery_error as DeliveryError | undefined) : null;
   const isMedia = ['image', 'audio', 'video', 'document'].includes(m.kind);
-  const bubble = isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>;
+  const quote = replyRefOf(m.payload);
+  const reply = onReply ? () => onReply(m) : undefined;
+  const bubble = (
+    <>
+      {quote ? <ReplyQuote r={quote} /> : null}
+      {isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>}
+    </>
+  );
   if (inbound)
     return (
-      <div className="m in">
+      <div className="m in" data-msg={m.id}>
         <div className="bw">
-          <div className="b">{bubble}</div>
+          <div className="bline">
+            <div className="b">
+              {bubble}
+              <Reaction payload={m.payload} />
+            </div>
+            <ReplyAction onReply={reply} />
+          </div>
           <div className="meta">
             {m.kind === 'audio' ? (
               <>
@@ -357,11 +452,20 @@ export function MessageItem({ m, media, authorName }: { m: Message; media?: Medi
       </div>
     );
   return (
-    <div className={`m out ${ai ? 'ai' : 'human'}`}>
+    <div className={`m out ${ai ? 'ai' : 'human'}`} data-msg={m.id}>
       {ai ? <Avatar ai size="sm" /> : <Avatar name={authorName ?? 'Equipo'} size="sm" />}
       <div className="bw">
-        {(m.body && !(cards.length && cardEchoesTitle(m.body, cards)) && !(checkout && bodyHasCheckoutLink(m.body, checkout.url))) || isMedia ? <div className="b">{bubble}</div> : null}
+        {(m.body && !(cards.length && cardEchoesTitle(m.body, cards)) && !(checkout && bodyHasCheckoutLink(m.body, checkout.url))) || isMedia ? (
+          <div className="bline">
+            <div className="b">
+              {bubble}
+              <Reaction payload={m.payload} />
+            </div>
+            <ReplyAction onReply={reply} />
+          </div>
+        ) : null}
         {checkout ? <CheckoutCard c={checkout} /> : null}
+        {cards.length && !(m.body && !cardEchoesTitle(m.body, cards)) ? <Reaction payload={m.payload} /> : null}
         {cards.length ? (
           <div className="pcards">
             {cards.map((p, i) => (

@@ -64,6 +64,7 @@ const IC = {
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
   snooze: '<path d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z"/><path d="M9 9h6l-6 6h6"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  reply: '<path d="M9 17 4 12l5-5"/><path d="M4 12h10a6 6 0 0 1 6 6v1"/>',
   edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/>',
   ext: '<path d="M14 3h7v7M10 14 21 3M21 14v7H3V3h7"/>',

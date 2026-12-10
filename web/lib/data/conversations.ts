@@ -186,11 +186,11 @@ export async function fetchLatestHandoff(conversationId: string): Promise<Handof
 
 // ---------- Actions ----------
 /** Manual reply through Edge Function `send-message` (validates JWT and permissions, writes outbox). */
-export async function sendReply(conversationId: string, text: string, via?: string | null): Promise<void> {
+export async function sendReply(conversationId: string, text: string, via?: string | null, replyTo?: string | null): Promise<void> {
   const clientMsgId = uuid();
   // 0525 (Gabriel, 9-dic: «se queda en Enviando»): never wait forever. After 20 s, if the message is already saved it
   // counts as sent (it goes out by itself); otherwise the advisor gets an error and the text stays in the box.
-  const call = invokeFn('send-message', { conversation_id: conversationId, text, client_msg_id: clientMsgId, ...(via ? { via } : {}) });
+  const call = invokeFn('send-message', { conversation_id: conversationId, text, client_msg_id: clientMsgId, ...(via ? { via } : {}), ...(replyTo ? { reply_to: replyTo } : {}) });
   const timedOut = await Promise.race([call.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 20_000))]);
   if (!timedOut) return;
   call.catch(() => undefined); // a late failure is answered by the check below
@@ -235,6 +235,7 @@ export async function sendImageReply(
   kind: ReplyFileKind = 'image',
   fileName?: string | null,
   via?: string | null,
+  replyTo?: string | null,
 ): Promise<void> {
   if (!pending.storagePath) {
     const up = await invokeFn<{ upload_url: string; storage_path: string; content_type: string }>('send-message', {
@@ -256,6 +257,7 @@ export async function sendImageReply(
     file_name: kind === 'image' ? undefined : fileName || undefined,
     text: caption || undefined,
     ...(via ? { via } : {}),
+    ...(replyTo ? { reply_to: replyTo } : {}),
   });
 }
 /** Internal note: private message inserted directly (needs an insert policy for kind='note'; see CAMBIOS-CONTRATO). */
