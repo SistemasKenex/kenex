@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0548** (0440–0548 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0550** (0440–0550 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,11 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 10-dic, tarde: Analítica vuelve a cargar y buscar pedidos por producto (0549–0550, publicado)
+- 0549: `app.analytics_build` en una pasada (traspasos con un lateral y SLA de la conversación unida; asesores agrupados por fuente; turnos por hora agrupados). 7 días 10 s → 2,5 s; 90 días 2,8 s (límite de `authenticated`: 8 s). Resultados idénticos salvo el foto en vivo «abiertas ahora». Pestaña Asesores: mosaico «Conversaciones que entraron · solo con Nova · pasaron a un asesor» (PEN-15672).
+- 0550: `orders_queue` busca también por producto (prefijo de SKU o todas las palabras del nombre de catálogo contra `order_queue_lines`) y devuelve `match_products`; `orders_products` devuelve `name` (PEN-15673).
+- Ojo: en `.env.local` la clave pública es `SUPABASE_ANON_KEY` (no `NEXT_PUBLIC_…`); las pruebas anon deben usarla.
 
 ### 10-dic, tarde: respuestas citadas y reacciones como WhatsApp (0548, publicado; meta-webhook, send-message, agent-turn y guardian redesplegados)
 - `messages.payload.reply_to` = foto del mensaje citado `{wamid,id,at,author,name,kind,text}` (`motor_reply_ref`, solo service_role); `payload.reactions.customer` = emoji del cliente (`motor_message_reaction`). Backfill de 35 días desde `kenex_motor.webhook_events`.
