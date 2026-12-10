@@ -1988,3 +1988,11 @@ div.rq-in{cursor:default}
 .oq-match{display:flex;align-items:flex-start;gap:4px;margin-top:3px;font-size:11.5px;color:var(--p600);font-weight:600;line-height:1.3}
 .oq-match svg{flex:none;margin-top:1px}
 .oq-match span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* Thread header in a narrow thread column (list + contact panel open on a laptop): the actions go to their own row
+   instead of squeezing the name and the status pills («Esperando al cliente», brand, stage) to zero width. */
+.col.thread{container-type:inline-size;container-name:thread}
+@container thread (max-width: 700px){
+  .th-h{flex-wrap:wrap;min-height:0}
+  .th-h .acts{order:3;width:100%;flex-wrap:wrap}
+}
