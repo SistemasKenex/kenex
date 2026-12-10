@@ -54,27 +54,17 @@ export interface Advisor {
   id: string;
   name: string;
 }
-/** People who can hold conversations in a country (admin, supervisor, agent), A→Z, for the «Asesor» filter.
- *  Names from admin_directory; roles from memberships (readable by supervisors and admins, who are the only ones
- *  that see the per-advisor options). */
-/** People who attend conversations in the country. With `brands` (the brand on screen, or the viewer's brands), only those
- *  who work one of them; people without a brand (both) always (Gabriel, 9-dic). */
+/** People who attend conversations in the country (admin, supervisor, agent), A→Z, for the «Asesor» filter of the Inbox and
+ *  Etapas. From RPC conversation_advisors (0542): memberships RLS only shows a viewer without usuarios/equipo its own row,
+ *  and «Asesor Especial» needs the whole list (Kenex, 10-dic). With `brands` (the brand on screen, or the viewer's brands),
+ *  only those who work one of them; people without a brand (both) always (Gabriel, 9-dic). */
 export async function fetchAdvisors(country: string, brands?: string[] | null): Promise<Advisor[]> {
   if (!SUPABASE_CONFIGURED) return [];
-  const sb = supabase();
-  const [dir, ms] = await Promise.all([
-    sb.rpc('admin_directory', { p_country: country }),
-    sb.from('memberships').select('user_id, role, brands').or(`country.eq.${country},country.is.null`).eq('active', true).in('role', ['admin', 'supervisor', 'agent']),
-  ]);
-  if (dir.error) throw dir.error;
-  if (ms.error) throw ms.error;
-  const ok = new Set(
-    ((ms.data ?? []) as { user_id: string; brands: string[] | null }[])
-      .filter((m) => !brands?.length || !m.brands?.length || m.brands.some((b) => brands.includes(b)))
-      .map((m) => m.user_id),
-  );
-  return ((dir.data ?? []) as { user_id: string; full_name: string | null }[])
-    .filter((p) => ok.has(p.user_id))
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- function newer than the generated types
+  const { data, error } = await (supabase() as any).rpc('conversation_advisors', { p_country: country });
+  if (error) throw error;
+  return ((data ?? []) as { user_id: string; full_name: string | null; brands: string[] | null }[])
+    .filter((m) => !brands?.length || !m.brands?.length || m.brands.some((b) => brands.includes(b)))
     .map((p) => ({ id: p.user_id, name: p.full_name || 'Sin nombre' }))
     .sort((a, b) => a.name.localeCompare(b.name, 'es'));
 }

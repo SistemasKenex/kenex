@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
-import { Avatar, BrandTag, Chan, Empty, ErrorState, Loading, Menu, Modal, Vert, useToast } from '../ui';
+import { BrandTag, Chan, Empty, ErrorState, Loading, Menu, Modal, Vert, useToast } from '../ui';
+import { AssigneeChip } from '../AssigneeChip';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow, type Page } from '@/lib/hooks';
 import { fetchAdvisors, useNames } from '@/lib/data/profiles';
@@ -22,7 +23,7 @@ import {
 import { moveStage } from '@/lib/data/conversations';
 import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
-import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, shortPersonName } from '@/lib/labels';
+import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel } from '@/lib/labels';
 import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
 
 const NAME_MAX = 40;
@@ -640,21 +641,7 @@ function Column(props: {
                   {waitTxt(age)}
                 </span>
                 <span className="sp" />
-                {c.handled_by === 'ai' ? (
-                  <span className="iabadge">
-                    <Icon name="spark" />
-                    IA
-                  </span>
-                ) : c.assignee_user_id ? (
-                  <span className="owner" title={`Asignada a ${owner ?? '…'}`}>
-                    <Avatar name={owner ?? '?'} size="xs" />
-                    <span>{c.assignee_user_id === s.userId ? 'Tú' : shortPersonName(owner)}</span>
-                  </span>
-                ) : (
-                  <span className="pill line" style={{ height: 18, fontSize: 10.5 }}>
-                    Sin asignar
-                  </span>
-                )}
+                <AssigneeChip assigneeId={c.assignee_user_id} name={owner} viewerId={s.userId} ai={c.handled_by === 'ai'} />
               </div>
             </article>
           );

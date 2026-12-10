@@ -4,6 +4,7 @@ import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, LoadMore, SkeletonRows } from '../ui';
+import { AssigneeChip } from '../AssigneeChip';
 import { Thread } from './Thread';
 import { SidePanel } from './SidePanel';
 import { DeleteLeadsDialog, type LeadToDelete } from './DeleteLeadsDialog';
@@ -28,7 +29,7 @@ import {
 import { fetchStages, type StageWithPipeline } from '@/lib/data/stages';
 import { globalSearch } from '@/lib/data/admin';
 import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
-import { CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview, shortPersonName } from '@/lib/labels';
+import { CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview } from '@/lib/labels';
 import { CHANNEL_KINDS, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
 
 function matches(c: ConversationListItem, f: InboxFilters): boolean {
@@ -735,21 +736,7 @@ export function InboxView() {
                           {wait >= 1 ? `Espera · ${waitTxt(wait)}` : 'Espera asesor'}
                         </span>
                       ) : null}
-                      {c.handled_by === 'ai' ? (
-                        <span className="iabadge" title="Atendida por la IA">
-                          <Icon name="spark" />
-                          IA
-                        </span>
-                      ) : c.assignee_user_id ? (
-                        <span className="owner" title={`Asignada a ${assignee ?? '…'}`}>
-                          <Avatar name={assignee ?? '?'} size="xs" />
-                          <span>{c.assignee_user_id === s.userId ? 'Tú' : shortPersonName(assignee)}</span>
-                        </span>
-                      ) : (
-                        <span className="pill line" style={{ height: 18, fontSize: 10.5 }}>
-                          Sin asignar
-                        </span>
-                      )}
+                      <AssigneeChip assigneeId={c.assignee_user_id} name={assignee} viewerId={s.userId} ai={c.handled_by === 'ai'} />
                     </span>
                   </span>
                 </span>

@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 10-dic, mañana: asesor de cada conversación para «Asesor Especial» (0542, rama `feat/asesor-en-conversaciones`, SIN publicar)
+
+- Pedido (nota de voz, 10-dic): los «Asesor Especial» (rol a medida con base supervisor: `conversaciones.see_others` + `assign`, sin `usuarios`/`equipo`) reasignan leads de quien está de guardia y no podían separar las conversaciones por asesor.
+- Causa: el filtro «Asesor» del Inbox y de Etapas leía `memberships` directo y su RLS solo les mostraba su propia fila (comprobado con RLS simulada: 1 fila; `admin_directory` y `conversation_transfer_targets` sí les funcionan, por eso ya podían reasignar).
+- 0542 `conversation_advisors(p_country)`: SECURITY DEFINER con guarda `conversaciones.see_others` (asesor normal y anon → 42501); `fetchAdvisors` la usa. La RLS de `memberships` no cambia.
+- Un solo chip `components/AssigneeChip.tsx` (IA · asesor · Sin asignar) en la lista del Inbox y en las tarjetas de Etapas; el chip ya no se recorta en filas llenas.
+- Para publicar: aplicar 0542 con `supa_sql.py`, merge a `main`. PEN-15654 en Desk.
+
 ### 10-dic, madrugada: Almacén, Pedidos, Analítica Almacén, rendimiento Inbox/Etapas y Auditor IA (0533–0540, publicado)
 Sesión por Telegram (`sesion-1c75ae3e`). Migraciones **0533–0540 aplicadas** en Supabase; Edge Function `guardian` desplegada (`--no-verify-jwt`); publicado en `main` (Vercel).
 - **Pedidos (`/pedidos`, 0533):**
