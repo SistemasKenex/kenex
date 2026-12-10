@@ -18,16 +18,29 @@ export function qrKeys(body: string): string[] {
   return [...new Set([...body.matchAll(VAR_RE)].map((m) => m[1]))];
 }
 
-/** Replaces the known variables that have a value; the rest stay as {variable} for the advisor to fill in. */
+/** The customer's name is a courtesy: when unknown it is dropped («Hola {nombre}, …» → «Hola, …»), never sent raw. */
+const OPTIONAL_VARS = new Set(['nombre', 'nombre_completo']);
+const KNOWN_VARS = new Set(QR_VARIABLES.map((v) => v.key));
+
+/** Replaces the known variables that have a value and drops an unknown customer name; the other missing data stay as
+ *  {variable} for the advisor to fill in (sending is blocked while one is left, see unfilledVariables). */
 export function fillQuickReply(body: string, values: QrValues): { text: string; missing: string[] } {
   const missing: string[] = [];
-  const text = body.replace(VAR_RE, (all, k: string) => {
-    const v = values[k];
-    if (v != null && String(v).trim()) return String(v).trim();
-    if (!missing.includes(k)) missing.push(k);
-    return all;
-  });
+  const text = body
+    .replace(/ ?\{([a-z_]+)\}/g, (all, k: string) => {
+      const v = values[k];
+      if (v != null && String(v).trim()) return all.replace(`{${k}}`, String(v).trim());
+      if (OPTIONAL_VARS.has(k)) return '';
+      if (!missing.includes(k)) missing.push(k);
+      return all;
+    })
+    .replace(/^ +/gm, '');
   return { text, missing };
+}
+
+/** Known quick-reply variables still written as {variable} in a text about to be sent. */
+export function unfilledVariables(text: string): string[] {
+  return qrKeys(text).filter((k) => KNOWN_VARS.has(k));
 }
 
 /** Example values for the admin preview. */

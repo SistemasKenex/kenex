@@ -36,6 +36,7 @@ import { SendTemplateModal } from './SendTemplate';
 import { SnoozeModal, followupStatus } from './Snooze';
 import { AssigneePicker } from './AssigneePicker';
 import { useQuickReplies } from './QuickReplies';
+import { unfilledVariables } from '@/lib/quickReplies';
 import { DictationButton } from './Dictation';
 import { prepareImage } from '../public/Media';
 import { uuid } from '@/lib/format';
@@ -441,6 +442,11 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     if (mode === 'reply' && img) return sendImage();
     const t = text.trim();
     if (!t || sending) return;
+    const unfilled = mode === 'reply' ? unfilledVariables(t) : [];
+    if (unfilled.length) {
+      toast(`Completa ${unfilled.map((k) => `{${k}}`).join(', ')} antes de enviar: el cliente lo vería tal cual`, 'err');
+      return;
+    }
     setSending(true);
     try {
       if (mode === 'note') {
