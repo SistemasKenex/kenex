@@ -15,7 +15,7 @@ import { useAsync } from '@/lib/hooks';
 import { fetchContactPanel, fetchOrders, unlinkOdooOrder } from '@/lib/data/conversations';
 import { fetchProductsByRefs } from '@/lib/data/admin';
 import { errMsg, shortTime, usd } from '@/lib/format';
-import { STATUS_LABEL } from '@/lib/labels';
+import { STATUS_LABEL, intentLabel } from '@/lib/labels';
 import type { CommerceOrder, ConversationListItem } from '@/lib/types';
 
 const MATCHED_BY: Record<string, string> = {
@@ -378,7 +378,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
                 <a className="idn" key={p.id} href={`/inbox?c=${p.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
                   <Chan kind={p.channel_kind} />
                   <span className="ell" style={{ flex: 1 }}>
-                    #{p.number} · {p.intent ?? p.summary ?? STATUS_LABEL[p.status]}
+                    #{p.number} · {p.intent ? intentLabel(p.intent) : (p.summary ?? STATUS_LABEL[p.status])}
                   </span>
                   <span className="faint" style={{ fontSize: 11.5 }}>
                     {shortTime(p.last_message_at)}

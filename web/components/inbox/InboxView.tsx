@@ -29,7 +29,7 @@ import {
 import { fetchStages, type StageWithPipeline } from '@/lib/data/stages';
 import { globalSearch } from '@/lib/data/admin';
 import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
-import { CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview } from '@/lib/labels';
+import { CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview, intentLabel } from '@/lib/labels';
 import { CHANNEL_KINDS, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
 
 function matches(c: ConversationListItem, f: InboxFilters): boolean {
@@ -758,7 +758,7 @@ export function InboxView() {
                     <ConvLabels labels={c.labels} byKey={labelByKey} />
                     {c.intent ? (
                       <span className="faint" style={{ fontSize: 11.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
-                        · {c.intent}
+                        · {intentLabel(c.intent)}
                       </span>
                     ) : null}
                     <span className="who">

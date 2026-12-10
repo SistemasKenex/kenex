@@ -23,7 +23,7 @@ import {
 import { moveStage } from '@/lib/data/conversations';
 import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
-import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel } from '@/lib/labels';
+import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, intentLabel } from '@/lib/labels';
 import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
 
 const NAME_MAX = 40;
@@ -581,7 +581,7 @@ function Column(props: {
               onDragEnd={(e) => (e.currentTarget as HTMLElement).classList.remove('dragging')}
             >
               {/* a real link over the card: right click → «Abrir en pestaña nueva», Ctrl/⌘/middle click too (msg 5077) */}
-              <Link className="kopen" href={`/inbox?c=${c.id}`} prefetch={false} draggable={false} aria-label={`Abrir ${nm} · ${c.intent ?? ''}`} />
+              <Link className="kopen" href={`/inbox?c=${c.id}`} prefetch={false} draggable={false} aria-label={`Abrir ${nm} · ${intentLabel(c.intent)}`} />
               <div className="kc1">
                 <Chan kind={c.channel_kind} />
                 <b className="ell">{nm}</b>
@@ -619,7 +619,7 @@ function Column(props: {
                 </span>
               </div>
               <div className="kc2">
-                <span className="ell">{c.intent ?? c.summary ?? `Conversación #${c.number}`}</span>
+                <span className="ell">{c.intent ? intentLabel(c.intent) : (c.summary ?? `Conversación #${c.number}`)}</span>
               </div>
               {cashea.get(c.id) ? <CasheaChip k={cashea.get(c.id)!} /> : null}
               {c.labels?.length ? (
