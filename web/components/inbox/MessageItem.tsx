@@ -142,25 +142,51 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
   const duration = media?.duration_s ?? (typeof p.duration_s === 'number' ? p.duration_s : null);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [retryTick, setRetryTick] = useState(0);
   const [zoom, setZoom] = useState(false);
   // The media row lands a moment after the message: while it is fresh, a missing path means "still loading".
-  const [recent] = useState(() => Date.now() - new Date(m.created_at).getTime() < 120000);
-  // Private bucket: sign on mount (1 h). Images, audio and video load directly; documents keep the button.
+  // After 45 s without path, stop showing "Cargando…" forever and offer retry (PEN-15622).
+  const [recent, setRecent] = useState(() => Date.now() - new Date(m.created_at).getTime() < 45_000);
+  useEffect(() => {
+    if (!recent || path) return;
+    const left = Math.max(0, 45_000 - (Date.now() - new Date(m.created_at).getTime()));
+    const t = setTimeout(() => setRecent(false), left);
+    return () => clearTimeout(t);
+  }, [recent, path, m.created_at]);
+  // Private bucket: sign on mount (1 h). Retries once automatically if Storage is still committing.
   useEffect(() => {
     if (!path || !['image', 'audio', 'video'].includes(m.kind)) return;
     let live = true;
-    supabase()
-      .storage.from('media')
-      .createSignedUrl(path, 3600)
-      .then(({ data, error }) => {
-        if (!live) return;
-        if (data?.signedUrl) setUrl(data.signedUrl);
-        else if (error) setFailed(true);
-      });
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset error state when path or manual retry changes
+    setFailed(false);
+    const sign = (attempt: number) => {
+      supabase()
+        .storage.from('media')
+        .createSignedUrl(path, 3600)
+        .then(({ data, error }) => {
+          if (!live) return;
+          if (data?.signedUrl) {
+            setUrl(data.signedUrl);
+            setFailed(false);
+          } else if (attempt === 0) {
+            retryTimer = setTimeout(() => live && sign(1), 1500);
+          } else {
+            if (error || !data?.signedUrl) setFailed(true);
+          }
+        })
+        .catch(() => {
+          if (!live) return;
+          if (attempt === 0) retryTimer = setTimeout(() => live && sign(1), 1500);
+          else setFailed(true);
+        });
+    };
+    sign(0);
     return () => {
       live = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [path, m.kind]);
+  }, [path, m.kind, retryTick]);
   useEffect(() => {
     if (!zoom) return;
     const k = (e: KeyboardEvent) => e.key === 'Escape' && setZoom(false);
@@ -201,7 +227,7 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
   if (m.kind === 'image')
     return (
       <div className="mblk">
-        {url ? (
+        {url && !failed ? (
           <button type="button" className="mthumb" onClick={() => setZoom(true)} aria-label="Ver imagen ampliada">
             {/* eslint-disable-next-line @next/next/no-img-element -- signed URL from private bucket */}
             <img src={url} alt={m.body ?? 'Imagen del cliente'} loading="lazy" onError={() => setFailed(true)} />
@@ -210,6 +236,12 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
           <div className="mthumb ph">
             <Icon name="image" size="lg" />
             <span>{failed || (!path && !recent) ? 'Imagen no disponible' : 'Cargando…'}</span>
+            {path && failed ? (
+              <button type="button" className="btn xs" style={{ marginTop: 4 }} onClick={() => setRetryTick((n) => n + 1)}>
+                <Icon name="refresh" size="xs" />
+                Reintentar
+              </button>
+            ) : null}
           </div>
         )}
         {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{m.body}</div> : null}

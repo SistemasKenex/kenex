@@ -98,7 +98,7 @@ kbd{font-family:var(--font);font-size:10.5px;font-weight:600;border:1px solid va
 .user .rl{font-size:11px;color:var(--text-3);line-height:1.1}
 .proto{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);background:var(--warn-bg);border:1px solid var(--warn-line);padding:3px 8px;border-radius:99px;white-space:nowrap}
 .view{min-height:0;overflow:auto;position:relative}
-.page{padding:20px 24px 40px;max-width:1440px}
+.page{padding:20px 24px 40px;max-width:none;width:100%}
 
 /* ---------- Generic ---------- */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg)}

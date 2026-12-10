@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 9-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0532** (0440–0529 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0540** (0440–0540 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,29 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 10-dic, madrugada: Almacén, Pedidos, Analítica Almacén, rendimiento Inbox/Etapas y Auditor IA (0533–0540, publicado)
+Sesión por Telegram (`sesion-1c75ae3e`). Migraciones **0533–0540 aplicadas** en Supabase; Edge Function `guardian` desplegada (`--no-verify-jwt`); publicado en `main` (Vercel).
+- **Pedidos (`/pedidos`, 0533):**
+  - Nuevo filtro y tarjeta **«Yucas»** (grupo Almacén) para órdenes en `En preparación` o `Sin despacho` que no pueden salir por falta de inventario reservado en Odoo `stock.picking` (`show_check_availability` / `state in ('confirmed','waiting')`, sincronizado cada minuto en `_shared/orders_sync.ts`). Se separan de `En preparación` y `Sin despacho` pero siguen en `Pedidos pendientes`.
+  - Subconteo de **últimas 24 h** en las tarjetas de `En preparación` y `Sin despacho`, e ícono **(i)** con popover explicativo en las 7 tarjetas KPI.
+  - Todas las columnas ordenables (por defecto `Etapa` descendente = más días primero) y textos de `OrderDrawer` en español claro (sin el confuso `(cancel)` cuando la salida se facturó por PdV).
+- **Entrega local / Recepción (`/entrega-local`, 0534):** nueva pantalla para registrar solicitudes de retiro en oficina (pickup) y nueva pestaña **«Entregas locales»** en `/almacen` con ciclo `Por entregar` → `Entregado · falta Odoo` → `Registrado en Odoo` + exportación a Excel + rol `recepcion` y módulo de permisos `entregas_locales`.
+- **Menú y diseño full-width:** nueva sección **ALMACÉN** en el menú (`Pedidos`, `Solicitudes`, `Entrega local`, `Analítica almacén`). Se quitó el límite `max-width: 1440px` en `.page` (`prototype.css`) y `maxWidth: 1200` en `RolesView.tsx` para eliminar el espacio muerto a la derecha en todos los módulos (Encuestas, Usuarios, Roles, Configuración, Pedidos, Almacén).
+- **Solicitudes de Almacén (`/almacen`, 0536):** rediseño operativo en tarjetas con colores (4 columnas en desktop, 3/2/1 en responsive), botones 1-tap `Verificada` / `Listo`, 4 tarjetas grandes por pestaña (`Bodega`, `Entregas locales`, `Impresión`, `Para ventas`) y leyendas por filtro. Reglas estrictas en `_shared/warehouse.ts`: cancelaciones solo de pedidos confirmados (no cotizaciones), cambios de productos solo confirmados y en WMS (`Preparación`/`Listo para Despachar`), cambios de envío/agencia/dirección/observaciones solo en confirmados sin despachar; se eliminó «Solo monto / guía» y se limpiaron 83 filas viejas de ruido.
+- **Analítica Almacén (`/analitica-almacen`, 0535 y 0537):** dashboard ejecutivo para `(0114) ONLINE` basado en los 3 Excel del CEDIS (Meta ≤ 2 días, OTIF, Fill Rate y Quiebres ONLINE, días promedio/mediana, ritmo diario Entrados vs Despachados, por agencia/canal/marca, Top quiebres, Entregas locales y Solicitudes, + Excel de 5 hojas). Módulo de permisos `analitica_almacen` asignado a `admin`, `supervisor` y `almacen`.
+- **Tickets Inbox:**
+  - **PEN-15621** (`InboxView.tsx`, `app.css`): barra de selección múltiple (`.pickbar`) apilada en 2 filas con botón `Salir` siempre visible + tecla `Escape`.
+  - **PEN-15622** (`Thread.tsx`, `MessageItem.tsx`): las imágenes de WhatsApp ya no quedan pegadas en «Cargando…» cuando la fila `media` llega antes del `storage_path`; reintento automático, timeout a 45 s y botón `Reintentar`.
+- **Configuración → Conexiones (0538):** monitor de estado **«Inventario Odoo (0114 ONLINE)»** (solo lectura, cada minuto, sin escritura a Shopify) con última actualización, productos monitoreados, disponibles/en cero ONLINE y pedidos Yucas.
+- **Rendimiento Inbox y Etapas (0539):**
+  - `app.my_scope()` y `app.countries_see_all()` reescritos en un solo pase; `can_see_contact_with` / `can_see_conversation_with` con InitPlans en políticas RLS de `contacts`, `messages`, `media`, `handoffs`, `stage_events`, `conversation_orders`, `conversation_followups`, `conversation_cart_items` y `conversation_channels` (Inbox 30 filas bajó de 689 ms a 29 ms; mensajes sin sort en memoria: 85 ms → ~9 ms).
+  - `admin_inbox_counts` incluye `todo` (1 viaje en vez de 2); `cards_cashea` evalúa scope una sola vez; nueva RPC `admin_stage_board_cards` (SECURITY INVOKER) + `cards_cashea` en bloque reducen Etapas de 14–18 viajes a 3–4.
+  - Índice `messages_conv_created_desc_idx` `(conversation_id, created_at DESC, id DESC)`, `conv_stage_entered_id_idx` y eliminación del GIN duplicado `conversations_labels_gin`.
+  - Inbox frontend: se eliminó la tormenta de `fetchConversation` en Realtime (157k+ llamadas acumuladas) cuando Postgres Changes ya entregó el cambio o la pestaña está oculta; caché de 60 s en `fetchOrders` (`commerce-lookup`) con recarga forzada al asignar/quitar/reintentar. `suppressHydrationWarning` en `<body>` (`app/layout.tsx`).
+- **Auditoría IA / Alertas (0540 + `_shared/watchdog_audit.ts`):**
+  - `motor_save_turn` sube `tool_calls.result_summary` de 500 a 2.000 caracteres (evita falsos positivos por truncar despacho/guía/Cashea).
+  - `watchdog_audit.ts`: nota explícita sobre `estado: confirmado` en Odoo junto a despacho, cambio de `[link de compra]` a `(envió botón con enlace de compra)` y auto-cierre de alertas previas de `auditoria` cuando una nueva revisión da `ok`. Se marcaron revisadas las 14 alertas falsas/ya contestadas (bajaron de 31 a 18 reales).
 
 ### 9-dic, noche: PEN-15633/34/36/37 y retiro de pedidos web (publicado 9-dic)
 Ramas: `feat/pendientes-9dic-tarde` (ojito, Cashea, Posponer, inventario) y `fix/retiro-pedidos-web` (urgente, solo KB). Migraciones **0530, 0531 y 0532 (KB) aplicadas**; funciones desplegadas: agent-turn, webchat, meta-webhook, guardian (sin JWT), commerce-lookup, send-message, integrations-check, wa-templates. Prompt `2026-12-09.3`: envíos y retiro van primero a kb_search aunque la pregunta sea corta o traiga un pedido (Nova contestaba «¿dónde retiro mi pedido web?» sin buscar).

@@ -1,11 +1,12 @@
 import type { IconName } from '@/components/Icon';
 
-export type RouteKey = 'inbox' | 'etapas' | 'pedidos' | 'almacen' | 'conocimiento' | 'novedades' | 'respuestas' | 'plantillas' | 'campanas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios' | 'roles' | 'configuracion';
+export type RouteKey = 'inbox' | 'etapas' | 'pedidos' | 'almacen' | 'entrega-local' | 'analitica-almacen' | 'conocimiento' | 'novedades' | 'respuestas' | 'plantillas' | 'campanas' | 'chat-links' | 'agente' | 'catalogo' | 'equipo' | 'encuestas' | 'analitica' | 'usuarios' | 'roles' | 'configuracion';
 
-/** Menu sections (Gabriel, 9-dic): each one folds and unfolds. */
-export type NavSection = 'atencion' | 'marketing' | 'agente' | 'supervision' | 'admin';
+/** Menu sections (Gabriel, 9-dic; Almacén propia, 10-dic): each one folds and unfolds. */
+export type NavSection = 'atencion' | 'almacen' | 'marketing' | 'agente' | 'supervision' | 'admin';
 export const NAV_SECTIONS: { key: NavSection; label: string }[] = [
   { key: 'atencion', label: 'Atención' },
+  { key: 'almacen', label: 'Almacén' },
   { key: 'marketing', label: 'WhatsApp y marketing' },
   { key: 'agente', label: 'Agente IA y catálogo' },
   { key: 'supervision', label: 'Supervisión' },
@@ -27,9 +28,11 @@ export interface RouteDef {
 export const ROUTES: RouteDef[] = [
   { key: 'inbox', href: '/inbox', label: 'Inbox', title: 'Inbox', crumb: 'Atención', icon: 'inbox', section: 'atencion', module: 'conversaciones' },
   { key: 'etapas', href: '/etapas', label: 'Etapas', title: 'Etapas', crumb: 'Atención', icon: 'funnel', section: 'atencion', module: 'etapas' },
-  { key: 'pedidos', href: '/pedidos', label: 'Pedidos', title: 'Cola de pedidos', crumb: 'Atención', icon: 'truck', section: 'atencion', module: 'pedidos' },
-  { key: 'almacen', href: '/almacen', label: 'Almacén', title: 'Solicitudes de almacén', crumb: 'Atención', icon: 'truck', section: 'atencion', module: 'almacen' },
   { key: 'respuestas', href: '/respuestas', label: 'Respuestas rápidas', title: 'Respuestas rápidas', crumb: 'Atención', icon: 'bolt', section: 'atencion', module: 'respuestas' },
+  { key: 'pedidos', href: '/pedidos', label: 'Pedidos', title: 'Cola de pedidos', crumb: 'Almacén', icon: 'truck', section: 'almacen', module: 'pedidos' },
+  { key: 'almacen', href: '/almacen', label: 'Solicitudes', title: 'Solicitudes de almacén', crumb: 'Almacén', icon: 'list', section: 'almacen', module: 'almacen' },
+  { key: 'entrega-local', href: '/entrega-local', label: 'Entrega local', title: 'Solicitud de entrega local', crumb: 'Almacén', icon: 'pin', section: 'almacen', module: 'entregas_locales' },
+  { key: 'analitica-almacen', href: '/analitica-almacen', label: 'Analítica almacén', title: 'Analítica de Almacén (ONLINE)', crumb: 'Almacén', icon: 'chart', section: 'almacen', module: 'analitica_almacen' },
   { key: 'plantillas', href: '/plantillas', label: 'Plantillas WhatsApp', title: 'Plantillas de WhatsApp', crumb: 'Marketing', icon: 'msg', section: 'marketing', module: 'plantillas' },
   { key: 'campanas', href: '/campanas', label: 'Campañas', title: 'Campañas de WhatsApp', crumb: 'Marketing', icon: 'send', section: 'marketing', module: 'campanas' },
   { key: 'chat-links', href: '/chat-links', label: 'Chat links', title: 'Chat links', crumb: 'Captación', icon: 'link', section: 'marketing', module: 'chat_links' },

@@ -20,7 +20,7 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, view
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="es" data-theme="light" className={dmSans.variable}>
-      <body>{children}</body>
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

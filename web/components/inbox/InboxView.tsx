@@ -110,6 +110,19 @@ export function InboxView() {
   const phone = useMediaQuery('(max-width: 767px)');
   const listHidden = !listOpen && !phone;
 
+  // PEN-15621: Escape exits multi-select mode when no bulk modal is open
+  useEffect(() => {
+    if (!picking || bulkAssign || bulkClose || toDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPicking(false);
+        setPicked(new Set());
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [picking, bulkAssign, bulkClose, toDelete]);
+
   // Advisors open on «Mías» (9-dic)
   const isAdvisor = s.status === 'ready' && !s.canSupervise;
   useEffect(() => {
@@ -227,13 +240,67 @@ export function InboxView() {
     reloadCounts();
   };
 
+  const itemsRef = useRef(list.items);
+  useEffect(() => {
+    itemsRef.current = list.items;
+  }, [list.items]);
+
+  const lastRtAt = useRef(new Map<string, number>());
+  const staleWhileHidden = useRef(false);
+  const refetchTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const scheduleRowFetch = (convId: string, delayMs: number) => {
+    const timers = refetchTimers.current;
+    const prev = timers.get(convId);
+    if (prev) clearTimeout(prev);
+    timers.set(
+      convId,
+      setTimeout(() => {
+        timers.delete(convId);
+        if (document.hidden) {
+          staleWhileHidden.current = true;
+          return;
+        }
+        fetchConversation(convId)
+          .then((row) => row && mergeRow(row))
+          .catch(() => undefined);
+      }, delayMs),
+    );
+  };
+  useEffect(() => {
+    const timers = refetchTimers.current;
+    const onVis = () => {
+      if (!document.hidden && staleWhileHidden.current) {
+        staleWhileHidden.current = false;
+        list.reload();
+        counts.reload();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      for (const t of timers.values()) clearTimeout(t);
+      timers.clear();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- list/counts handles are stable
+  }, []);
+
   // Realtime on conversations of this country (status, assignment, stage, preview).
   const rt = useRealtime<ConversationListItem & Record<string, unknown>>(
     `conv-${s.country}`,
     [{ table: 'conversations', filter: `country=eq.${s.country}` }],
     (p) => {
       if (p.eventType === 'DELETE') return;
-      mergeRow(p.new as ConversationListItem);
+      const row = p.new as ConversationListItem;
+      lastRtAt.current.set(row.id, Date.now());
+      const prevTimer = refetchTimers.current.get(row.id);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+        refetchTimers.current.delete(row.id);
+      }
+      const existing = itemsRef.current.find((x) => x.id === row.id);
+      mergeRow(row);
+      // Postgres Changes omits joined contact: only fetch contact once when a brand-new row matches the current view.
+      if (!existing && row.contact_id && matches(row, filters)) scheduleRowFetch(row.id, 300);
     },
     s.status === 'ready',
   );
@@ -250,23 +317,19 @@ export function InboxView() {
     s.status === 'ready' && !s.canSupervise && Boolean(s.userId),
   );
   const listTopics = s.canSupervise ? [`inbox:${s.country}`] : s.userId ? [`user:${s.userId}`, ...(myQueues.data ?? []).map((q) => `queue:${q}`)] : [];
-  const refetchTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const rtList = useMessageBroadcast(
     listTopics,
     (m) => {
-      // Minimal payload: refresh that row (debounced per conversation) so notes and out-of-order inserts show up too.
-      const timers = refetchTimers.current;
-      const prev = timers.get(m.conversation_id);
-      if (prev) clearTimeout(prev);
-      timers.set(
-        m.conversation_id,
-        setTimeout(() => {
-          timers.delete(m.conversation_id);
-          fetchConversation(m.conversation_id)
-            .then((row) => row && mergeRow(row))
-            .catch(() => undefined);
-        }, 400),
-      );
+      // 0539: avoid refetch storm (157k+ redundant calls). Regular messages already arrive via `useRealtime` on
+      // `conversations` within ~200 ms; wait 1.5 s and only fall back to fetchConversation when Realtime didn't update it
+      // (e.g. internal notes or missed event), and skip while tab is hidden.
+      if (document.hidden) {
+        staleWhileHidden.current = true;
+        return;
+      }
+      const seenAt = lastRtAt.current.get(m.conversation_id) ?? 0;
+      if (Date.now() - seenAt < 3000) return;
+      scheduleRowFetch(m.conversation_id, 1500);
     },
     s.status === 'ready' && (s.canSupervise || myQueues.data !== null),
   );
@@ -275,10 +338,6 @@ export function InboxView() {
 
   // Advisors (Gabriel, 9-dic): a conversation a supervisor took away from another screen never sends this person its
   // UPDATE (RLS). Every 30 s re-read the rows on screen and drop the ones that left this view or are no longer visible.
-  const itemsRef = useRef(list.items);
-  useEffect(() => {
-    itemsRef.current = list.items;
-  }, [list.items]);
   useEffect(() => {
     if (s.canSupervise || s.status !== 'ready') return;
     const t = setInterval(async () => {
@@ -528,49 +587,60 @@ export function InboxView() {
         </div>
         {picking ? (
           <div className="list-meta pickbar">
-            <label className="row" style={{ gap: 6 }}>
-              <input
-                type="checkbox"
-                aria-label="Seleccionar todas las de esta vista"
-                checked={list.items.length > 0 && list.items.every((c) => picked.has(c.id))}
-                onChange={(e) => setPicked(e.target.checked ? new Set(list.items.map((c) => c.id)) : new Set())}
-              />
-              <b className="tnum">{fmt(picked.size)} seleccionadas</b>
-            </label>
-            <span className="row" style={{ gap: 6 }}>
+            <div className="pickbar-top">
+              <label className="row" style={{ gap: 6 }}>
+                <input
+                  type="checkbox"
+                  aria-label="Seleccionar todas las de esta vista"
+                  checked={list.items.length > 0 && list.items.every((c) => picked.has(c.id))}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(list.items.map((c) => c.id)) : new Set())}
+                />
+                <b className="tnum">{fmt(picked.size)} seleccionadas</b>
+              </label>
+              <button
+                type="button"
+                className="btn xs ghost pickbar-exit"
+                onClick={() => {
+                  setPicking(false);
+                  setPicked(new Set());
+                }}
+                title="Salir del modo selección (Esc)"
+              >
+                <Icon name="x" size="xs" />
+                Salir
+              </button>
+            </div>
+            <div className="pickbar-acts">
               {canBulk ? (
-                <button type="button" className="btn sm" disabled={!picked.size} onClick={() => setBulkAssign(true)}>
+                <button type="button" className="btn xs" disabled={!picked.size} onClick={() => setBulkAssign(true)}>
                   <Icon name="swap" size="xs" />
                   Reasignar
                 </button>
               ) : null}
               {canBulk ? (
-                <button type="button" className="btn sm" disabled={!picked.size} onClick={() => setBulkClose(true)}>
+                <button type="button" className="btn xs" disabled={!picked.size} onClick={() => setBulkClose(true)}>
                   <Icon name="check" size="xs" />
                   Cerrar
                 </button>
               ) : null}
               {s.can('contactos', 'delete') ? (
-              <button
-                type="button"
-                className="btn sm danger"
-                disabled={!picked.size}
-                onClick={() =>
-                  setToDelete(
-                    list.items
-                      .filter((c) => picked.has(c.id) && c.contact_id)
-                      .map((c) => ({ contactId: c.contact_id as string, name: contactLabel(c) })),
-                  )
-                }
-              >
-                <Icon name="trash" size="xs" />
-                Eliminar
-              </button>
+                <button
+                  type="button"
+                  className="btn xs danger"
+                  disabled={!picked.size}
+                  onClick={() =>
+                    setToDelete(
+                      list.items
+                        .filter((c) => picked.has(c.id) && c.contact_id)
+                        .map((c) => ({ contactId: c.contact_id as string, name: contactLabel(c) })),
+                    )
+                  }
+                >
+                  <Icon name="trash" size="xs" />
+                  Eliminar
+                </button>
               ) : null}
-              <button type="button" className="btn sm ghost" onClick={() => (setPicking(false), setPicked(new Set()))}>
-                Cancelar
-              </button>
-            </span>
+            </div>
           </div>
         ) : (
           <div className="list-meta">

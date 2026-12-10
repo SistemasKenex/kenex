@@ -1,15 +1,20 @@
 'use client';
-// Solicitudes de almacén (Gabriel, 9-dic-2026). Two sources in one list: what advisors ask from a conversation, and what
-// the Odoo users on the list (Anllielys, Elillis y Jeyker, Jesmir) changed on orders and dispatches, with «before → after».
-// Almacén moves each one Pendiente → (Verificada) → Ejecutada or Rechazada and comments; the advisor sees every step as a
-// private line in the conversation. Data: lib/data/warehouse.ts (0506).
+// Solicitudes de almacén (0506 / 0517 / 0521 / 0534 / 0535, Gabriel 10-dic-2026):
+// Modo operativo pensado para personas en movimiento en bodega (celular, tablet o estación de empaque):
+//   · 4 tarjetas KPI grandes arriba (Bodega · Entregas locales · Impresión · Para ventas)
+//   · Tarjetas de color por tipología inherente al despacho (Cancelación, Productos, Envío/Dir., Urgente/Embalaje, Asesores)
+//   · Ruido administrativo (monto solo / guías / salidas normales) separado por defecto para no tapar urgencias
+//   · Botones grandes de 1 toque (Verificada / Listo) directos en cada tarjeta + panel de detalle completo.
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
 import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
 import { useSession } from '@/lib/session';
 import { PrintJobsPanel } from './PrintJobs';
+import { LocalPickupsPanel } from './LocalPickupsPanel';
 import { fetchPrintJobsCount } from '@/lib/data/print_jobs';
+import { fetchLocalPickupCounts } from '@/lib/data/local_pickups';
 import { useAsync, useDebounced } from '@/lib/hooks';
 import { useNames } from '@/lib/data/profiles';
 import { dateTime, errMsg, fmt, shortTime } from '@/lib/format';
@@ -18,234 +23,419 @@ import {
   fetchWarehouseCounts,
   fetchWarehouseEvents,
   fetchWarehouseRequests,
-  warehouseTypes,
-  WH_TYPES,
   setWarehouseStatus,
+  warehouseOpsCategory,
+  warehouseOpsChanges,
+  WH_CAT_MAP,
   WH_KIND_LABEL,
+  WH_OPS_CATS,
   WH_STATUS_LABEL,
   WH_STATUS_PILL,
   type WarehouseFilters,
+  type WarehouseOpsCat,
   type WarehouseRequest,
   type WarehouseStatus,
 } from '@/lib/data/warehouse';
 
-const TABS: { key: WarehouseFilters['status']; label: string }[] = [
-  { key: 'open', label: 'Por atender' },
-  { key: 'pending', label: 'Pendientes' },
-  { key: 'verified', label: 'Verificadas' },
-  { key: 'executed', label: 'Ejecutadas' },
+const STATUS_TABS: { key: WarehouseFilters['status']; label: string }[] = [
+  { key: 'open', label: 'Por hacer' },
+  { key: 'executed', label: 'Listas' },
   { key: 'rejected', label: 'Rechazadas' },
   { key: 'all', label: 'Todas' },
 ];
 
 export function AlmacenView() {
   const s = useSession();
+  const toast = useToast();
+  const urlTab = useSearchParams().get('tab');
   const [status, setStatus] = useState<WarehouseFilters['status']>('open');
-  const [source, setSource] = useState<WarehouseFilters['source']>('all');
-  // 0517: requests for almacén (advisors, Odoo) and requests from almacén to sales
   const [dir, setDir] = useState<'to_almacen' | 'to_ventas'>('to_almacen');
-  // 0521: orders with the printing service (personalization) and what to print
-  const [printTab, setPrintTab] = useState(false);
-  const printCount = useAsync(() => fetchPrintJobsCount(s.country), [s.country], 0, s.status === 'ready');
+  const [tab, setTab] = useState<'requests' | 'local' | 'print'>(urlTab === 'local' ? 'local' : urlTab === 'print' ? 'print' : 'requests');
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync tab with ?tab= link
+    if (urlTab === 'local') setTab('local');
+    else if (urlTab === 'print') setTab('print');
+  }, [urlTab]);
+
+  const [cat, setCat] = useState<WarehouseOpsCat | null>(null);
   const [q, setQ] = useState('');
-  const [type, setType] = useState<string | null>(null);
-  const dq = useDebounced(q, 300);
+  const dq = useDebounced(q, 250);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const brand = s.brand !== 'all' ? s.brand : null;
+
   const list = useAsync(
-    () => fetchWarehouseRequests(s.country, { status, source: dir === 'to_ventas' ? 'all' : source, direction: dir, brand, q: dq }),
-    [s.country, status, source, dir, brand, dq],
+    () => fetchWarehouseRequests(s.country, { status, source: 'all', direction: dir, brand, q: dq }),
+    [s.country, status, dir, brand, dq],
     [],
     s.status === 'ready',
   );
-  const counts = useAsync(() => fetchWarehouseCounts(s.country, dir), [s.country, dir], {}, s.status === 'ready');
-  const other = useAsync(() => fetchWarehouseCounts(s.country, dir === 'to_almacen' ? 'to_ventas' : 'to_almacen'), [s.country, dir], {}, s.status === 'ready');
+  const countsAlmacen = useAsync(() => fetchWarehouseCounts(s.country, 'to_almacen'), [s.country], {}, s.status === 'ready');
+  const countsVentas = useAsync(() => fetchWarehouseCounts(s.country, 'to_ventas'), [s.country], {}, s.status === 'ready');
+  const printCount = useAsync(() => fetchPrintJobsCount(s.country), [s.country], 0, s.status === 'ready');
+  const localCounts = useAsync(
+    () => fetchLocalPickupCounts(s.country),
+    [s.country],
+    { pending: 0, pending_odoo: 0, done: 0, cancelled: 0, total: 0 },
+    s.status === 'ready',
+  );
+
   const openOf = (c: Record<string, number>) => (c.pending ?? 0) + (c.verified ?? 0);
-  // almacén works with the screen open: refresh every 30 s
+
+  // Refresco automático cada 30 s
   useEffect(() => {
     const t = setInterval(() => {
       if (document.hidden) return;
       list.reload();
-      counts.reload();
-      other.reload();
-    }, 30000);
+      countsAlmacen.reload();
+      countsVentas.reload();
+      localCounts.reload();
+      printCount.reload();
+    }, 30_000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stable reload handles
   }, []);
-  const names = useNames((list.data ?? []).map((r) => r.created_by), s.country);
-  const typed = useMemo(() => (list.data ?? []).map((r) => ({ r, t: warehouseTypes(r) })), [list.data]);
-  const rows = type ? typed.filter((x) => x.t.has(type)).map((x) => x.r) : (list.data ?? []);
-  const typeCount = (k: string) => typed.filter((x) => x.t.has(k)).length;
-  const open = (list.data ?? []).find((r) => r.id === openId) ?? null;
-  const c = counts.data ?? {};
-  const countFor = (k: WarehouseFilters['status']) => (k === 'open' ? (c.pending ?? 0) + (c.verified ?? 0) : k === 'all' ? Object.values(c).reduce((a, b) => a + b, 0) : (c[k] ?? 0));
 
-  const top = (
+  const names = useNames((list.data ?? []).map((r) => r.created_by), s.country);
+
+  const classified = useMemo(
+    () =>
+      (list.data ?? []).map((r) => ({
+        r,
+        cat: warehouseOpsCategory(r),
+        opsChanges: warehouseOpsChanges(r),
+      })),
+    [list.data],
+  );
+
+  const opsCount = useMemo(() => classified.filter((x) => x.cat !== 'administrativo').length, [classified]);
+  const urgentCount = useMemo(() => classified.filter((x) => x.cat === 'cancelacion' || x.cat === 'cambio_producto').length, [classified]);
+
+  const catCounts = useMemo(() => {
+    const m = new Map<WarehouseOpsCat, number>();
+    for (const x of classified) m.set(x.cat, (m.get(x.cat) ?? 0) + 1);
+    return m;
+  }, [classified]);
+
+  const rows = useMemo(() => {
+    const base =
+      dir === 'to_ventas'
+        ? classified
+        : cat
+          ? classified.filter((x) => x.cat === cat)
+          : status === 'open'
+            ? classified.filter((x) => x.cat !== 'administrativo')
+            : classified;
+    // Prioriza cancelaciones y cambios de producto cuando están abiertas; dentro de cada grupo, más reciente primero
+    return [...base].sort((a, b) => {
+      if (status === 'open' && dir === 'to_almacen') {
+        const pa = WH_CAT_MAP[a.cat].priority;
+        const pb = WH_CAT_MAP[b.cat].priority;
+        if (pa !== pb) return pa - pb;
+      }
+      return Date.parse(b.r.created_at) - Date.parse(a.r.created_at);
+    });
+  }, [classified, dir, cat, status]);
+
+  const open = (list.data ?? []).find((r) => r.id === openId) ?? null;
+  const activeCounts = dir === 'to_almacen' ? (countsAlmacen.data ?? {}) : (countsVentas.data ?? {});
+  const countForStatus = (k: WarehouseFilters['status']) =>
+    k === 'open' ? openOf(activeCounts) : k === 'all' ? Object.values(activeCounts).reduce((a, b) => a + b, 0) : (activeCounts[k] ?? 0);
+
+  const reloadAll = () => {
+    list.reload();
+    countsAlmacen.reload();
+    countsVentas.reload();
+    localCounts.reload();
+    printCount.reload();
+  };
+
+  const quickMove = async (r: WarehouseRequest, to: WarehouseStatus) => {
+    setBusyId(r.id);
+    try {
+      await setWarehouseStatus(r.id, to);
+      toast(`#${r.number} (${r.order_ref ?? 'Solicitud'}): ${WH_STATUS_LABEL[to]}`);
+      reloadAll();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const canEditFor = (r: WarehouseRequest) => s.can('almacen', 'edit') || (r.direction === 'to_ventas' && s.can('conversaciones', 'edit'));
+  const lc = localCounts.data ?? { pending: 0, pending_odoo: 0, done: 0, cancelled: 0, total: 0 };
+
+  const header = (
     <>
-      <div className="ph-title">
-          <div>
-            <h2>Solicitudes de almacén</h2>
-            <p>
-              Lo que piden los asesores desde la conversación y lo que cambian en Odoo los usuarios de la lista (pedidos y despachos), con el antes y el después. Almacén las marca como
-              verificadas, ejecutadas o rechazadas y comenta; el asesor lo ve en la conversación.
-            </p>
-          </div>
-          <button
-            className="iconbtn"
-            onClick={() => {
-              list.reload();
-              counts.reload();
-            }}
-            aria-label="Actualizar"
-          >
+      <div className="ph-title" style={{ marginBottom: 12 }}>
+        <div>
+          <h2>Solicitudes de almacén</h2>
+          <p className="wh-lead">Cambios de despacho, retiros en oficina e impresiones en vista rápida para bodega.</p>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          {s.can('analitica_almacen', 'view') ? (
+            <Link className="btn sm" href="/analitica-almacen">
+              <Icon name="chart" size="sm" />
+              Analítica
+            </Link>
+          ) : null}
+          <button className="iconbtn" onClick={reloadAll} aria-label="Actualizar">
             <Icon name="refresh" size="sm" />
           </button>
         </div>
-        <div className="seg" role="group" aria-label="Para quién" style={{ marginBottom: 12 }}>
-          {(
-            [
-              ['to_almacen', 'Para almacén', 'Lo que piden los asesores y los cambios en Odoo'],
-              ['to_ventas', 'Para ventas', 'Lo que almacén les pide a los asesores desde el pedido (producto agotado, datos…)'],
-            ] as const
-          ).map(([k, l, hint]) => (
-            <button key={k} aria-pressed={!printTab && dir === k} onClick={() => { setDir(k); setPrintTab(false); }} title={hint}>
-              {l} <span className="tnum faint">{fmt(dir === k ? openOf(counts.data ?? {}) : openOf(other.data ?? {}))} abiertas</span>
-            </button>
-          ))}
-          <button aria-pressed={printTab} onClick={() => setPrintTab(true)} title="Pedidos con servicio de impresión (personalización): qué imprimir en cada producto">
-            <Icon name="edit" size="xs" /> Impresión <span className="tnum faint">{fmt(printCount.data ?? 0)} pendientes</span>
-          </button>
-        </div>
+      </div>
+
+      {/* 4 tarjetas grandes coloridas: navegación principal de 1 toque */}
+      <div className="wh-nav" role="tablist" aria-label="Secciones de almacén">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'requests' && dir === 'to_almacen'}
+          className={`wh-nav-card tone-orange ${tab === 'requests' && dir === 'to_almacen' ? 'on' : ''}`}
+          onClick={() => {
+            setDir('to_almacen');
+            setTab('requests');
+            setCat(null);
+          }}
+        >
+          <span className="wh-nav-top">
+            <Icon name="list" size="sm" />
+            <span>Bodega</span>
+          </span>
+          <strong className="tnum">{fmt(status === 'open' && dir === 'to_almacen' && !dq ? opsCount : openOf(countsAlmacen.data ?? {}))}</strong>
+          <span className="wh-nav-sub">
+            {status === 'open' && dir === 'to_almacen' && urgentCount ? `${fmt(urgentCount)} cancelar / producto` : 'Cambios de despacho'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'local'}
+          className={`wh-nav-card tone-blue ${tab === 'local' ? 'on' : ''}`}
+          onClick={() => setTab('local')}
+        >
+          <span className="wh-nav-top">
+            <Icon name="pin" size="sm" />
+            <span>Entregas locales</span>
+          </span>
+          <strong className="tnum">{fmt(lc.pending)}</strong>
+          <span className="wh-nav-sub">{lc.pending_odoo ? `${fmt(lc.pending_odoo)} falta cargar en Odoo` : 'Retiro en oficina'}</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'print'}
+          className={`wh-nav-card tone-purple ${tab === 'print' ? 'on' : ''}`}
+          onClick={() => setTab('print')}
+        >
+          <span className="wh-nav-top">
+            <Icon name="edit" size="sm" />
+            <span>Impresión</span>
+          </span>
+          <strong className="tnum">{fmt(printCount.data ?? 0)}</strong>
+          <span className="wh-nav-sub">Personalización pendiente</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'requests' && dir === 'to_ventas'}
+          className={`wh-nav-card tone-teal ${tab === 'requests' && dir === 'to_ventas' ? 'on' : ''}`}
+          onClick={() => {
+            setDir('to_ventas');
+            setTab('requests');
+            setCat(null);
+          }}
+        >
+          <span className="wh-nav-top">
+            <Icon name="send" size="sm" />
+            <span>Para ventas</span>
+          </span>
+          <strong className="tnum">{fmt(openOf(countsVentas.data ?? {}))}</strong>
+          <span className="wh-nav-sub">Consultas a asesores</span>
+        </button>
+      </div>
     </>
   );
-  if (printTab) {
+
+  if (tab === 'local') {
     return (
-      <div className="page">
-        {top}
+      <div className="page wh">
+        {header}
+        <LocalPickupsPanel country={s.country} onChanged={() => localCounts.reload()} />
+      </div>
+    );
+  }
+  if (tab === 'print') {
+    return (
+      <div className="page wh">
+        {header}
         <PrintJobsPanel country={s.country} />
       </div>
     );
   }
 
   return (
-    <div className="page">
-      {top}
-      <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+    <div className="page wh">
+      {header}
+
+      {/* 1 sola fila limpia de estado + buscador */}
+      <div className="wh-bar">
         <div className="seg" role="group" aria-label="Estado">
-          {TABS.map((t) => (
+          {STATUS_TABS.map((t) => (
             <button key={t.key} aria-pressed={status === t.key} onClick={() => setStatus(t.key)}>
-              {t.label} <span className="tnum faint">{fmt(countFor(t.key))}</span>
+              {t.label} <span className="tnum faint">{fmt(countForStatus(t.key))}</span>
             </button>
           ))}
         </div>
-        {dir === 'to_almacen' ? (
-        <div className="seg" role="group" aria-label="Origen">
-          {(
-            [
-              ['all', 'Todas'],
-              ['manual', 'De asesores'],
-              ['odoo', 'De Odoo'],
-            ] as const
-          ).map(([k, l]) => (
-            <button key={k} aria-pressed={source === k} onClick={() => setSource(k)}>
-              {l}
+        <label className="lp-search wh-search">
+          <Icon name="search" size="sm" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar pedido, cliente o n.º…" aria-label="Buscar solicitud" />
+          {q ? (
+            <button type="button" className="iconbtn" onClick={() => setQ('')} aria-label="Limpiar búsqueda">
+              <Icon name="x" size="xs" />
             </button>
-          ))}
+          ) : null}
+        </label>
+      </div>
+
+      {/* Chips coloridos por tipología inherente al despacho + leyenda explicativa del filtro activo */}
+      {dir === 'to_almacen' ? (
+        <>
+          <div className="wh-cats" role="group" aria-label="Tipología de cambio">
+            <button
+              type="button"
+              className={`wh-chip tone-neutral ${cat === null ? 'on' : ''}`}
+              onClick={() => setCat(null)}
+            >
+              Acción en bodega <span className="tnum">{fmt(opsCount)}</span>
+            </button>
+            {WH_OPS_CATS.filter((c) => c.key !== 'administrativo').map((c) => {
+              const n = catCounts.get(c.key) ?? 0;
+              if (!n && cat !== c.key) return null;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  className={`wh-chip tone-${c.tone} ${cat === c.key ? 'on' : ''}`}
+                  title={c.hint}
+                  onClick={() => setCat(cat === c.key ? null : c.key)}
+                >
+                  <span className="wh-dot" />
+                  {c.short} <span className="tnum">{fmt(n)}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className={`wh-legend tone-${cat ? WH_CAT_MAP[cat].tone : 'neutral'}`} role="note">
+            <Icon name="info" size="xs" />
+            <span>
+              <b>{cat ? WH_CAT_MAP[cat].short : 'Acción en bodega'}:</b>{' '}
+              {cat
+                ? WH_CAT_MAP[cat].hint
+                : 'Solo cambios que afectan el despacho en pedidos confirmados / en WMS (cancelaciones de pedidos ya confirmados, cambios de producto en Preparación o Listo para Despachar, cambios de agencia/envío/dirección, urgentes/embalaje y solicitudes de asesores). No incluye cotizaciones ni cambios de solo monto o guía.'}
+            </span>
+          </div>
+        </>
+      ) : (
+        <div className="wh-legend tone-teal" role="note">
+          <Icon name="info" size="xs" />
+          <span>
+            <b>Para ventas:</b> Solicitudes creadas por almacén desde el detalle de un pedido hacia los asesores (producto agotado, ofrecer reemplazo, confirmar datos o pago).
+          </span>
         </div>
-        ) : null}
-        <input className="inp" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por pedido, n.º o texto…" style={{ maxWidth: 260 }} aria-label="Buscar" />
-      </div>
-      <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 12 }} role="group" aria-label="Tipo de cambio">
-        <span className="faint" style={{ fontSize: 12 }}>Tipo:</span>
-        <button type="button" className={`chip ${type === null ? 'on' : ''}`} aria-pressed={type === null} onClick={() => setType(null)}>
-          Todos <span className="tnum faint">{fmt(list.data?.length ?? 0)}</span>
-        </button>
-        {WH_TYPES.map((t) => {
-          const n = typeCount(t.key);
-          if (!n && type !== t.key) return null;
-          return (
-            <button key={t.key} type="button" className={`chip ${type === t.key ? 'on' : ''}`} aria-pressed={type === t.key} onClick={() => setType(type === t.key ? null : t.key)}
-              title={t.key === 'sin_antes' ? 'Primera vez que se toca ese documento: solo se sabe cómo quedó, no qué cambió' : undefined}>
-              {t.label} <span className="tnum faint">{fmt(n)}</span>
-            </button>
-          );
-        })}
-      </div>
-      {list.error ? <ErrorState error={`No se pudieron cargar las solicitudes: ${list.error}`} onRetry={list.reload} /> : null}
+      )}
+
+      {list.error ? <ErrorState error={`No se pudieron cargar las solicitudes: ${list.error}`} onRetry={reloadAll} /> : null}
       {list.loading && !list.data?.length ? <Loading /> : null}
       {!list.loading && !list.error && !rows.length ? (
-        <Empty icon="truck" title="No hay solicitudes en esta vista">
-          Las de Odoo aparecen solas cuando esos usuarios tocan un pedido o un despacho; las de los asesores, cuando las crean desde la conversación.
+        <Empty icon="done" title="Todo al día en esta vista">
+          No hay solicitudes pendientes en este filtro.
         </Empty>
       ) : null}
+
+      {/* Tarjetas operativas de 1 toque */}
       {rows.length ? (
-        <div className="tbl-wrap card">
-          <table className="t">
-            <thead>
-              <tr>
-                <th>N.º</th>
-                <th>Recibida</th>
-                <th>Origen</th>
-                <th>Solicitud</th>
-                <th>Pedido</th>
-                <th>Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} onClick={() => setOpenId(r.id)} style={{ cursor: 'pointer' }} className={openId === r.id ? 'on' : undefined}>
-                  <td className="tnum">#{r.number}</td>
-                  <td className="tnum" title={dateTime(r.created_at)}>
-                    {shortTime(r.created_at)}
-                  </td>
-                  <td>
-                    {r.source === 'odoo' ? (
-                      <span className="row" style={{ gap: 4 }}>
-                        <Icon name="db" size="xs" /> Odoo · {r.odoo_author ?? '—'}
-                      </span>
-                    ) : (
-                      <span className="row" style={{ gap: 4 }}>
-                        <Icon name="user" size="xs" /> {names(r.created_by) ?? 'Asesor'}
-                      </span>
-                    )}
-                  </td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{r.title}</div>
-                    <div className="faint" style={{ fontSize: 12 }}>
-                      {r.source === 'odoo'
-                        ? r.changes.length
-                          ? r.changes
-                              .slice(0, 3)
-                              .map((x) => (x.before == null ? `${x.label}: ${x.after}` : `${x.label}: ${x.before || '—'} → ${x.after || '—'}`))
-                              .join(' · ')
-                              .slice(0, 160)
-                          : (r.notes[r.notes.length - 1]?.text ?? '').slice(0, 160)
-                        : (r.detail ?? '').slice(0, 160)}
-                    </div>
-                  </td>
-                  <td>
-                    <span className="row" style={{ gap: 6 }}>
-                      {r.order_ref ?? '—'} <BrandTag brand={r.brand} />
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`pill ${WH_STATUS_PILL[r.status]}`}>{WH_STATUS_LABEL[r.status]}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="wh-grid">
+          {rows.map(({ r, cat: cKey, opsChanges }) => {
+            const meta = WH_CAT_MAP[cKey];
+            const editable = canEditFor(r);
+            const busy = busyId === r.id;
+            return (
+              <article
+                key={r.id}
+                className={`card wh-card tone-${meta.tone} ${openId === r.id ? 'on' : ''}`}
+                onClick={() => setOpenId(r.id)}
+              >
+                <div className="wh-card-h">
+                  <span className={`wh-badge tone-${meta.tone}`}>{meta.label}</span>
+                  <span className={`pill ${WH_STATUS_PILL[r.status]}`}>{WH_STATUS_LABEL[r.status]}</span>
+                  <span className="wh-meta tnum" title={dateTime(r.created_at)}>
+                    #{r.number} · {shortTime(r.created_at)}
+                  </span>
+                </div>
+
+                <div className="wh-card-order">
+                  <strong className="wh-order-ref">{r.order_ref ?? r.title}</strong>
+                  <BrandTag brand={r.brand} />
+                  <span className="wh-origin">
+                    <Icon name={r.source === 'odoo' ? 'db' : 'user'} size="xs" />
+                    {r.source === 'odoo' ? (r.odoo_author ?? 'Odoo') : (names(r.created_by) ?? 'Asesor')}
+                  </span>
+                </div>
+
+                {r.source === 'odoo' && opsChanges.length ? (
+                  <div className="wh-diffs">
+                    {opsChanges.slice(0, 3).map((ch) => (
+                      <div key={ch.field} className="wh-diff">
+                        <span className="wh-diff-lbl">{ch.label}</span>
+                        <div className="wh-diff-vals">
+                          {ch.before ? <span className="wh-before">{ch.before}</span> : null}
+                          {ch.before ? <Icon name="arrow" size="xs" className="wh-arr" /> : null}
+                          <span className="wh-after">{ch.after || '—'}</span>
+                        </div>
+                      </div>
+                    ))}
+                    {opsChanges.length > 3 ? <div className="faint" style={{ fontSize: 11.5 }}>+{opsChanges.length - 3} cambios más en el detalle</div> : null}
+                  </div>
+                ) : (
+                  <p className="wh-detail">
+                    {r.detail || r.notes?.[r.notes.length - 1]?.text || r.title}
+                  </p>
+                )}
+
+                <div className="wh-card-f" onClick={(e) => e.stopPropagation()}>
+                  {editable && r.status === 'pending' ? (
+                    <button type="button" className="btn sm wh-act-verify" disabled={busy} onClick={() => quickMove(r, 'verified')}>
+                      <Icon name="eye" size="xs" />
+                      Verificada
+                    </button>
+                  ) : null}
+                  {editable && r.status !== 'executed' && r.status !== 'rejected' ? (
+                    <button type="button" className="btn sm wh-act-done" disabled={busy} onClick={() => quickMove(r, 'executed')}>
+                      <Icon name="check" size="xs" />
+                      {busy ? 'Guardando…' : 'Listo'}
+                    </button>
+                  ) : null}
+                  <button type="button" className="btn sm ghost" style={{ marginLeft: 'auto' }} onClick={() => setOpenId(r.id)}>
+                    Detalle
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : null}
+
       {open ? (
         <RequestDrawer
           r={open}
           creator={names(open.created_by)}
           onClose={() => setOpenId(null)}
-          onChanged={() => {
-            list.reload();
-            counts.reload();
-          }}
+          onChanged={reloadAll}
         />
       ) : null}
     </div>
@@ -259,7 +449,6 @@ export function RequestDrawer({ r, creator, onClose, onChanged }: { r: Warehouse
   const evNames = useNames((ev.data ?? []).map((e) => e.author_id), s.country);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  // 0517: a request to sales is closed by the advisors too
   const canEdit = s.can('almacen', 'edit') || (r.direction === 'to_ventas' && s.can('conversaciones', 'edit'));
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -297,19 +486,26 @@ export function RequestDrawer({ r, creator, onClose, onChanged }: { r: Warehouse
     }
   };
   const shown = useMemo(() => r.changes ?? [], [r.changes]);
+  const meta = WH_CAT_MAP[warehouseOpsCategory(r)];
 
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside className="drawer oq-drawer" role="dialog" aria-modal="true" aria-label={`Solicitud ${r.number}`}>
         <div className="dh">
-          <Icon name="truck" />
+          <Icon name="list" />
           <h3>
-            #{r.number} <span className={`pill ${WH_STATUS_PILL[r.status]}`}>{WH_STATUS_LABEL[r.status]}</span>
+            #{r.number} <span className={`wh-badge tone-${meta.tone}`}>{meta.short}</span> <span className={`pill ${WH_STATUS_PILL[r.status]}`}>{WH_STATUS_LABEL[r.status]}</span>
           </h3>
+          {r.order_ref ? (
+            <Link className="btn xs" href={`/pedidos?q=${encodeURIComponent(r.order_ref)}`}>
+              <Icon name="truck" size="xs" />
+              Pedido
+            </Link>
+          ) : null}
           {r.conversation_id ? (
             <Link className="btn xs" href={`/inbox?c=${r.conversation_id}`}>
               <Icon name="msg" size="xs" />
-              Conversación
+              Chat
             </Link>
           ) : null}
           <button className="iconbtn" onClick={onClose} aria-label="Cerrar">
@@ -377,12 +573,12 @@ export function RequestDrawer({ r, creator, onClose, onChanged }: { r: Warehouse
             <textarea className="inp" rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Comentario (obligatorio para rechazar)…" style={{ width: '100%', marginTop: 6 }} />
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
               {canEdit && r.status !== 'verified' && r.status !== 'executed' ? (
-                <button className="btn sm" disabled={busy} onClick={() => move('verified')}>
+                <button className="btn sm wh-act-verify" disabled={busy} onClick={() => move('verified')}>
                   <Icon name="eye" size="xs" /> Verificada
                 </button>
               ) : null}
               {canEdit && r.status !== 'executed' ? (
-                <button className="btn sm pri" disabled={busy} onClick={() => move('executed')}>
+                <button className="btn sm wh-act-done" disabled={busy} onClick={() => move('executed')}>
                   <Icon name="check" size="xs" /> Ejecutada
                 </button>
               ) : null}

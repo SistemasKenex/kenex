@@ -50,6 +50,40 @@ export interface CardCursor {
   id: string;
 }
 const CARD_PAGE = 8;
+
+/** 0539: First page of cards for ALL stages of a vertical in a single RPC (SECURITY INVOKER → respects RLS). */
+export async function fetchStageBoardCards(
+  country: string,
+  brand: BrandFilter,
+  vertical: Vertical,
+  owner: OwnerFilter = 'all',
+  label: string | null = null,
+  perStage = CARD_PAGE,
+): Promise<Map<string, Page<ConversationListItem, CardCursor>>> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 0539 RPC newer than generated types
+  const { data, error } = await (supabase() as any).rpc('admin_stage_board_cards', {
+    p_country: country,
+    p_brand: brand === 'all' ? undefined : brand,
+    p_vertical: vertical,
+    p_owner: ownerParam(owner),
+    p_label: label ?? undefined,
+    p_per_stage: perStage,
+  });
+  if (error) throw error;
+  const grouped = new Map<string, ConversationListItem[]>();
+  for (const r of (data ?? []) as { stage_id: string; conv: ConversationListItem }[]) {
+    const arr = grouped.get(r.stage_id);
+    if (arr) arr.push(r.conv);
+    else grouped.set(r.stage_id, [r.conv]);
+  }
+  const out = new Map<string, Page<ConversationListItem, CardCursor>>();
+  for (const [stId, rows] of grouped) {
+    const last = rows[rows.length - 1];
+    out.set(stId, { rows, next: rows.length === perStage && last?.stage_entered_at ? { ts: last.stage_entered_at, id: last.id } : null });
+  }
+  return out;
+}
+
 /** Open stages: unresolved conversations. Terminal stages (won/lost/closed): entered in the last 30 days (same rule as admin_stage_counts). */
 export async function fetchStageCards(
   country: string,

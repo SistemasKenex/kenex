@@ -51,7 +51,8 @@ const SYSTEM = [
   "4) promesa_sin_cumplir: dijo que buscaría o confirmaría algo y no lo hizo, o prometió que una persona escribiría y no hubo traspaso.",
   "5) bucle: pidió un dato que el cliente ya dio, o repitió la misma respuesta sin avanzar.",
   "6) respuesta_incompleta: el cliente preguntó varias cosas y quedó alguna sin responder.",
-  "No marques por un resultado de herramienta que llega cortado ni porque falte una consulta antigua: solo ves las últimas. Nova también lee la foto de la guía que subió el equipo; un número de guía tomado de esa foto es válido.",
+  "No marques por un resultado de herramienta que llega cortado ni porque falte una consulta antigua: solo ves las últimas. Nova también lee la foto de la guía que subió el equipo; un número de guía tomado de esa foto es válido. En Odoo el estado de la orden de venta sigue siendo «confirmado» aunque ya esté en preparación o enviada en el módulo de despacho: no marques contradicción si el despacho o la guía respaldan lo que dijo Nova.",
+  "Las anotaciones de la transcripción como «(envió botón con enlace de compra)» o «(envió encuesta)» son metadatos del sistema, NO texto literal enviado al cliente: nunca las marques como marcadores sin reemplazar.",
   "No marques estilo, tono, longitud, saludos ni que el mensaje de espera diga que una persona escribirá si hubo traspaso. Fuera de horario es normal que la persona responda al día siguiente.",
   "Si lo último es Nova pidiéndole un dato al cliente (número de pedido, cédula, color) y el cliente aún no contesta, es «ok»: el turno es del cliente, aunque al inicio haya reclamado.",
   "Si después del problema ya respondió una persona del equipo o Nova lo corrigió, juzga el estado final: si quedó resuelto, es «ok».",
@@ -82,7 +83,7 @@ export async function buildAuditTranscript(db: SupabaseClient, conversationId: s
     if (m.kind === "event" && !m.payload?.cart) continue;
     const who = m.is_private ? `${AUTHOR[m.author_type] ?? m.author_type} (nota interna)` : AUTHOR[m.author_type] ?? m.author_type;
     const body = m.kind === "image" ? `[imagen] ${m.body ?? ""}` : m.kind === "product_card" ? `[ficha de producto] ${m.body ?? ""}` : m.body ?? `[${m.kind}]`;
-    const extra = m.payload?.cart_checkout ? " [link de compra]" : m.payload?.type === "csat" ? " [encuesta]" : "";
+    const extra = m.payload?.cart_checkout ? " (envió botón con enlace de compra)" : m.payload?.type === "csat" ? " (envió encuesta)" : "";
     ev.push({ at: m.created_at, line: `${who}: ${scrub(String(body)).slice(0, 900)}${extra}` });
   }
   for (const t of tools ?? []) {
@@ -155,6 +156,13 @@ export async function auditConversation(
         anchor_at: lastAt,
         detail: { resumen: result.resumen, problemas: result.problemas.slice(0, 5), senales: signals },
       }, { onConflict: "conversation_id,kind,action,anchor_at", ignoreDuplicates: true });
+    } else if (result?.estado === "ok") {
+      // 0540: si una revisión posterior confirma que la conversación quedó resuelta («ok»), cerrar alertas previas de auditoría
+      await db.from("watchdog_events")
+        .update({ resolved_at: new Date().toISOString() })
+        .eq("conversation_id", conversationId)
+        .eq("kind", "auditoria")
+        .is("resolved_at", null);
     }
   }
   return { result, costUsd: cost, number, error };

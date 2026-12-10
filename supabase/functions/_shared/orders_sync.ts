@@ -394,5 +394,33 @@ export async function syncProductStock(odoo: OdooReadOnlyClient, country = "VE")
   }
   const { data: n, error: e2 } = await db.rpc("product_stock_set", { p_rows: rows });
   if (e2) throw new Error(e2.message);
-  return { products: want.length, stored: n, ms: Date.now() - t0 };
+  // 0533: disponibilidad real por pedido desde stock.picking en Odoo (detecta «Yucas» con productos sin reservar)
+  const { data: wantOrders, error: e3 } = await db.rpc("order_queue_stock_wanted", { p_country: country });
+  if (e3) throw new Error(e3.message);
+  const orderIds = ((wantOrders ?? []) as number[]).filter((x) => Number.isFinite(x));
+  const blocked: { odoo_id: number; avail: string }[] = [];
+  for (let i = 0; i < orderIds.length; i += 35) {
+    const chunk = orderIds.slice(i, i + 35);
+    const picks = await odoo.searchRead<Record<string, unknown>>(
+      "stock.picking",
+      [["sale_id", "in", chunk], ["picking_type_code", "=", "outgoing"], ["state", "not in", ["cancel", "done", "draft"]]],
+      ["sale_id", "state", "show_check_availability", "products_availability"],
+      PAGE,
+    );
+    for (const p of picks) {
+      const sid = m2oId(p.sale_id as M2O);
+      if (!sid) continue;
+      const st = String(p.state ?? "");
+      if (st === "confirmed" || st === "waiting" || Boolean(p.show_check_availability)) {
+        blocked.push({ odoo_id: sid, avail: str(p.products_availability) ?? "Sin reserva" });
+      }
+    }
+  }
+  const { data: blk, error: e4 } = await db.rpc("order_queue_set_stock_block", {
+    p_country: country,
+    p_checked_ids: orderIds,
+    p_blocked: blocked,
+  });
+  if (e4) throw new Error(e4.message);
+  return { products: want.length, stored: n, picking_checked: orderIds.length, picking_blocked: blk, ms: Date.now() - t0 };
 }

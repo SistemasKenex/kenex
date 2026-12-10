@@ -19,7 +19,7 @@ export function RolesView() {
   const s = useSession();
   const [tab, setTab] = useState<'roles' | 'etiquetas'>('roles');
   return (
-    <div className="page" style={{ maxWidth: 1200 }}>
+    <div className="page">
       <div className="ph-title">
         <div>
           <h2>Roles y permisos</h2>

@@ -43,6 +43,14 @@ export interface IntegrationsOverview {
   commerce: CommerceConn[];
   cashea: { brand: string; last_sync: string | null; orders_24h: number; orders_15d: number }[];
   orders_queue: { synced_at: string | null; last_error: string | null; rows: number } | null;
+  product_stock?: {
+    updated_at: string | null;
+    stock_checked_at: string | null;
+    products: number;
+    online_available: number;
+    online_zero: number;
+    yucas_orders: number;
+  } | null;
   fx: { rate: number; source: string; valid_on: string; fetched_at: string } | null;
   ai: { runs_today: number; cost_today: number; errors_today: number; last_at: string | null; models: string[] | null; budget: unknown; enabled: unknown } | null;
 }

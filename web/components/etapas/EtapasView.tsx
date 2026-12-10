@@ -1,12 +1,24 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, Loading, Menu, Modal, Vert, useToast } from '../ui';
 import { useSession } from '@/lib/session';
-import { useAsync, useKeyset, useNow } from '@/lib/hooks';
+import { useAsync, useNow, type Page } from '@/lib/hooks';
 import { fetchAdvisors, useNames } from '@/lib/data/profiles';
-import { fetchCardsCashea, type CardCashea, fetchFunnel, fetchStageCards, type CardCursor, fetchStageCounts, fetchStages, renameStage, type OwnerFilter, type StageWithPipeline } from '@/lib/data/stages';
+import {
+  fetchCardsCashea,
+  type CardCashea,
+  fetchFunnel,
+  fetchStageBoardCards,
+  fetchStageCards,
+  type CardCursor,
+  fetchStageCounts,
+  fetchStages,
+  renameStage,
+  type OwnerFilter,
+  type StageWithPipeline,
+} from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
 import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
@@ -22,15 +34,12 @@ export function EtapasView() {
   // Roles y permisos (0477): only the funnels of the user's scope
   const myVerticals = useMemo(() => VERTICALS.filter((v) => !s.scope.verticals || s.scope.verticals.includes(v)), [s.scope.verticals]);
   const vertical: Vertical = myVerticals.includes(verticalPick) ? verticalPick : (myVerticals[0] ?? verticalPick);
-  const [owner, setOwner] = useState<OwnerFilter>('all');
+  const [ownerPick, setOwner] = useState<OwnerFilter | null>(null);
   const [label, setLabel] = useState<string | null>(null);
   const { defs: labelDefs } = useLabelDefs();
-  // Advisors see their own board by default (8-dic): what they attend, not the whole team's
+  // Advisors see their own board by default (8-dic): derived without a double-fetch on mount
   const isAdvisor = s.status === 'ready' && !s.canSupervise;
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- default filter once the role is known
-    if (isAdvisor) setOwner((o) => (o === 'all' ? 'mine' : o));
-  }, [isAdvisor]);
+  const owner: OwnerFilter = ownerPick ?? (isAdvisor ? 'mine' : 'all');
   const advBrands = s.brand !== 'all' ? [s.brand] : (s.allowedBrands ?? null);
   const advisors = useAsync(() => fetchAdvisors(s.country, advBrands), [s.country, advBrands?.join(',')], [], s.status === 'ready' && s.canSupervise);
   const stages = useAsync(() => fetchStages(s.country), [s.country], []);
@@ -135,9 +144,68 @@ function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertic
   const toast = useToast();
   const editable = s.can('etapas', 'edit');
   const canClose = s.can('etapas', 'close');
-  const counts = useAsync(() => fetchStageCounts(s.country, s.brand, vertical, owner, label), [s.country, s.brand, vertical, owner, label], []);
+  const ready = s.status === 'ready' || s.status === 'preview';
+  const counts = useAsync(() => fetchStageCounts(s.country, s.brand, vertical, owner, label), [s.country, s.brand, vertical, owner, label], [], ready);
+  // 0539: Fetch initial cards of ALL columns in 1 single RPC instead of 6-8 separate requests
+  const boardCards = useAsync(
+    () => fetchStageBoardCards(s.country, s.brand, vertical, owner, label),
+    [s.country, s.brand, vertical, owner, label],
+    new Map(),
+    ready,
+  );
   const countBy = useMemo(() => new Map((counts.data ?? []).map((r: StageCountRow) => [r.stage_id, r])), [counts.data]);
   const [ver, setVer] = useState<Record<string, number>>({});
+  // Reset per-column overrides whenever the board filter reloads
+  const filterKey = `${s.country}|${s.brand}|${vertical}|${owner}|${label ?? ''}`;
+  const prevFilterKey = useRef(filterKey);
+  useEffect(() => {
+    if (prevFilterKey.current !== filterKey) {
+      prevFilterKey.current = filterKey;
+      setVer({});
+    }
+  }, [filterKey]);
+
+  // 0539: Single batched Cashea lookup for all loaded board cards (plus incremental fetch on "Ver más" / drag-drop)
+  const initialIds = useMemo(() => {
+    const out: string[] = [];
+    if (boardCards.data) for (const p of boardCards.data.values()) for (const c of p.rows) out.push(c.id);
+    return out;
+  }, [boardCards.data]);
+  const initialIdsKey = initialIds.join(',');
+  const [cashea, setCashea] = useState<Map<string, CardCashea>>(new Map());
+  const casheaFetchedRef = useRef(new Set<string>());
+  useEffect(() => {
+    let live = true;
+    casheaFetchedRef.current = new Set(initialIds);
+    if (!initialIds.length) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear chips when board has no cards
+      setCashea(new Map());
+      return;
+    }
+    fetchCardsCashea(initialIds)
+      .then((m) => live && setCashea(m))
+      .catch(() => live && setCashea(new Map()));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by joined IDs
+  }, [initialIdsKey]);
+  const ensureCashea = useCallback((ids: string[]) => {
+    const missing = ids.filter((id) => !casheaFetchedRef.current.has(id));
+    if (!missing.length) return;
+    missing.forEach((id) => casheaFetchedRef.current.add(id));
+    fetchCardsCashea(missing)
+      .then((m) => {
+        if (!m.size) return;
+        setCashea((prev) => {
+          const next = new Map(prev);
+          for (const [k, v] of m) next.set(k, v);
+          return next;
+        });
+      })
+      .catch(() => undefined);
+  }, []);
+
   const [pending, setPending] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
   const [reason, setReason] = useState(LOST_REASONS[0]);
   const [busy, setBusy] = useState(false);
@@ -188,6 +256,7 @@ function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertic
         </span>
       </div>
       {counts.error ? <ErrorState error={`Conteos no disponibles: ${counts.error}`} onRetry={counts.reload} compact /> : null}
+      {boardCards.error ? <ErrorState error={`No se pudieron cargar las tarjetas: ${boardCards.error}`} onRetry={boardCards.reload} compact /> : null}
       {editable ? (
         <div className="bhelp" role="note">
           <Icon name="edit" size="xs" />
@@ -202,7 +271,12 @@ function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertic
             firstTerm={i === open.length && i > 0}
             siblings={stages}
             count={countBy.get(st.id)}
+            initialPage={boardCards.data?.get(st.id) ?? null}
+            boardLoading={boardCards.loading}
+            cashea={cashea}
+            onNeedCashea={ensureCashea}
             version={ver[st.id] ?? 0}
+            filterKey={filterKey}
             owner={owner}
             label={label}
             editable={editable}
@@ -262,7 +336,12 @@ function Column(props: {
   stage: StageWithPipeline;
   siblings: StageWithPipeline[];
   count: StageCountRow | undefined;
+  initialPage: Page<ConversationListItem, CardCursor> | null;
+  boardLoading: boolean;
+  cashea: Map<string, CardCashea>;
+  onNeedCashea: (ids: string[]) => void;
   version: number;
+  filterKey: string;
   owner: OwnerFilter;
   label: string | null;
   editable: boolean;
@@ -276,28 +355,77 @@ function Column(props: {
   onDragStart: (c: ConversationListItem) => void;
   onMoveTo: (c: ConversationListItem, to: StageWithPipeline) => void;
 }) {
-  const { stage: st, siblings, count, version, owner, label, editable } = props;
+  const { stage: st, siblings, count, initialPage, boardLoading, cashea, onNeedCashea, version, filterKey, owner, label, editable } = props;
   const s = useSession();
   const toast = useToast();
   const now = useNow(60000);
-  const cards = useKeyset<ConversationListItem, CardCursor>(
-    (cur) => fetchStageCards(s.country, s.brand, st, cur, owner, s.userId, label),
-    [s.country, s.brand, st.id, st.kind, version, owner, s.userId, label],
-  );
-  const names = useNames(cards.items.map((c) => c.assignee_user_id), s.country);
-  const { byKey: labelByKey } = useLabelDefs();
-  // Cashea order of each loaded card (0467); a failure only hides the chips
-  const idsKey = cards.items.map((c) => c.id).join(',');
-  const [cashea, setCashea] = useState<Map<string, CardCashea>>(new Map());
+  const [items, setItems] = useState<ConversationListItem[]>(() => initialPage?.rows ?? []);
+  const [cursor, setCursor] = useState<CardCursor | null>(() => initialPage?.next ?? null);
+  const [colLoading, setColLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [colErr, setColErr] = useState<string | null>(null);
+  const [retryState, setRetryState] = useState<{ fk: string; n: number }>({ fk: '', n: 0 });
+  const retryTick = retryState.fk === filterKey ? retryState.n : 0;
+  const moreInflight = useRef(false);
+
+  // Sync first page from the single batched Board RPC when filters change or initial load completes
   useEffect(() => {
+    if (version > 0 || retryTick > 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync column from batched board response
+    setItems(initialPage?.rows ?? []);
+    setCursor(initialPage?.next ?? null);
+    setColErr(null);
+    setColLoading(false);
+  }, [initialPage, filterKey, version, retryTick]);
+
+  // Reload only this column after a drag/drop, menu move (version > 0), or manual retry
+  useEffect(() => {
+    if (version === 0 && retryTick === 0) return;
     let live = true;
-    fetchCardsCashea(idsKey ? idsKey.split(',') : [])
-      .then((m) => live && setCashea(m))
-      .catch(() => live && setCashea(new Map()));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- start of single-column refresh after move/retry
+    setColLoading(true);
+    setColErr(null);
+    fetchStageCards(s.country, s.brand, st, null, owner, s.userId, label)
+      .then((p) => {
+        if (!live) return;
+        setItems(p.rows);
+        setCursor(p.next);
+        onNeedCashea(p.rows.map((r) => r.id));
+      })
+      .catch((e) => live && setColErr(errMsg(e)))
+      .finally(() => live && setColLoading(false));
     return () => {
       live = false;
     };
-  }, [idsKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only fire on explicit column version bump or retry
+  }, [version, retryTick]);
+
+  const reloadCol = useCallback(() => setRetryState((r) => ({ fk: filterKey, n: r.fk === filterKey ? r.n + 1 : 1 })), [filterKey]);
+
+  const loadMore = useCallback(() => {
+    if (!cursor || moreInflight.current) return;
+    moreInflight.current = true;
+    setLoadingMore(true);
+    fetchStageCards(s.country, s.brand, st, cursor, owner, s.userId, label)
+      .then((p) => {
+        setItems((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...p.rows.filter((x) => !seen.has(x.id))];
+        });
+        setCursor(p.next);
+        onNeedCashea(p.rows.map((r) => r.id));
+      })
+      .catch((e) => setColErr(errMsg(e)))
+      .finally(() => {
+        moreInflight.current = false;
+        setLoadingMore(false);
+      });
+  }, [cursor, s.country, s.brand, st, owner, s.userId, label, onNeedCashea]);
+
+  const isLoading = (version === 0 && retryTick === 0 && boardLoading) || colLoading;
+  const hasMore = cursor !== null;
+  const names = useNames(items.map((c) => c.assignee_user_id), s.country);
+  const { byKey: labelByKey } = useLabelDefs();
   const [edit, setEdit] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
@@ -425,14 +553,14 @@ function Column(props: {
         </div>
       </header>
       <div className="bcards">
-        {cards.error ? <ErrorState compact error={cards.error} onRetry={cards.reload} /> : null}
-        {cards.loading ? <Loading inline label="Cargando…" /> : null}
-        {!cards.loading && !cards.error && !cards.items.length ? (
+        {colErr ? <ErrorState compact error={colErr} onRetry={reloadCol} /> : null}
+        {isLoading ? <Loading inline label="Cargando…" /> : null}
+        {!isLoading && !colErr && !items.length ? (
           <div className="faint" style={{ fontSize: 12, textAlign: 'center', padding: '16px 4px' }}>
             Sin tarjetas
           </div>
         ) : null}
-        {cards.items.map((c) => {
+        {items.map((c) => {
           const age = minutesSince(c.stage_entered_at, now || undefined);
           const nm = contactLabel(c);
           const owner = names(c.assignee_user_id);
@@ -531,9 +659,9 @@ function Column(props: {
             </article>
           );
         })}
-        {cards.hasMore ? (
-          <button className="btn sm ghost" style={{ width: '100%', justifyContent: 'center' }} onClick={cards.loadMore} disabled={cards.loadingMore}>
-            {cards.loadingMore ? 'Cargando…' : n > cards.items.length ? `Ver ${fmt(Math.min(8, n - cards.items.length))} más de ${fmt(n - cards.items.length)}` : 'Ver más'}
+        {hasMore ? (
+          <button className="btn sm ghost" style={{ width: '100%', justifyContent: 'center' }} onClick={loadMore} disabled={loadingMore}>
+            {loadingMore ? 'Cargando…' : n > items.length ? `Ver ${fmt(Math.min(8, n - items.length))} más de ${fmt(n - items.length)}` : 'Ver más'}
           </button>
         ) : null}
       </div>

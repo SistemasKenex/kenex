@@ -5,7 +5,7 @@
 import { supabase } from '../supabase/client';
 
 export type OrderStage = 'missing' | 'draft' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
-export type OrderStageFilter = 'pending' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
+export type OrderStageFilter = 'pending' | 'yucas' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
 
 export interface OrderQueueRow {
   key: string;
@@ -49,13 +49,17 @@ export interface OrderQueueRow {
   notice_guide: string | null;
   notice_conversation_id: string | null;
   notice_replied: boolean | null;
+  /** 0533: true when open Odoo delivery has products without reserved stock in (0114) ONLINE («Yucas») */
+  stock_blocked: boolean;
+  stock_avail: string | null;
 }
 
 export interface OrderStageCount {
-  stage: OrderStage | 'shipped_today' | 'stale';
+  stage: OrderStage | 'yucas' | 'shipped_today' | 'stale';
   n: number;
   oldest: string | null;
   over_48h: number;
+  last_24h: number;
 }
 
 export interface OrderQueueFilters {
@@ -110,7 +114,7 @@ export async function fetchOrderQueueAll(country: string, f: OrderQueueFilters, 
 export async function fetchOrderSummary(country: string, brand: string | null, channel: string | null): Promise<OrderStageCount[]> {
   const { data, error } = await rpc('orders_queue_summary', { p_country: country, p_brand: brand, p_channel: channel });
   if (error) throw error;
-  return ((data ?? []) as OrderStageCount[]).map((r) => ({ ...r, n: Number(r.n), over_48h: Number(r.over_48h) }));
+  return ((data ?? []) as OrderStageCount[]).map((r) => ({ ...r, n: Number(r.n), over_48h: Number(r.over_48h), last_24h: Number(r.last_24h ?? 0) }));
 }
 
 export interface OrderQueueMeta {

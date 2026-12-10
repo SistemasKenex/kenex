@@ -183,6 +183,27 @@ export function ConexionesView({ tabs }: { tabs?: ReactNode } = {}) {
                 </span>
               </div>
             ) : null}
+            {d.product_stock ? (() => {
+              const ps = d.product_stock;
+              const lastSync = ps.stock_checked_at && (!ps.updated_at || ps.stock_checked_at > ps.updated_at) ? ps.stock_checked_at : ps.updated_at;
+              const isStale = stale(lastSync, 10, now);
+              return (
+                <div className="cx-row">
+                  <div className="cx-name">
+                    <Icon name="grid" size="sm" />
+                    <div>
+                      <b>Inventario Odoo (0114 ONLINE)</b>
+                      <div className="faint">Stock de productos en pedidos y disponibilidad (Yucas), cada minuto · solo lectura (no escribe en Shopify)</div>
+                    </div>
+                  </div>
+                  <span className={`pill ${isStale ? 'warn' : 'ok'}`}>{isStale ? 'Atrasado' : 'Al día'}</span>
+                  <span className="faint cx-meta">
+                    Actualizado {ago(lastSync, now)} · {fmt(ps.products)} productos · {fmt(ps.online_available)} disponibles ONLINE · {fmt(ps.online_zero)} en cero ONLINE
+                    {ps.yucas_orders ? ` · ${fmt(ps.yucas_orders)} pedidos Yucas` : ''}
+                  </span>
+                </div>
+              );
+            })() : null}
             {d.fx ? (
               <div className="cx-row">
                 <div className="cx-name">

@@ -61,6 +61,8 @@ export const WH_KINDS: { key: string; label: string }[] = [
 ];
 export const WH_KIND_LABEL: Record<string, string> = {
   ...Object.fromEntries(WH_KINDS.map((k) => [k.key, k.label])),
+  cambio_envio: 'Cambio de envío / dirección',
+  embalaje_urgente: 'Urgente / embalaje',
   odoo_creado: 'Creado en Odoo',
   odoo_cambio: 'Cambio en Odoo',
 };
@@ -132,6 +134,112 @@ export async function commentWarehouse(id: string, body: string): Promise<void> 
 
 /** Filter by what changed (Gabriel, 9-dic): estado, dirección/envío, productos, monto. Computed from the request's kind and,
  *  for Odoo changes, from the fields whose value really changed (a first touch has no «antes» to compare). */
+export type WarehouseOpsCat = 'cancelacion' | 'cambio_producto' | 'cambio_envio' | 'embalaje_urgente' | 'asesor' | 'administrativo';
+
+export interface WarehouseCatMeta {
+  key: WarehouseOpsCat;
+  label: string;
+  short: string;
+  tone: 'red' | 'orange' | 'blue' | 'purple' | 'teal' | 'slate';
+  priority: number;
+  hint: string;
+}
+
+/** 0535 (Gabriel, 10-dic): tipologías operativas inherentes al despacho para que bodega vea primero lo que afecta empaque y envío. */
+export const WH_OPS_CATS: WarehouseCatMeta[] = [
+  {
+    key: 'cancelacion',
+    label: 'Parar · Cancelado',
+    short: 'Cancelación',
+    tone: 'red',
+    priority: 1,
+    hint: 'Solo pedidos que ya estaban confirmados y pasaron a cancelado (o despachos anulados). No incluye cotizaciones canceladas antes de confirmar. Acción: detener empaque o salida.',
+  },
+  {
+    key: 'cambio_producto',
+    label: 'Cambio de producto',
+    short: 'Productos',
+    tone: 'orange',
+    priority: 2,
+    hint: 'Solo pedidos confirmados que ya estaban en Preparación o Listo para Despachar en el WMS y cambiaron producto, color o cantidad (no cotizaciones). Acción: revisar o reempacar.',
+  },
+  {
+    key: 'cambio_envio',
+    label: 'Envío / Dir. / Agencia',
+    short: 'Envío / Agencia',
+    tone: 'blue',
+    priority: 3,
+    hint: 'Cambios de agencia (ej. MRW a Tealca), tipo de envío (Oficina/Delivery), dirección, entrega local o destinatario en pedidos confirmados / listos para despachar que aún no han salido.',
+  },
+  {
+    key: 'embalaje_urgente',
+    label: 'Urgente / Embalaje',
+    short: 'Urgente / Emb.',
+    tone: 'purple',
+    priority: 4,
+    hint: 'Pedidos confirmados / listos para despachar que aún no salen donde marcaron prioridad urgente, instrucciones de embalaje, observaciones o vuelto.',
+  },
+  {
+    key: 'asesor',
+    label: 'Solicitud de asesor',
+    short: 'Asesores',
+    tone: 'teal',
+    priority: 5,
+    hint: 'Solicitudes creadas manualmente por los asesores desde el chat del cliente (verificación de inventario, devoluciones o casos especiales).',
+  },
+  {
+    key: 'administrativo',
+    label: 'Otros / histórico',
+    short: 'Otros',
+    tone: 'slate',
+    priority: 6,
+    hint: 'Registros históricos sin cambio operativo de despacho.',
+  },
+];
+export const WH_CAT_MAP: Record<WarehouseOpsCat, WarehouseCatMeta> = Object.fromEntries(WH_OPS_CATS.map((c) => [c.key, c])) as Record<WarehouseOpsCat, WarehouseCatMeta>;
+
+const SHIP_FIELDS = new Set(['agency', 'category', 'address', 'maps', 'location', 'local', 'trip', 'followup', 'phone', 'customer', 'vat', 'shipping']);
+const PACK_FIELDS = new Set(['urgent', 'priority', 'packaging', 'note', 'change']);
+const ADMIN_FIELDS = new Set(['amount', 'tracking', 'shipped', 'status', 'paid', 'label_at', 'agency_check', 'seller', 'department', 'date', 'email', 'contact', 'picking', 'origin', 'brand', 'order', 'partner', 'client_ref', 'cashea']);
+
+export function warehouseRealChanges(r: Pick<WarehouseRequest, 'changes'>): WarehouseChange[] {
+  const ch = Array.isArray(r.changes) ? r.changes : [];
+  return ch.filter((c) => c.before != null && String(c.before) !== String(c.after ?? ''));
+}
+
+export function warehouseOpsCategory(r: Pick<WarehouseRequest, 'source' | 'kind' | 'changes'>): WarehouseOpsCat {
+  if (r.source === 'manual') {
+    if (r.kind === 'cancelacion') return 'cancelacion';
+    if (r.kind === 'cambio_producto') return 'cambio_producto';
+    if (r.kind === 'cambio_direccion' || r.kind === 'cambio_envio') return 'cambio_envio';
+    if (r.kind === 'urgente' || r.kind === 'embalaje_urgente') return 'embalaje_urgente';
+    return 'asesor';
+  }
+  const real = warehouseRealChanges(r);
+  if (
+    real.some(
+      (c) =>
+        (c.field === 'state' && /cancel/i.test(c.after) && /confirmad|sale|bloquead|done/i.test(String(c.before ?? ''))) ||
+        (c.field === 'archived' && c.after === 'Sí'),
+    )
+  ) {
+    return 'cancelacion';
+  }
+  if (real.some((c) => c.field === 'lines')) return 'cambio_producto';
+  // Si el despacho solo cambió por salida normal (shipped = Sí + guía/estatus), no es operativo
+  const shippedNow = real.some((c) => c.field === 'shipped' && c.after === 'Sí');
+  const opsFields = real.filter((c) => !ADMIN_FIELDS.has(c.field));
+  if (!shippedNow && opsFields.some((c) => SHIP_FIELDS.has(c.field))) return 'cambio_envio';
+  if (!shippedNow && opsFields.some((c) => PACK_FIELDS.has(c.field))) return 'embalaje_urgente';
+  return 'administrativo';
+}
+
+export function warehouseOpsChanges(r: Pick<WarehouseRequest, 'changes'>): WarehouseChange[] {
+  const real = warehouseRealChanges(r);
+  const ops = real.filter((c) => !ADMIN_FIELDS.has(c.field) || (c.field === 'state' && /cancel/i.test(c.after)));
+  return ops.length ? ops : real;
+}
+
 export const WH_TYPES: { key: string; label: string }[] = [
   { key: 'nuevo', label: 'Pedido nuevo' },
   { key: 'estado', label: 'Estado' },

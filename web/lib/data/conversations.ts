@@ -97,9 +97,9 @@ export async function fetchConversation(id: string): Promise<ConversationListIte
   return (data as ConversationListItem | null) ?? null;
 }
 
-/** Counters for the inbox tabs (RPC admin_inbox_counts, security invoker → respects RLS). */
+/** Counters for the inbox tabs (RPC admin_inbox_counts, security invoker → respects RLS). 0539: includes `todo` in the same round-trip. */
 export async function fetchInboxCounts(f: Omit<InboxFilters, 'tab' | 'ids' | 'status'>): Promise<InboxCounts> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_label (0483) is newer than the generated types
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_label (0483) and todo (0539) are newer than the generated types
   const { data, error } = await (supabase() as any).rpc('admin_inbox_counts', {
     p_country: f.country,
     p_brand: f.brand === 'all' ? undefined : f.brand,
@@ -111,21 +111,14 @@ export async function fetchInboxCounts(f: Omit<InboxFilters, 'tab' | 'ids' | 'st
   });
   if (error) throw error;
   const row = (Array.isArray(data) ? data[0] : data) as Partial<InboxCounts> | null;
-  // «Por responder» of the advisor's view: mine with awaiting_advisor (same filters as the RPC)
-  let tq = supabase()
-    .from('conversations')
-    .select('id', { count: 'exact', head: true })
-    .eq('country', f.country)
-    .in('status', ACTIVE_STATUSES)
-    .eq('assignee_user_id', f.userId ?? '00000000-0000-0000-0000-000000000000')
-    .eq('awaiting_advisor', true);
-  if (f.brand !== 'all') tq = tq.eq('brand', f.brand);
-  if (f.channel) tq = tq.eq('channel_kind', f.channel);
-  if (f.vertical) tq = tq.eq('vertical', f.vertical);
-  if (f.stageId) tq = tq.eq('stage_id', f.stageId);
-  if (f.label) tq = tq.contains('labels', [f.label]);
-  const { count: todo } = await tq;
-  return { mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0, ai: row?.ai ?? 0, waiting: row?.waiting ?? 0, all: row?.all ?? 0, todo: todo ?? 0 };
+  return {
+    mine: Number(row?.mine ?? 0),
+    unassigned: Number(row?.unassigned ?? 0),
+    ai: Number(row?.ai ?? 0),
+    waiting: Number(row?.waiting ?? 0),
+    all: Number(row?.all ?? 0),
+    todo: Number(row?.todo ?? 0),
+  };
 }
 
 // ---------- Messages ----------
@@ -406,14 +399,47 @@ export async function fetchContactPanel(contactId: string, excludeConversationId
     previous: prev.error ? [] : ((prev.data ?? []) as ContactPanel['previous']),
   };
 }
-/** Orders from Odoo/Shopify (read-only) via Edge Function `commerce-lookup`. */
-export async function fetchOrders(contactId: string, conversationId: string): Promise<CommerceOrder[]> {
-  const { data, error } = await supabase().functions.invoke('commerce-lookup', {
-    body: { contact_id: contactId, conversation_id: conversationId },
-  });
-  if (error) throw error;
-  const d = data as { orders?: CommerceOrder[] } | CommerceOrder[] | null;
-  return Array.isArray(d) ? d : (d?.orders ?? []);
+const ORDERS_CACHE_TTL = 60_000;
+const ordersCache = new Map<string, { at: number; data: CommerceOrder[] }>();
+const ordersInflight = new Map<string, Promise<CommerceOrder[]>>();
+
+export function invalidateOrdersCache(conversationId?: string): void {
+  if (!conversationId) {
+    ordersCache.clear();
+    return;
+  }
+  for (const k of ordersCache.keys()) if (k.endsWith(`:${conversationId}`)) ordersCache.delete(k);
+}
+
+/** Orders from Odoo/Shopify (read-only) via Edge Function `commerce-lookup`. Cached 60 s per contact+conversation. */
+export async function fetchOrders(contactId: string, conversationId: string, opts?: { force?: boolean }): Promise<CommerceOrder[]> {
+  const key = `${contactId}:${conversationId}`;
+  if (!opts?.force) {
+    const hit = ordersCache.get(key);
+    if (hit && Date.now() - hit.at < ORDERS_CACHE_TTL) return hit.data;
+    const pending = ordersInflight.get(key);
+    if (pending) return pending;
+  }
+  const req = (async () => {
+    const { data, error } = await supabase().functions.invoke('commerce-lookup', {
+      body: { contact_id: contactId, conversation_id: conversationId },
+    });
+    if (error) throw error;
+    const d = data as { orders?: CommerceOrder[] } | CommerceOrder[] | null;
+    const rows = Array.isArray(d) ? d : (d?.orders ?? []);
+    if (ordersCache.size > 100) {
+      const oldest = ordersCache.keys().next().value;
+      if (oldest) ordersCache.delete(oldest);
+    }
+    ordersCache.set(key, { at: Date.now(), data: rows });
+    return rows;
+  })();
+  ordersInflight.set(key, req);
+  try {
+    return await req;
+  } finally {
+    if (ordersInflight.get(key) === req) ordersInflight.delete(key);
+  }
 }
 
 /** «Asignar orden» (0453): search Odoo orders (read only) by number, phone, cédula or customer name. */
@@ -424,8 +450,10 @@ export async function searchOdooOrders(conversationId: string, q: string): Promi
 /** Assign an Odoo order to the conversation; the function looks it up again in Odoo before saving. */
 export async function linkOdooOrder(conversationId: string, ref: string): Promise<void> {
   await invokeFn('commerce-lookup', { action: 'link', conversation_id: conversationId, ref });
+  invalidateOrdersCache(conversationId);
 }
 export async function unlinkOdooOrder(conversationId: string, ref: string): Promise<void> {
   const { error } = await supabase().rpc('unlink_conversation_order', { p_conversation_id: conversationId, p_ref: ref });
   if (error) throw error;
+  invalidateOrdersCache(conversationId);
 }

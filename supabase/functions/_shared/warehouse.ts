@@ -18,7 +18,7 @@ interface Msg {
 type Snap = Record<string, string>;
 
 const ORDER_LABELS: Record<string, string> = {
-  state: "Estado", partner: "Cliente", client_ref: "Referencia del cliente", cashea: "Orden Cashea", amount: "Monto total",
+  state: "Estado", wms_state: "Estado en WMS", partner: "Cliente", client_ref: "Referencia del cliente", cashea: "Orden Cashea", amount: "Monto total",
   shipping: "Dirección de envío (contacto)", lines: "Productos",
 };
 const DISPATCH_LABELS: Record<string, string> = {
@@ -33,7 +33,7 @@ const DISPATCH_LABELS: Record<string, string> = {
 };
 const yesNo = (v: unknown) => (v ? "Sí" : "No");
 
-const ORDER_FIELDS = ["name", "state", "partner_id", "client_order_ref", "csh_order_id", "amount_total", "partner_shipping_id", "order_line"];
+const ORDER_FIELDS = ["name", "state", "it_estado_en_wms", "partner_id", "client_order_ref", "csh_order_id", "amount_total", "partner_shipping_id", "order_line"];
 const DISPATCH_FIELDS = [
   "name", "sale_order_id", "agency_id", "category_id", "tracking_code", "tracking_status_id", "shipped", "paid", "delivery_address", "phone",
   "customer_name", "customer_vat", "note", "packaging_instructions", "priority_note", "urgent", "trip_type", "followup_reason_id", "change_note",
@@ -58,7 +58,7 @@ function orderSnap(o: Record<string, any>, lineText: Map<number, string>): { sna
     ref: String(o.name),
     brand: null,
     snap: {
-      state: SALE_STATE_ES[o.state] ?? String(o.state ?? ""), partner: name(o.partner_id), client_ref: o.client_order_ref || "",
+      state: SALE_STATE_ES[o.state] ?? String(o.state ?? ""), wms_state: name(o.it_estado_en_wms), partner: name(o.partner_id), client_ref: o.client_order_ref || "",
       cashea: o.csh_order_id ? String(o.csh_order_id) : "", amount: o.amount_total != null ? Number(o.amount_total).toFixed(2) : "",
       shipping: name(o.partner_shipping_id), lines,
     },
@@ -112,6 +112,64 @@ export async function seedWarehouseSnapshots(odoo: OdooReadOnlyClient, opts: { m
     if (recs.length < 50) { done = true; break; }
   }
   return { model: opts.model, read, stored, after, done, ms: Date.now() - t0 };
+}
+
+// 0535 / 0536 (Gabriel, 10-dic): solo cambios que afectan el despacho en pedidos confirmados / en WMS (en preparación o listo para despachar).
+// Nada de cotizaciones canceladas, cambios de producto antes de WMS, monto solo, ni carga normal de guía/enviado.
+const DISPATCH_OPS_FIELDS = new Set([
+  "agency", "category", "address", "maps", "location", "local", "trip", "followup",
+  "phone", "customer", "vat", "urgent", "priority", "packaging", "note", "change", "archived",
+]);
+const DISPATCH_SHIP_FIELDS = new Set(["agency", "category", "address", "maps", "location", "local", "trip", "followup", "phone", "customer", "vat"]);
+const DISPATCH_PACK_FIELDS = new Set(["urgent", "priority", "packaging", "note", "change"]);
+const WMS_ACTIVE_RE = /recibido|preparaci|revisi|lista de empaque|listo para despachar/i;
+
+function classifyOdooChanges(
+  model: string,
+  all: { field: string; label: string; before: string | null; after: string }[],
+  before: Snap,
+  snap: Snap,
+  orderCtx?: { odooState: string | null; wmsState: string | null },
+): { kind: string; what: string; shown: { field: string; label: string; before: string | null; after: string }[] } | null {
+  if (model === "sale.order") {
+    const stateCh = all.find((c) => c.field === "state");
+    // Cancelación: SOLO si estaba confirmado (sale) y pasó a cancelado (no cotizaciones por confirmar)
+    const cancelledFromConfirmed = Boolean(
+      stateCh && /cancel/i.test(stateCh.after) && /confirmad|sale|bloquead|done/i.test(String(before.state ?? stateCh.before ?? "")),
+    );
+    if (cancelledFromConfirmed) {
+      return { kind: "cancelacion", what: "pedido confirmado cancelado — parar despacho", shown: [stateCh!] };
+    }
+    // Cambio de productos: SOLO si el pedido está confirmado y en preparación o listo para despachar en WMS
+    const linesCh = all.find((c) => c.field === "lines");
+    const wms = snap.wms_state || before.wms_state || orderCtx?.wmsState || "";
+    const isConfirmed = /confirmad|sale|bloquead|done/i.test(String(snap.state || orderCtx?.odooState || ""));
+    if (linesCh && isConfirmed && WMS_ACTIVE_RE.test(wms)) {
+      return { kind: "cambio_producto", what: "cambió productos en bodega", shown: [linesCh] };
+    }
+    return null;
+  }
+  if (model === "logistics.dispatch") {
+    // Si ya salió (shipped = Sí), es flujo normal de salida / seguimiento
+    if (snap.shipped === "Sí") return null;
+    // Verificar que el pedido asociado esté confirmado (y en WMS preparación/listo para despachar si hay dato)
+    const oState = String(orderCtx?.odooState ?? "");
+    const oWms = String(orderCtx?.wmsState ?? "");
+    if (oState && !/^(sale|done|confirmad)/i.test(oState)) return null;
+    if (oWms && !WMS_ACTIVE_RE.test(oWms)) return null;
+
+    const archived = all.find((c) => c.field === "archived" && c.after === "Sí");
+    if (archived) return { kind: "cancelacion", what: "despacho anulado — parar salida", shown: [archived] };
+
+    const ops = all.filter((c) => DISPATCH_OPS_FIELDS.has(c.field));
+    if (!ops.length) return null;
+    const hasShip = ops.some((c) => DISPATCH_SHIP_FIELDS.has(c.field));
+    const hasPack = ops.some((c) => DISPATCH_PACK_FIELDS.has(c.field));
+    const kind = hasShip ? "cambio_envio" : hasPack ? "embalaje_urgente" : "odoo_cambio";
+    const what = `cambió ${ops.map((c) => c.label.toLowerCase()).slice(0, 3).join(", ")}${ops.length > 3 ? "…" : ""}`;
+    return { kind, what, shown: ops };
+  }
+  return null;
 }
 
 function diff(before: Snap | null, after: Snap, labels: Record<string, string>) {
@@ -190,29 +248,23 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
       if (!d) continue;
       snap = d.snap; labels = DISPATCH_LABELS; docLabel = `Despacho ${d.ref}${d.orderRef ? ` (${d.orderRef})` : ""}`; orderRef = d.orderRef; orderId = d.orderId; brand = d.brand;
     } else continue;
-    if (!brand && orderId) {
-      const { data: q } = await db.from("order_queue").select("brand").eq("odoo_id", orderId).limit(1).maybeSingle();
-      brand = q?.brand ?? null;
+    let orderCtx: { odooState: string | null; wmsState: string | null } | undefined;
+    if (orderId) {
+      const { data: q } = await db.from("order_queue").select("brand, odoo_state, wms_state").eq("odoo_id", orderId).limit(1).maybeSingle();
+      if (!brand) brand = q?.brand ?? null;
+      if (q) orderCtx = { odooState: q.odoo_state ?? null, wmsState: q.wms_state ?? null };
     }
-    // 0513 (Gabriel, 9-dic): no requests for documents just created; only real changes to an existing document. Orders:
-    // products, amount and cancellation; dispatches: any field. A document without a snapshot only gets one stored.
+    // 0535 / 0536 (Gabriel, 10-dic): solo cambios inherentes al despacho en pedidos confirmados / en WMS (preparación o listo para despachar).
     const all = diff(before, snap, labels);
-    const changes = model === "sale.order" ? all.filter((c) => c.field === "lines" || c.field === "amount" || (c.field === "state" && /cancel/i.test(c.after))) : all;
-    if (!before || !changes.length) {
+    const classified = before ? classifyOdooChanges(model, all, before, snap, orderCtx) : null;
+    if (!before || !classified) {
       if (!opts.dryRun) await rpc("motor_warehouse_snapshot_set", { p_model: model, p_res_id: resId, p_data: snap });
       skipped++;
       lastDone = Math.max(lastDone, 0, ...ms.map((m) => m.id));
       continue;
     }
     void createdHint;
-    let kind = "odoo_cambio", what: string;
-    if (changes.some((c) => c.field === "state" && /cancel/i.test(c.after))) {
-      kind = "cancelacion";
-      what = "pedido cancelado";
-    } else {
-      what = `cambió ${changes.map((c) => c.label.toLowerCase()).slice(0, 4).join(", ")}${changes.length > 4 ? "…" : ""}`;
-    }
-    const shown = changes;
+    const { kind, what, shown } = classified;
     const p = {
       country, model, res_id: resId, title: `${docLabel} · ${what}`, kind, brand, order_ref: orderRef, odoo_order_id: orderId, author,
       message_ids: ms.map((m) => m.id), changes: shown, notes: texts, snapshot: snap,

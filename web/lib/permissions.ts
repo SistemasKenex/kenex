@@ -20,6 +20,8 @@ export const PERM_CATALOG: PermModule[] = [
   { key: 'etiquetas', name: 'Etiquetas', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'pedidos', name: 'Pedidos', actions: ['view'] },
   { key: 'almacen', name: 'Solicitudes de almacén', actions: ['view', 'create', 'edit'] },
+  { key: 'entregas_locales', name: 'Entregas locales (Recepción)', actions: ['view', 'create', 'edit'] },
+  { key: 'analitica_almacen', name: 'Analítica de almacén', actions: ['view'] },
   { key: 'conocimiento', name: 'Base de conocimiento', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'novedades', name: 'Novedades', actions: ['view', 'create', 'edit', 'delete'] },
   { key: 'respuestas', name: 'Respuestas rápidas', actions: ['view', 'create', 'edit', 'delete'] },

@@ -111,12 +111,19 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   useEffect(() => {
     mediaRef.current = media;
   }, [media]);
+  // PEN-15622: processWhatsAppMedia inserts the media row BEFORE uploading to Storage (storage_path starts null),
+  // so an image/video/document row with storage_path == null is still pending and MUST be re-fetched!
+  const mediaNeedsRefresh = (m: Message, md: Media | undefined) => {
+    if (!['audio', 'image', 'video', 'document'].includes(m.kind)) return false;
+    const terminal = md?.stt_status === 'failed' || md?.stt_status === 'no_channel_token';
+    if (!md) return true;
+    if (!md.storage_path && !terminal) return true;
+    if (m.kind === 'audio' && !md.transcript && !terminal) return true;
+    return false;
+  };
   // Media rows (and voice transcripts) can land after the message itself: re-read the recent ones still missing.
   const refreshPendingMedia = () => {
-    const pending = msgsRef.current
-      .filter((m) => ['audio', 'image', 'video', 'document'].includes(m.kind))
-      .filter((m) => !mediaRef.current[m.id] || (m.kind === 'audio' && !mediaRef.current[m.id].transcript && mediaRef.current[m.id].stt_status !== 'failed'))
-      .slice(-20);
+    const pending = msgsRef.current.filter((m) => mediaNeedsRefresh(m, mediaRef.current[m.id])).slice(-20);
     if (pending.length) addMedia(pending);
   };
   const addMedia = async (ms: Message[]) => {
@@ -138,17 +145,34 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     setMsgs([]);
     setCursor(null);
     stickBottom.current = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
     fetchMessages(conv.id, null)
-      .then((p) => {
+      .then(async (p) => {
         if (!live) return;
         setMsgs(p.rows);
         setCursor(p.next);
-        addMedia(p.rows);
+        await addMedia(p.rows);
+        if (!live) return;
+        const freshPending = p.rows.filter(
+          (m) => Date.now() - Date.parse(m.created_at) < 120_000 && mediaNeedsRefresh(m, mediaRef.current[m.id]),
+        );
+        if (freshPending.length) {
+          for (const ms of [1500, 4000, 10000]) {
+            timers.push(
+              setTimeout(() => {
+                if (!live) return;
+                const still = freshPending.filter((m) => mediaNeedsRefresh(m, mediaRef.current[m.id]));
+                if (still.length) addMedia(still);
+              }, ms),
+            );
+          }
+        }
       })
       .catch((e) => live && setError(errMsg(e)))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
+      for (const t of timers) clearTimeout(t);
     };
   }, [conv.id]);
 
@@ -202,11 +226,12 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     mergeMsgs([m]);
     if (op === 'INSERT') {
       addMedia([m]);
-      // The media row is written right after the message (download from Meta + Storage): retry a few times
-      // so the image shows up without waiting for the 60 s poll.
+      // The media row is created first with storage_path=null, then updated once uploaded to Storage:
+      // keep retrying until storage_path (and transcript for audio) actually arrives.
       if (['audio', 'image', 'video', 'document'].includes(m.kind))
-        for (const ms of [1500, 4000, 10000, 25000]) setTimeout(() => !mediaRef.current[m.id] && addMedia([m]), ms);
-    } else if (['audio', 'image'].includes(m.kind)) addMedia([m]); // e.g. transcript ready
+        for (const ms of [1000, 2500, 5000, 12000, 25000])
+          setTimeout(() => mediaNeedsRefresh(m, mediaRef.current[m.id]) && addMedia([m]), ms);
+    } else if (['audio', 'image', 'video', 'document'].includes(m.kind)) addMedia([m]); // e.g. transcript/storage ready
   });
 
   useLayoutEffect(() => {

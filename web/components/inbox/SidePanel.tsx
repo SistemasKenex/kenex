@@ -1,6 +1,6 @@
 'use client';
 import { Icon } from '../Icon';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Chan, ErrorState, Loading, useToast } from '../ui';
 import { CartBlock } from './CartBlock';
 import { OrderLinker } from './OrderLinker';
@@ -49,8 +49,22 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
     onChanged?.();
   };
   const contactId = conv.contact_id;
+  const forceOrders = useRef(false);
   const panel = useAsync(() => fetchContactPanel(contactId!, conv.id), [contactId, conv.id], null, !!contactId);
-  const orders = useAsync(() => fetchOrders(contactId!, conv.id), [contactId, conv.id], [], !!contactId);
+  const orders = useAsync(
+    () => {
+      const force = forceOrders.current;
+      forceOrders.current = false;
+      return fetchOrders(contactId!, conv.id, { force });
+    },
+    [contactId, conv.id],
+    [],
+    !!contactId,
+  );
+  const reloadOrders = () => {
+    forceOrders.current = true;
+    orders.reload();
+  };
   const refs = view.products ?? [];
   const products = useAsync(() => fetchProductsByRefs(conv.country, refs), [conv.country, refs.join(',')], [], refs.length > 0);
   // Pedidos tab first when the conversation is about an order or the contact has orders; the choice resets per conversation
@@ -108,7 +122,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
               </span>
             </div>
             {orders.loading ? <Loading inline label="Consultando pedidos…" /> : null}
-            {orders.error ? <ErrorState compact error={`No se pudieron consultar: ${orders.error}`} onRetry={orders.reload} /> : null}
+            {orders.error ? <ErrorState compact error={`No se pudieron consultar: ${orders.error}`} onRetry={reloadOrders} /> : null}
             {!orders.loading && !orders.error && !orders.data?.length ? (
               <div className="faint" style={{ fontSize: 12.5 }}>
                 Sin pedidos asociados a este contacto.
@@ -148,7 +162,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
                           unlinkOdooOrder(conv.id, o.linked!.ref)
                             .then(() => {
                               toast(`Orden ${o.ref} quitada de la conversación`);
-                              orders.reload();
+                              reloadOrders();
                             })
                             .catch((e) => toast(`No se pudo quitar: ${errMsg(e)}`))
                         }
@@ -223,7 +237,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
               <OrderLinker
                 conversationId={conv.id}
                 linkedRefs={(orders.data ?? []).filter((o) => o.linked && o.linked.source !== 'consulta').map((o) => o.ref.toUpperCase())}
-                onLinked={orders.reload}
+                onLinked={reloadOrders}
               />
             ) : null}
           </div>
