@@ -1,0 +1,23 @@
+# Casos tras el traspaso (PEN-15680, PEN-15683, PEN-15684; parent PEN-15678)
+Objective: Nova stays quiet once a case is with an advisor (single notice), slow first replies get reassigned within each advisor's cap, and a case never closes on an unanswered question. Branch: feat/casos-tras-traspaso. Delivery: single-pr. Tests: Deno (supabase/functions/_shared, excluding orders_sync_test.ts), SQL in rollback via scripts/supa_sql.py, web tsc/eslint/build.
+
+## Specs
+- S1 (PEN-15680, Andrés, verbatim): «Cuando Nova traspasa el caso o un asesor lo toma, Nova deja de contestar al cliente.» «Nova envía un solo aviso al cliente: «Tu caso ya lo tiene [asesor]; te escribirá por aquí». Lo que el cliente escriba después, Nova lo puede resumir solo en notas internas para el asesor.» Acceptance: «Ningún mensaje de Nova al cliente después de un traspaso o de que un asesor tome el caso, salvo el aviso único y el mensaje de fuera de horario.»
+  Decision (data 7 days, 10-dic): 1,452 handoffs; in 76 % the customer kept writing while waiting; Nova sent ~3,900 messages in that wait, mostly «una persona te escribirá por aquí» (customers: «Ayer me dijeron lo mismo pero nadie se comunicó conmigo», «No evadir») and sometimes case decisions. So: after a handoff (or when an advisor takes the case) and until the advisor writes, Nova sends no reply to the customer; the notice with the advisor's first name goes once, when the case is assigned; customer messages in the wait produce at most a short internal note for the advisor (only new case data). Out of business hours Nova answers once per closed period with when they will be attended (no case information). «Devolver a la IA» keeps working as today.
+- S2 (PEN-15683, verbatim): «Si el asesor no responde dentro del tiempo de la cola, el vigilante alerta al supervisor o reasigna el caso a una cola de chats que este disponible dentro del maximo establecido de 50 chats. Nova no vuelve a tomarlo.»
+  Decision: the 50 is already each advisor's cap (15 of 17 advisors: memberships.max_concurrent = 50); respect each advisor's own cap. SLA breach keeps alerting the supervisor (exists); at 2× the queue SLA (queues.sla_first_reply_min, default 15 → 30 min) without the advisor's FIRST reply in that case, reassign to another eligible advisor of the same queue (online, in shift, scope, under cap). Never to Nova, never a case the advisor already answered, at most 2 automatic reassignments per case (then only alert). Configurable setting.
+- S3 (PEN-15684, verbatim): «No se puede cerrar el caso si el último mensaje es una pregunta del asesor sin respuesta del cliente. En ese caso pasa a «Esperando al cliente».» Acceptance: «No se puede cerrar el caso si la última pregunta del asesor no tiene respuesta del cliente.»
+  Decision (data: closures after an unanswered question → 58 % of customers return within 24 h into a NEW conversation): a case whose last public message (advisor or Nova) is an unanswered question goes to «Esperando al cliente» instead of closing, both on manual close and on the automatic quiet close; it closes automatically after a longer silence (setting, default 24 h); when the customer writes, it goes back to open.
+- S4 (PEN-15687, Andrés, verbatim): «se puede apreciar una diferencia de 13 minutos apenas desde que la IA respondio hasta que el cliente volvio a contestar y la IA no reconocio la conversacion inicial haciendole preguntas que no tienen nada que ver con lo anterior.»
+  Root cause (#5470 → #5498): Nova moved the stage to «answered» while asking «¿Necesitas algo más de esta compra?»; that stage resolves the conversation instantly, so the customer's «Ok» 13 min later opened a new conversation without context. Data 7 days: 908 conversations closed instantly by an AI stage move, 515 (57 %) customers wrote again within 1 hour.
+  Decision: a stage move by Nova never resolves the conversation instantly; it stays open and the quiet close (S3 rules: 3 h, or «Esperando al cliente» + 24 h after a question) closes it.
+
+## Tasks
+- T1 · S1 · delegated (writer, parallel unit) · migration 0554 + _shared turn/engine/prompt · pending
+- T2 · S2 · delegated (writer, parallel unit) · migration 0555 · pending
+- T3 · S3, S4 · delegated (writer, parallel unit) · migration 0556 + web close action · pending
+
+## Log
+- L1 (10-dic, Pedro): «ok, pero esos 3 pedidos si los puedes solucionar en base a lo que es mejor, ya que en algunos si dicen algo puntual, o un cambio, o proponen algo, que podemos mejorar o decidir en base a lo mejor y a las conversaciones que se han tenido, analiza eso tambien,»
+- L2: route: three independent units with disjoint surfaces, launched together (writer trigger a).
+- L3 (10-dic): PEN-15687 analyzed; S4 added to T3 (same close logic).
