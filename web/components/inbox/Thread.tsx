@@ -68,7 +68,7 @@ interface ComposerImage {
   progress: number | null;
   failed: boolean;
 }
-import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel, handoffReasonLabel } from '@/lib/labels';
+import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, contactLabel, handoffReasonLabel, intentLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
 interface Props {
@@ -556,7 +556,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             <Vert v={conv.vertical} />
             {conv.intent ? (
               <span className="pill" style={{ height: 18 }}>
-                {conv.intent}
+                {intentLabel(conv.intent)}
               </span>
             ) : null}
             <span className={`pill ${conv.status === 'resolved' ? 'ok' : conv.status === 'pending' ? 'warn' : ''}`} style={{ height: 18 }}>

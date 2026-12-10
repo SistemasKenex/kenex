@@ -40,6 +40,7 @@ export const INTENTS = [
   "garantia.requisitos",
   "garantia.estado",
   "garantia.reclamo",
+  "garantia.servicio", // PEN-15676: parts and repairs outside the catalog → label «Repuestos y servicio»
   "info.tiendas",
   "info.horarios",
   "info.envios",
@@ -53,6 +54,7 @@ export const HANDOFF_REASONS = [
   "pide_persona",
   "enojo_reclamo",
   "garantia_reclamo",
+  "repuesto_o_servicio", // PEN-15676: Casio straps, batteries, cases, repairs and adjustments → the service team (garantías queue)
   "pago_no_reflejado",
   "cambio_o_cancelacion",
   "pedido_no_encontrado",

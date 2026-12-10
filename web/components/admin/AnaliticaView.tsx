@@ -12,7 +12,7 @@ import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
 import { fetchAnalytics } from '@/lib/data/admin';
 import { fmt, usd } from '@/lib/format';
-import { AI_OUTCOME_LABEL, brandLabel, CHANNEL_LABEL, handoffReasonLabel, VERTICAL_SHORT } from '@/lib/labels';
+import { AI_OUTCOME_LABEL, brandLabel, CHANNEL_LABEL, handoffReasonLabel, intentLabel, VERTICAL_SHORT } from '@/lib/labels';
 import type { AiOutcome, Analytics, AnalyticsAdvisor, AnalyticsDigest, AnalyticsKN, ChannelKind, KbGap, KbGapInsight, Vertical } from '@/lib/types';
 import { fetchDigestRecipients, fetchDigests, fetchKbGaps, fetchLastGapInsight, runDigest, runGapInsight, saveDigestRecipients } from '@/lib/data/analytics';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
@@ -89,26 +89,6 @@ const pct = (a: number, b: number) => (b > 0 ? (a / b) * 100 : null);
 const pctTxt = (v: number | null, d = 0) => (v == null ? '—' : `${fmt(v, d)} %`);
 const score = (v: number | null | undefined) => (v == null ? '—' : fmt(Number(v), 1));
 
-const INTENT_LABEL: Record<string, string> = {
-  'ventas.recomendacion': 'Recomendación de producto',
-  'ventas.precio': 'Precio',
-  'ventas.disponibilidad': 'Disponibilidad',
-  'ventas.compatibilidad': 'Compatibilidad',
-  'ventas.metodos_pago': 'Métodos de pago',
-  'ventas.mayor': 'Ventas al mayor',
-  'pedido.estado': 'Estado del pedido',
-  'pedido.factura': 'Factura del pedido',
-  'pedido.cambio': 'Cambio o cancelación',
-  'garantia.requisitos': 'Requisitos de garantía',
-  'garantia.estado': 'Estado de la garantía',
-  'garantia.reclamo': 'Reclamo de garantía',
-  'info.tiendas': 'Tiendas',
-  'info.horarios': 'Horarios',
-  'info.envios': 'Envíos',
-  'info.general': 'Información general',
-  otro: 'Otro o sin clasificar',
-};
-const intentLabel = (k: string) => INTENT_LABEL[k] ?? k.replace(/[._]/g, ' ');
 const verticalLabel = (k: string) => (k === 'sin_tema' ? 'Sin tema aún' : (VERTICAL_SHORT[k as Vertical] ?? k));
 const channelLabel = (k: string) => CHANNEL_LABEL[k as ChannelKind] ?? k;
 const DOW = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];

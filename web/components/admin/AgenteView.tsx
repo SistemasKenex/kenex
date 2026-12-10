@@ -9,7 +9,7 @@ import { useAsync, useKeyset } from '@/lib/hooks';
 import { fetchAiRuns, fetchInboxes, fetchSettings, fetchToolCalls, setCountryAi, setInboxAiMode, upsertSetting, type RunCursor } from '@/lib/data/admin';
 import { supabase } from '@/lib/supabase/client';
 import { dateTime, errMsg, fmt, usd } from '@/lib/format';
-import { AI_MODE_LABEL, AI_OUTCOME_LABEL, AI_OUTCOME_PILL } from '@/lib/labels';
+import { AI_MODE_LABEL, AI_OUTCOME_LABEL, AI_OUTCOME_PILL, intentLabel } from '@/lib/labels';
 import type { AiMode, AiOutcome, AiRun, ChannelKind, Inbox, Vertical } from '@/lib/types';
 
 const MODES: AiMode[] = ['off', 'shadow', 'auto'];
@@ -197,7 +197,7 @@ function Runs() {
                     {r.error ? <Icon name="alert" size="xs" className="bad" title={r.error} /> : null}
                   </td>
                   <td>{r.vertical ? <Vert v={r.vertical as Vertical} /> : <span className="faint">—</span>}</td>
-                  <td style={{ fontSize: 12.5 }}>{r.intent ?? '—'}</td>
+                  <td style={{ fontSize: 12.5 }}>{r.intent ? intentLabel(r.intent) : '—'}</td>
                   <td style={{ textAlign: 'right', fontSize: 12.5 }}>{fmt((r.tokens_in ?? 0) + (r.tokens_out ?? 0))}</td>
                   <td style={{ textAlign: 'right', fontSize: 12.5 }}>{r.cost_usd != null ? usd(r.cost_usd, 4) : '—'}</td>
                   <td style={{ textAlign: 'right', fontSize: 12.5 }}>{r.latency_ms != null ? `${fmt(r.latency_ms / 1000, 1)} s` : '—'}</td>

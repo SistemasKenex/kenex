@@ -88,6 +88,7 @@ export const HANDOFF_REASON_LABEL: Record<string, string> = {
   pide_persona: 'pide hablar con una persona',
   enojo_reclamo: 'reclamo o cliente molesto',
   garantia_reclamo: 'garantía',
+  repuesto_o_servicio: 'repuesto o servicio técnico',
   pago_no_reflejado: 'pago no reflejado',
   cambio_o_cancelacion: 'cambio o cancelación',
   pedido_no_encontrado: 'pedido no encontrado',
@@ -112,3 +113,26 @@ export function shortPersonName(full: string | null | undefined): string {
   if (!parts.length) return '…';
   return parts.length > 1 ? `${parts[0]} ${parts[1][0]}.` : parts[0];
 }
+
+/** What the customer asked, as Nova classified it (agent/types.ts INTENTS): readable everywhere it is shown. */
+export const INTENT_LABEL: Record<string, string> = {
+  'ventas.recomendacion': 'Recomendación de producto',
+  'ventas.precio': 'Precio',
+  'ventas.disponibilidad': 'Disponibilidad',
+  'ventas.compatibilidad': 'Compatibilidad',
+  'ventas.metodos_pago': 'Métodos de pago',
+  'ventas.mayor': 'Ventas al mayor',
+  'pedido.estado': 'Estado del pedido',
+  'pedido.factura': 'Factura del pedido',
+  'pedido.cambio': 'Cambio o cancelación',
+  'garantia.requisitos': 'Requisitos de garantía',
+  'garantia.estado': 'Estado de la garantía',
+  'garantia.reclamo': 'Reclamo de garantía',
+  'garantia.servicio': 'Repuestos y servicio técnico',
+  'info.tiendas': 'Tiendas',
+  'info.horarios': 'Horarios',
+  'info.envios': 'Envíos',
+  'info.general': 'Información general',
+  otro: 'Otro o sin clasificar',
+};
+export const intentLabel = (k: string | null | undefined): string => (k ? (INTENT_LABEL[k] ?? k.replace(/[._]/g, ' ')) : '');

@@ -1126,3 +1126,25 @@ Deno.test("statesAvailability: in stock yes, out of stock or already said no", (
   assertFalse(statesAvailability("El AURA está agotado por ahora."));
   assertFalse(statesAvailability(`Está disponible.\n\n${STOCK_CONFIRM_LINE}`));
 });
+
+Deno.test("PEN-15676: Casio parts and repairs are their own handoff reason, routed to the service team (garantías)", async () => {
+  const { HANDOFF_REASONS, INTENTS } = await import("./types.ts");
+  assert((HANDOFF_REASONS as readonly string[]).includes("repuesto_o_servicio"));
+  assert((INTENTS as readonly string[]).includes("garantia.servicio"));
+  const c = fakeClient([
+    toolUse("handoff_to_human", { reason: "repuesto_o_servicio", summary: "Foto de un Casio AE-1300WH con la correa rota: pide la correa de repuesto." }),
+    final({ text: "Te paso con el equipo de repuestos y servicio técnico; te escribirá por aquí.", vertical: "ventas", intent: "otro", stage: "ventas.advising", handoff: { needed: true, reason: "repuesto_o_servicio", summary: "x" } }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("[imagen]"), ports(), PROFILE);
+  assertEquals(r.handoff?.reason, "repuesto_o_servicio");
+  assertEquals(r.vertical, "garantias");
+  assertEquals(r.intent, "garantia.servicio", "the intent drives the «Repuestos y servicio» label even if the model left «otro»");
+  // without that handoff the intent never carries the label (seen 10-dic on a Cubitt sync question)
+  const c2 = fakeClient([final({ text: "Prueba desvincular y volver a vincular el reloj en Cubitt Pro.", vertical: "garantias", intent: "garantia.servicio", stage: "garantias.request", handoff: { needed: false, reason: "otro", summary: "" } })]);
+  const r2 = await new HaikuAgentEngine({ client: c2 }).runTurn(input("mi reloj no sincroniza"), ports(), PROFILE);
+  assertEquals(r2.intent, "garantia.requisitos");
+  const { buildSystem } = await import("./prompt.ts");
+  const casio = buildSystem({ brand: "casio", country: "VE" }, PROFILE).map((b) => b.text).join("\n");
+  assert(casio.includes("repuesto_o_servicio"), "the Casio prompt routes parts and repairs");
+  assert(/solo (manda|envía) una foto/i.test(casio), "photo-only messages are covered");
+});
