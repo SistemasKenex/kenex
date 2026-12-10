@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0543** (0440–0543 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0544** (0440–0544 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,12 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 10-dic, mañana: la agencia sale de la guía impresa (0544, publicado; agent-turn, webchat, meta-webhook, guardian y commerce-lookup redesplegados)
+
+- PEN-15630: SCU30087 se cambió a oficina Zoom (Puerta Maraven); logística imprimió guía ZOOM 1731199702, pero el campo «Agencia» de Odoo siguió en MRW. Nova dijo «MRW» y traspasó un cambio que ya estaba hecho, y el aviso automático de MRW salió con la guía de Zoom.
+- La lectura de la foto de la guía (`_shared/dispatch_label.ts`) ahora también da la transportadora (`dispatch_labels.carrier`). Las guías MRW NO traen «MRW» impreso (solo TRACKING + número): número MRW leído ⇒ MRW. Solo ZOOM/TEALCA/DOMESA impresos cambian la agencia de Nova (`agencyFromLabel`) o frenan el aviso (`labelIsNotMrw`, skip `guia_de_otra_agencia`). 810 etiquetas con número leído quedaron como MRW sin releer.
+- Probado en vivo: Nova responde «Va por ZOOM, con la guía 1731199702». Pendiente del lado de Kenex: corregir la agencia del despacho DSP/2026/13331 en Odoo.
 
 ### 10-dic, mañana: motivo de «No entregado» en WhatsApp (0543, publicado; meta-webhook redesplegado)
 
