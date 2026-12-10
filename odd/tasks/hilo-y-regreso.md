@@ -10,10 +10,11 @@ Objective: one thread per customer with a separator per case; a customer returni
   Decision: Nova's context includes what advisors told the customer in the customer's recent cases (setting `ai_recent_cases_days`, default 15; bounded size), with a prompt rule: do not contradict it; if order data (Odoo/Shopify/Cashea tools) contradicts what an advisor said, hand off with a new reason whose summary states the difference (the handoff summary is already written as a private note).
 
 ## Tasks
-- T1 · S1 · delegated (writer, parallel unit) · web thread + side panel · pending
-- T2 · S2 · delegated (writer, parallel unit) · migration 0557 + conversation lookup (meta.ts, wa_conversation.ts, webchat) · pending
-- T3 · S3 · delegated (writer, parallel unit) · migration 0558 + agent prompt/types/engine/guard · pending
+- T1 · S1 · delegated (writer, parallel unit) · web thread + side panel · done
+- T2 · S2 · delegated (writer, parallel unit) · migration 0557 + conversation lookup (meta.ts, wa_conversation.ts, webchat) · done
+- T3 · S3 · delegated (writer, parallel unit) · migration 0558 + agent prompt/types/engine/guard · done
 
 ## Log
 - L1 (10-dic, Andrés via PEN-15678, verbatim sections A, B3, B4, E above).
 - L2: route: three independent units, disjoint surfaces, launched together (writer trigger a).
+- L3 (10-dic): applied 0557-0559, deployed 11 functions, production 4a0c742. Found and fixed duplicate active conversations (0559). Security review after publish: fixed web chat phone-claim joining (0560) and session follow-through to WhatsApp (0561), anon 401 verified. Closed PEN-15679/15681/15685 and parent PEN-15678 (consolidated).

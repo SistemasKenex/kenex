@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0556** (0440–0556 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0561** (0440–0561 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 10-dic, tarde (4): hilo único, regreso al mismo caso, Nova lee el historial, duplicados y seguridad del chat web (0557–0561, publicado)
+- 0557 (PEN-15681): `motor_returning_conversation(contact, brand, country)` (setting `reopen_same_case_hours`, 24; incluye la regla 0492 de aviso de envío) usado por `meta.ts` antes de crear conversación; `motor_ingest` reabre y, si una persona ya había respondido y el último asesor no está, `kenex_meta.reopen_attended_case` asigna a otro de la cola (`assign_conversation(...,'new')`), nunca Nova; nadie libre → humano sin asignar en la cola.
+- 0558 (PEN-15685): `motor_recent_cases` en `motor_context.recent_cases` (setting `ai_recent_cases_days` 15; máx. 3 casos, misma marca, 2.500 caracteres de respuestas de asesores). Prompt: no contradecir; si Odoo/herramientas difieren → traspaso motivo `difiere_de_asesor` con ambas versiones en el resumen.
+- 0559 (PEN-15679): trigger `kenex_meta.one_active_conversation` (advisory lock por contacto+inbox; segundo activo → unique_violation; `_shared/active_conversation.ts` relee el ganador en meta.ts y wa_conversation.ts). Desde el 9-dic los mensajes simultáneos creaban duplicados (143 en dos días, hasta 7 por cliente); se unieron 23 grupos (mensajes y media al caso que conserva, duplicados resueltos sin encuesta, evento privado `merge_duplicates`).
+- 0560 y 0561 (revisión de seguridad tras publicar): el chat web ya no se une a un caso por un teléfono escrito a mano; el regreso al mismo caso solo en canales que prueban el número (nunca casos de chat web); `motor_webchat_poll` solo mensajes del canal web; `motor_recent_cases` vacío para chat web sin identidad ≥ 2; `webchat_sessions.revoked_at`: al pasar un caso a WhatsApp/Instagram se cortan sus sesiones web (30 cortadas). Resto conocido: `meta.ts` asocia un remitente de WhatsApp al contacto más antiguo con ese teléfono, aunque el teléfono haya sido escrito en el chat web (ya sin acceso de lectura).
+- Web (PEN-15679): hilo continuo por cliente con separador por caso (número, fecha, motivo, asesor, estado; «Caso actual»), carga automática al subir, panel «Casos de este cliente» que salta dentro del hilo; `fetchContactCases` reemplaza `fetchPastConversations`.
+- PEN-15678 cerrado con mensaje consolidado (sus 7 hijos resueltos). Feature doc: `odd/tasks/hilo-y-regreso.md`.
 
 ### 10-dic, tarde (3): casos tras el traspaso (0554–0556, publicado)
 - 0554 (PEN-15680/15682): mientras el caso espera la primera respuesta del asesor (`handled_by='human'`, `human_replied_at` null) Nova no llama al modelo: `turn.ts` modo espera (`agent/wait_mode.ts`) → solo nota privada `wait_note` con datos nuevos (pedido, comprobante, foto; agrupada 10 min) y, fuera de horario, un aviso por periodo cerrado. `motor_save_turn` silencia un turno normal guardado cuando el caso ya espera (flag `waiting_for_human_silenced`). Trigger `kenex_meta.notify_assignment`: UN aviso «Tu caso ya lo tiene X; te escribirá por aquí» por traspaso (no por reasignación), whatsapp/instagram/webchat, no en shadow/off. `app.ai_active` sin cambios («Devolver a la IA» igual).
