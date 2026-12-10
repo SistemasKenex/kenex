@@ -18,9 +18,9 @@ interface Props {
   canChange: boolean;
   busy: boolean;
   onPick: (userId: string | null, name: string | null) => void;
-  /** 0502: «Pasar a <otra marca>» (the advisor who holds it or a supervisor) */
+  /** 0502/0546: «Pasar a <otra marca>», to a person of that team or to its round robin (the advisor who holds it or a supervisor) */
   otherBrand?: { key: string; name: string } | null;
-  onBrand?: (brand: string) => void;
+  onBrand?: (brand: string, userId: string | null, name: string | null) => void;
 }
 
 export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine, canChange, busy, onPick, otherBrand, onBrand }: Props) {
@@ -28,6 +28,9 @@ export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine,
   const [list, setList] = useState<TransferTarget[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  // second step of «Pasar a <otra marca>»: the menu lists that brand's team (Kenex, PEN-15671)
+  const [brandView, setBrandView] = useState(false);
+  const otherKey = otherBrand?.key ?? null; // a stable value: the parent builds a new object on every render
   const wrap = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -39,13 +42,19 @@ export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine,
     let alive = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset before the fetch of this opening
     setErr(null);
-    fetchTransferTargets(conversationId)
+    setList(null);
+    setQ('');
+    fetchTransferTargets(conversationId, brandView && otherKey ? otherKey : undefined)
       .then((r) => alive && setList(r))
       .catch((e) => alive && setErr(errMsg(e)));
     return () => {
       alive = false;
     };
-  }, [open, conversationId]);
+  }, [open, conversationId, brandView, otherKey]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- every opening starts at the first step
+    if (!open) setBrandView(false);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -86,7 +95,8 @@ export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine,
     setOpen(false);
     setQ('');
     btn.current?.focus();
-    if (id !== assigneeId) onPick(id, name);
+    if (brandView && otherBrand && onBrand) onBrand(otherBrand.key, id, name);
+    else if (id !== assigneeId) onPick(id, name);
   };
   const shown = (list ?? []).filter((t) => !q || norm(t.full_name).includes(norm(q)));
   // connected first, then by name; the current one stays where it falls (marked)
@@ -111,7 +121,14 @@ export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine,
       </button>
       {open ? (
         <div className="stmenu asgmenu" role="menu" aria-label="Asignar a" ref={menu}>
-          <div className="hd">{assigneeId ? 'Pasar a otro asesor' : 'Asignar a'}</div>
+          {brandView && otherBrand ? (
+            <button type="button" role="menuitem" className="hd hd-back" onClick={() => setBrandView(false)} aria-label="Volver">
+              <Icon name="right" size="xs" />
+              Pasar a alguien de {otherBrand.name}
+            </button>
+          ) : (
+            <div className="hd">{assigneeId ? 'Pasar a otro asesor' : 'Asignar a'}</div>
+          )}
           {(list?.length ?? 0) > 8 ? (
             <input className="inp" style={{ height: 30, fontSize: 12.5, margin: '0 4px 6px', width: 'calc(100% - 8px)' }} placeholder="Buscar asesor…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Buscar asesor" />
           ) : null}
@@ -130,13 +147,22 @@ export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine,
                       · {t.absent ? 'ausente' : avail ? 'conectado' : 'desconectado'} · {fmt(t.open_count)} abiertas
                     </span>
                   </span>
-                  {t.is_current ? <Icon name="check" size="xs" /> : null}
+                  {t.is_current && !brandView ? <Icon name="check" size="xs" /> : null}
                 </button>
               );
             })}
             {list && !shown.length ? <div className="faint" style={{ padding: '6px 8px', fontSize: 12.5 }}>Nadie coincide.</div> : null}
           </div>
-          {assigneeId ? (
+          {brandView && otherBrand ? (
+            <>
+              <div className="sep" role="separator" />
+              <button type="button" role="menuitem" onClick={() => pick(null, null)} title={`Sin elegir a nadie: el reparto de ${otherBrand.name} la asigna a quien siga`}>
+                <Icon name="inbox" size="xs" />
+                <span className="lb">Al reparto de {otherBrand.name}</span>
+              </button>
+            </>
+          ) : null}
+          {assigneeId && !brandView ? (
             <>
               <div className="sep" role="separator" />
               <button type="button" role="menuitem" onClick={() => pick(null, null)} title="Queda sin asesor; el reparto automático la asigna a quien siga">
@@ -145,17 +171,18 @@ export function AssigneePicker({ conversationId, assigneeId, assigneeName, mine,
               </button>
             </>
           ) : null}
-          {otherBrand && onBrand ? (
+          {otherBrand && onBrand && !brandView ? (
             <>
               <div className="sep" role="separator" />
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => (setOpen(false), onBrand(otherBrand.key))}
-                title={`Es de ${otherBrand.name}: sale de tus conversaciones y el reparto de ${otherBrand.name} la asigna`}
+                onClick={() => setBrandView(true)}
+                title={`Es de ${otherBrand.name}: elige a quién de ${otherBrand.name} se la pasas, o déjala al reparto`}
               >
                 <Icon name="swap" size="xs" />
-                <span className="lb">Pasar a {otherBrand.name}</span>
+                <span className="lb">Pasar a {otherBrand.name}…</span>
+                <Icon name="right" size="xs" />
               </button>
             </>
           ) : null}
