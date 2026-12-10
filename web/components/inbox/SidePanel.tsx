@@ -4,6 +4,7 @@ import { Icon } from '../Icon';
 import { useRef, useState } from 'react';
 import { Chan, ErrorState, Loading, useToast } from '../ui';
 import { CartBlock } from './CartBlock';
+import { gotoCase } from './Thread';
 import { OrderLinker } from './OrderLinker';
 import { TemplateVarsTab } from './TemplateVarsTab';
 import { WarehouseBlock } from '../almacen/WarehouseBlock';
@@ -12,10 +13,10 @@ import { ContactCard, ConversationLabelsEditor, ConversationMetaEditor, MemoryBl
 import { LabelChip, useLabelDefs } from '../LabelChip';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
-import { fetchContactPanel, fetchOrders, unlinkOdooOrder } from '@/lib/data/conversations';
+import { fetchContactCases, fetchContactPanel, fetchOrders, unlinkOdooOrder } from '@/lib/data/conversations';
 import { fetchProductsByRefs } from '@/lib/data/admin';
 import { errMsg, shortTime, usd } from '@/lib/format';
-import { STATUS_LABEL, intentLabel } from '@/lib/labels';
+import { STATUS_LABEL, caseMotive } from '@/lib/labels';
 import type { CommerceOrder, ConversationListItem } from '@/lib/types';
 
 const MATCHED_BY: Record<string, string> = {
@@ -51,7 +52,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
   };
   const contactId = conv.contact_id;
   const forceOrders = useRef(false);
-  const panel = useAsync(() => fetchContactPanel(contactId!, conv.id), [contactId, conv.id], null, !!contactId);
+  const panel = useAsync(() => fetchContactPanel(contactId!), [contactId, conv.id], null, !!contactId);
   const orders = useAsync(
     () => {
       const force = forceOrders.current;
@@ -62,6 +63,9 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
     [],
     !!contactId,
   );
+  // current case first, then the others (newest first); clicking one scrolls the thread there (PEN-15679)
+  const cases = useAsync(() => fetchContactCases(contactId!), [contactId, conv.id], [], !!contactId);
+  const caseList = [...(cases.data ?? []).filter((x) => x.id === conv.id), ...(cases.data ?? []).filter((x) => x.id !== conv.id)];
   const reloadOrders = () => {
     forceOrders.current = true;
     orders.reload();
@@ -371,23 +375,36 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
 
           <div className="sb">
             <div className="sb-h">
-              <span className="eyebrow">Conversaciones anteriores</span>
+              <span className="eyebrow">Casos de este cliente</span>
             </div>
-            {panel.data?.previous.length ? (
-              panel.data.previous.map((p) => (
-                <a className="idn" key={p.id} href={`/inbox?c=${p.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>
-                  <Chan kind={p.channel_kind} />
-                  <span className="ell" style={{ flex: 1 }}>
-                    #{p.number} · {p.intent ? intentLabel(p.intent) : (p.summary ?? STATUS_LABEL[p.status])}
-                  </span>
-                  <span className="faint" style={{ fontSize: 11.5 }}>
-                    {shortTime(p.last_message_at)}
-                  </span>
-                </a>
-              ))
+            {caseList.length > 1 || (caseList.length === 1 && caseList[0].id !== conv.id) ? (
+              caseList.map((p) => {
+                const isCur = p.id === conv.id;
+                const st = isCur ? conv.status : p.status;
+                return (
+                  <div className={`case-row${isCur ? ' cur' : ''}`} key={p.id}>
+                    <button type="button" className="idn case-go" onClick={() => gotoCase(p.id)} aria-current={isCur ? 'true' : undefined} title={isCur ? 'Ir al caso actual' : 'Ver este caso en el chat'}>
+                      <Chan kind={p.channel_kind} />
+                      <span className="case-main">
+                        <span className="ell">
+                          {isCur ? 'Caso actual' : 'Caso'} #{p.number} · {caseMotive(isCur ? { ...p, intent: conv.intent, summary: conv.summary } : p)}
+                        </span>
+                        <span className="faint case-sub">
+                          {shortTime(p.created_at)} · {STATUS_LABEL[st] ?? st}
+                        </span>
+                      </span>
+                    </button>
+                    {!isCur && p.status !== 'resolved' ? (
+                      <a className="case-open" href={`/inbox?c=${p.id}`} title="Abrir este caso para atenderlo (asignar, cerrar...)">
+                        Abrir este caso
+                      </a>
+                    ) : null}
+                  </div>
+                );
+              })
             ) : (
               <div className="faint" style={{ fontSize: 12.5 }}>
-                Es su primera conversación.
+                Es su primer caso.
               </div>
             )}
           </div>

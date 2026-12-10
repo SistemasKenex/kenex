@@ -89,6 +89,7 @@ export const HANDOFF_REASON_LABEL: Record<string, string> = {
   enojo_reclamo: 'reclamo o cliente molesto',
   garantia_reclamo: 'garantía',
   repuesto_o_servicio: 'repuesto o servicio técnico',
+  difiere_de_asesor: 'difiere de lo que dijo un asesor',
   pago_no_reflejado: 'pago no reflejado',
   cambio_o_cancelacion: 'cambio o cancelación',
   pedido_no_encontrado: 'pedido no encontrado',
@@ -106,6 +107,9 @@ export const HANDOFF_REASON_LABEL: Record<string, string> = {
   otro: 'otro',
 };
 export const handoffReasonLabel = (r: string | null | undefined): string => (r ? (HANDOFF_REASON_LABEL[r] ?? r.replace(/_/g, ' ')) : '');
+/** Short «why» of a case for the thread separator and the case list: the topic, else why Nova handed it over, else its summary. */
+export const caseMotive = (c: { intent: string | null; handoff_reason: string | null; summary: string | null }): string =>
+  intentLabel(c.intent) || handoffReasonLabel(c.handoff_reason) || (c.summary ?? '').trim() || 'Sin motivo';
 
 /** "Andrea Pérez" → "Andrea P." for tight spots (inbox rows, board cards). */
 export function shortPersonName(full: string | null | undefined): string {
