@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0546** (0440–0546 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0547** (0440–0547 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -10,9 +10,10 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### 10-dic, mediodía: «Más vendidos» y pasar a la otra marca con asesor (0545–0546, publicado)
+### 10-dic, mediodía: «Más vendidos» y pasar a la otra marca con asesor (0545–0547, publicado)
 - 0545: `orders_top_products(country, days 1..30, brand)` (guard pedidos/almacén view) alimenta la tarjeta «Más vendidos» de Pedidos (top 10, por día, stock ONLINE/total, días que alcanza). `kenex_meta.product_label/product_image`; el backfill de líneas ahora cubre pedidos `sale` enviados/entregados de 35 días (cron `kenex-order-lines-backfill` cada 3 min). `orders_stock_alerts` devuelve `name`.
 - 0546: `conversation_transfer_targets(conv, p_brand)` lista el equipo de la otra marca; `conversation_change_brand(conv, brand, p_user_id)` cambia marca y asigna a esa persona (validada) en un paso. UI: «Pasar a <marca>…» en el selector de asesor. El canal no cambia (responde por el número original).
+- 0547: `conversation_change_brand` exige `brand_ok` de la marca actual para quien asigna sin tenerla (paridad con targets).
 
 ### 10-dic, mañana: la agencia sale de la guía impresa (0544, publicado; agent-turn, webchat, meta-webhook, guardian y commerce-lookup redesplegados)
 
