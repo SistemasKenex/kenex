@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0553** (0440–0553 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 10-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0556** (0440–0556 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 10-dic, tarde (3): casos tras el traspaso (0554–0556, publicado)
+- 0554 (PEN-15680/15682): mientras el caso espera la primera respuesta del asesor (`handled_by='human'`, `human_replied_at` null) Nova no llama al modelo: `turn.ts` modo espera (`agent/wait_mode.ts`) → solo nota privada `wait_note` con datos nuevos (pedido, comprobante, foto; agrupada 10 min) y, fuera de horario, un aviso por periodo cerrado. `motor_save_turn` silencia un turno normal guardado cuando el caso ya espera (flag `waiting_for_human_silenced`). Trigger `kenex_meta.notify_assignment`: UN aviso «Tu caso ya lo tiene X; te escribirá por aquí» por traspaso (no por reasignación), whatsapp/instagram/webchat, no en shadow/off. `app.ai_active` sin cambios («Devolver a la IA» igual).
+- 0555 (PEN-15683): `kenex_meta.sla_reassign_sweep` (cron `kenex-sla-reassign`, cada minuto; setting `sla_reassign` {enabled, factor 2, max_per_case 2}): sin primera respuesta del asesor en 2× SLA de la cola (30 min) → otro asesor elegible de la cola con `assign_conversation(...,'reassign_idle')`, marca `detail.sla_reassign`. Solo `status='open'`, nunca a Nova, respeta `max_concurrent`. Primera pasada movió 18.
+- 0556 (PEN-15684/15687): `status='pending'` = «Esperando al cliente». `kenex_meta.is_question` / `last_public_is_question` (una sola regla). `close_conversation(..., p_force)` devuelve `{waiting, hours}`; mover a etapa de cierre por una persona con pregunta sin responder → pending (`sync_status_with_stage`). Movimiento de etapa de Nova ya NO resuelve al instante (antes 908 cierres/semana y 57 % volvía en <1 h a un chat nuevo sin contexto); `close_quiet_sweep` cierra a 3 h o, con pregunta, pending + 24 h (`waiting_customer_close_hours`). `motor_ingest` reabre pending. CSAT solo al resolver de verdad.
+- Web: modal «Esperando al cliente» con «Cerrar de todas formas»; cierre masivo cuenta los que quedan esperando; respuestas rápidas sin «{nombre}» suelto y no se envían con variables sin llenar; encabezado del chat envuelve las acciones en columna angosta (container query).
+- Feature doc: `odd/tasks/casos-tras-traspaso.md`. Quedan de PEN-15678: 15679 (hilo único), 15681 (vuelve en 24 h al mismo asesor), 15685 (Nova lee respuestas de asesores).
 
 ### 10-dic, tarde (2): buscar producto en todo, repuestos al servicio técnico (0551–0553, publicado)
 - 0551 (PEN-15673 reabierto): un solo buscador de producto compartido (`app.product_search_codes/_orders/_hit`) para la caja de Pedidos y ⌘K (`search_orders` ahora encuentra «por producto»). En ⌘K un producto lleva a Catálogo solo con permiso; si no, a Pedidos con ese producto, y la base de conocimiento solo aparece con permiso (Delia: rol sin Catálogo veía «error»).

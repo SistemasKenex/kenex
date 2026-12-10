@@ -13,11 +13,12 @@ Objective: Nova stays quiet once a case is with an advisor (single notice), slow
   Decision: a stage move by Nova never resolves the conversation instantly; it stays open and the quiet close (S3 rules: 3 h, or «Esperando al cliente» + 24 h after a question) closes it.
 
 ## Tasks
-- T1 · S1 · delegated (writer, parallel unit) · migration 0554 + _shared turn/engine/prompt · pending
-- T2 · S2 · delegated (writer, parallel unit) · migration 0555 · pending
-- T3 · S3, S4 · delegated (writer, parallel unit) · migration 0556 + web close action · pending
+- T1 · S1 · delegated · done · a5630ac, 2b(wait-note regex) · live test OK
+- T2 · S2 · delegated · done · c3a51e6
+- T3 · S3, S4 · delegated · done · eec31ce + bd1597e
 
 ## Log
 - L1 (10-dic, Pedro): «ok, pero esos 3 pedidos si los puedes solucionar en base a lo que es mejor, ya que en algunos si dicen algo puntual, o un cambio, o proponen algo, que podemos mejorar o decidir en base a lo mejor y a las conversaciones que se han tenido, analiza eso tambien,»
 - L2: route: three independent units with disjoint surfaces, launched together (writer trigger a).
 - L3 (10-dic): PEN-15687 analyzed; S4 added to T3 (same close logic).
+- L4 (10-dic): independent verify found 2 blockers (S2 took pending cases; header stage move bypassed the question rule) + notice repeated per reassignment; fixed and rechecked in rollback. Applied 0554–0556, deployed, live Nova test OK, production bd1597e. Closed PEN-15680/15682/15683/15684/15687.
