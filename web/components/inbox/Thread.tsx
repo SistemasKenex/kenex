@@ -13,6 +13,7 @@ import {
   fetchLatestHandoff,
   fetchMediaFor,
   fetchMessages,
+  fetchPastConversations,
   fetchNewerMessages,
   moveStage,
   reassignConversation,
@@ -88,6 +89,11 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const [cursor, setCursor] = useState<MsgCursor | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // Once this conversation has no older messages, «Ver mensajes anteriores» goes on with the contact's earlier
+  // conversations, one page at a time (PEN-15662): `pastIdx` = the one being paged, `pastCursor` = its oldest loaded.
+  const past = useAsync(() => (conv.contact_id ? fetchPastConversations(conv.contact_id, conv.id, conv.created_at) : Promise.resolve([])), [conv.id], []);
+  const [pastIdx, setPastIdx] = useState(0);
+  const [pastCursor, setPastCursor] = useState<MsgCursor | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'reply' | 'note'>('reply');
   const [text, setText] = useState('');
@@ -239,16 +245,24 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     if (el && stickBottom.current) el.scrollTop = el.scrollHeight;
   }, [msgs]);
 
+  const nextPast = cursor ? null : past.data?.[pastIdx] ?? null;
   const loadOlder = async () => {
-    if (!cursor || loadingOlder) return;
+    if ((!cursor && !nextPast) || loadingOlder) return;
     const el = scroller.current;
     const prevH = el?.scrollHeight ?? 0;
     setLoadingOlder(true);
     stickBottom.current = false;
     try {
-      const p = await fetchMessages(conv.id, cursor);
+      const prevConv = cursor ? null : past.data?.[pastIdx];
+      if (!cursor && !prevConv) return;
+      const p = await fetchMessages(prevConv ? prevConv.id : conv.id, prevConv ? pastCursor : cursor);
       setMsgs((x) => [...p.rows, ...x]);
-      setCursor(p.next);
+      if (!prevConv) setCursor(p.next);
+      else if (p.next) setPastCursor(p.next);
+      else {
+        setPastIdx((i) => i + 1);
+        setPastCursor(null);
+      }
       addMedia(p.rows);
       requestAnimationFrame(() => {
         if (el) el.scrollTop = el.scrollHeight - prevH;
@@ -450,12 +464,20 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const qr = useQuickReplies({ conv, text, setText, taRef: ta, enabled: canWrite && !dictating, onTemplate: canTemplate && mode === 'reply' ? (id) => (setTplPick(id), setTplOpen(true)) : undefined });
 
   // Day separators
-  const items: ({ day: string } | { chan: string } | { m: Message })[] = [];
+  const items: ({ day: string } | { chan: string } | { conv: string } | { m: Message })[] = [];
   let lastDay = '';
+  let lastConv = '';
   // 0507: when the customer moved between channels, a line marks where each stretch starts
   const multiChan = new Set(msgs.map((m) => m.channel_kind).filter(Boolean)).size > 1;
   let lastChan = '';
   for (const m of msgs) {
+    if (m.conversation_id !== lastConv) {
+      const pc = past.data?.find((x) => x.id === m.conversation_id);
+      if (pc) items.push({ conv: `Conversación anterior #${pc.number} · ${STATUS_LABEL[pc.status] ?? pc.status}` });
+      else if (lastConv) items.push({ conv: `Esta conversación #${conv.number}` });
+      lastConv = m.conversation_id;
+      lastDay = '';
+    }
     const d = dateLabel(m.created_at);
     if (d !== lastDay) {
       items.push({ day: d });
@@ -688,10 +710,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{handoff.data.summary}</div>
             </details>
           ) : null}
-          {cursor ? (
+          {cursor || nextPast ? (
             <div className="older">
               <button className="btn xs ghost" onClick={loadOlder} disabled={loadingOlder}>
-                {loadingOlder ? 'Cargando…' : 'Ver mensajes anteriores'}
+                {loadingOlder
+                  ? 'Cargando…'
+                  : cursor || pastCursor
+                    ? 'Ver mensajes anteriores'
+                    : `Ver conversación anterior #${nextPast!.number} · ${dateLabel(nextPast!.created_at)}`}
               </button>
             </div>
           ) : null}
@@ -702,6 +728,12 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             'day' in x ? (
               <div className="day" key={`d${i}`}>
                 <span>{x.day}</span>
+              </div>
+            ) : 'conv' in x ? (
+              <div className="day conv-sep" key={`v${i}`}>
+                <span>
+                  <Icon name="history" size="xs" /> {x.conv}
+                </span>
               </div>
             ) : 'chan' in x ? (
               <div className="day chan" key={`c${i}`}>

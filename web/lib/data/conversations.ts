@@ -137,6 +137,21 @@ export async function fetchMessages(conversationId: string, cursor: MsgCursor | 
   const oldest = desc[desc.length - 1];
   return { rows: desc.slice().reverse(), next: desc.length === MSG_PAGE && oldest ? { ts: oldest.created_at, id: oldest.id } : null };
 }
+export type PastConversation = Pick<Conversation, 'id' | 'number' | 'status' | 'created_at'>;
+/** The contact's earlier conversations this person can see (RLS), newest first: the thread keeps paging into them when
+ *  the customer comes back after a closed chat (Kenex, PEN-15662). */
+export async function fetchPastConversations(contactId: string, currentId: string, beforeIso: string): Promise<PastConversation[]> {
+  const { data, error } = await supabase()
+    .from('conversations')
+    .select('id, number, status, created_at')
+    .eq('contact_id', contactId)
+    .neq('id', currentId)
+    .lt('created_at', beforeIso)
+    .order('created_at', { ascending: false })
+    .limit(30);
+  if (error) throw error;
+  return (data ?? []) as PastConversation[];
+}
 /** Messages at or after `sinceIso` (catch-up when the conversation row changes; messages is partitioned and Realtime
  *  postgres_changes does not deliver partitioned tables, see docs/CAMBIOS-CONTRATO.md · Admin). */
 export async function fetchNewerMessages(conversationId: string, sinceIso: string): Promise<Message[]> {

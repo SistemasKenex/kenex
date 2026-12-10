@@ -1,7 +1,7 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
 import { ConvLabels, useLabelDefs } from '../LabelChip';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, BrandTag, Chan, Empty, ErrorState, LoadMore, SkeletonRows } from '../ui';
 import { AssigneeChip } from '../AssigneeChip';
@@ -92,6 +92,8 @@ export function InboxView() {
   const dq = useDebounced(q.trim(), 350);
   const [sel, setSel] = useState<string | null>(params.get('c'));
   const [selConv, setSelConv] = useState<ConversationListItem | null>(null);
+  // deep link to a conversation this person cannot see (other brand, funnel or label) or that no longer exists
+  const [selDenied, setSelDenied] = useState<string | null>(null);
   // Select several conversations to delete their whole leads (admin, 0436)
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -209,7 +211,11 @@ export function InboxView() {
     if (!sel || fromList || s.status !== 'ready') return;
     let live = true;
     fetchConversation(sel)
-      .then((c) => live && setSelConv(c))
+      .then((c) => {
+        if (!live) return;
+        setSelConv(c);
+        setSelDenied(c ? null : sel);
+      })
       .catch(() => live && setSelConv(null));
     return () => {
       live = false;
@@ -240,6 +246,34 @@ export function InboxView() {
     setSelConv((c) => (c && c.id === row.id ? { ...c, ...row, contact: row.contact ?? c.contact } : c));
     reloadCounts();
   };
+
+  // The list stays where the advisor left it when rows move (their own reply sends the chat to the top, realtime
+  // adds or removes rows): the first visible row other than the open one keeps its place (Kenex, PEN-15663). At the
+  // very top nothing is pinned, so new chats show up.
+  const convsRef = useRef<HTMLDivElement>(null);
+  const listAnchor = useRef<{ id: string; top: number } | null>(null);
+  const captureListAnchor = () => {
+    const box = convsRef.current;
+    listAnchor.current = null;
+    if (!box || box.scrollTop <= 0) return;
+    const boxTop = box.getBoundingClientRect().top;
+    for (const row of box.querySelectorAll<HTMLElement>('[data-conv]')) {
+      const r = row.getBoundingClientRect();
+      if (row.dataset.conv === sel || r.bottom <= boxTop) continue;
+      listAnchor.current = { id: row.dataset.conv!, top: r.top - boxTop };
+      return;
+    }
+  };
+  useLayoutEffect(() => {
+    const box = convsRef.current;
+    const a = listAnchor.current;
+    if (box && a) {
+      const row = box.querySelector<HTMLElement>(`[data-conv="${a.id}"]`);
+      if (row) box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - a.top;
+    }
+    captureListAnchor();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-pin only when the rows change
+  }, [list.items]);
 
   const itemsRef = useRef(list.items);
   useEffect(() => {
@@ -657,7 +691,7 @@ export function InboxView() {
             )}
           </div>
         )}
-        <div className="convs" role="list">
+        <div className="convs" role="list" ref={convsRef} onScroll={captureListAnchor}>
           {list.error ? <ErrorState error={`No se pudieron cargar las conversaciones: ${list.error}`} onRetry={list.reload} /> : null}
           {(list.loading || searching) && !list.items.length ? <SkeletonRows n={7} /> : null}
           {!list.loading && !searching && !list.error && !list.items.length ? (
@@ -678,6 +712,7 @@ export function InboxView() {
               // a link, so right click → «Abrir en pestaña nueva» and Ctrl/⌘/middle click open the chat in another tab (msg 5077)
               <a
                 key={c.id}
+                data-conv={c.id}
                 href={`/inbox?c=${c.id}`}
                 // shaded when the customer wrote last (waits for a reply); no shade once an advisor or Nova answered (8-dic)
                 className={`cv ${sel === c.id && !picking ? 'on' : ''} ${awaiting ? 'await' : ''} ${c.last_message_direction === 'in' ? 'client-last' : ''} ${picking && picked.has(c.id) ? 'picked' : ''}`}
@@ -751,9 +786,15 @@ export function InboxView() {
           <Thread key={selected.id} conv={selected} stages={stageList} onChanged={patchSelected} onBack={backToList} onOpenSide={() => setSheet(true)} />
         ) : (
           <div className="thread-empty">
-            <Empty icon="msg" title={list.loading ? 'Cargando…' : 'Elige una conversación'}>
-              {list.loading ? null : 'Selecciona una conversación de la lista para ver el hilo, responder o dejar notas internas.'}
-            </Empty>
+            {sel && selDenied === sel ? (
+              <Empty icon="shield" title="No puedes ver esta conversación">
+                Está fuera de tu alcance (otra marca, embudo o etiqueta, como Cashea) o ya no existe. Si deberías verla, pide a un administrador que revise tus permisos en Equipo.
+              </Empty>
+            ) : (
+              <Empty icon="msg" title={list.loading ? 'Cargando…' : 'Elige una conversación'}>
+                {list.loading ? null : 'Selecciona una conversación de la lista para ver el hilo, responder o dejar notas internas.'}
+              </Empty>
+            )}
           </div>
         )}
       </section>
