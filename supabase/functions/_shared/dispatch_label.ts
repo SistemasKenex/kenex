@@ -26,6 +26,23 @@ interface LabelRow {
   bytes: number | null;
   tracking_number: string | null;
   ocr_status: "none" | "ok" | "unreadable" | "error";
+  carrier: string | null;
+  carrier_checked: boolean;
+}
+
+/** Carriers a label can show (PEN-15630). MRW labels print no «MRW», only «TRACKING» and the number: a label whose MRW
+ *  number was read is MRW. OTRA: another name printed; null: not known. Only a NAMED other carrier (ZOOM, TEALCA, DOMESA)
+ *  ever overrides Odoo or holds the MRW notice. */
+export const LABEL_CARRIERS = ["MRW", "ZOOM", "TEALCA", "DOMESA", "OTRA"] as const;
+
+/** Carrier of a label read: MRW when its number was read top and bottom; otherwise the name printed on it. */
+export function carrierOf(top: unknown, bottom: unknown, printed: unknown): string | null {
+  return agreedTrackingNumber(top, bottom) ? "MRW" : normalizeCarrier(printed);
+}
+
+export function normalizeCarrier(v: unknown): string | null {
+  const c = String(v ?? "").trim().toUpperCase();
+  return (LABEL_CARRIERS as readonly string[]).includes(c) ? c : null;
 }
 
 function imageMime(b: Uint8Array): "image/png" | "image/jpeg" | null {
@@ -56,7 +73,9 @@ async function readTrackingNumber(bytes: Uint8Array, mime: "image/png" | "image/
         {
           type: "text",
           text: "Esta es una guía térmica de envío. Copia el número que sigue a la palabra TRACKING en la parte de arriba " +
-            "y el que sigue a TRACKING en la parte de abajo. Si alguno no aparece o no se lee con seguridad, deja ese campo vacío.",
+            "y el que sigue a TRACKING en la parte de abajo. Si alguno no aparece o no se lee con seguridad, deja ese campo vacío. " +
+            "En transportadora pon ZOOM, TEALCA o DOMESA solo si ese nombre está impreso en la guía; MRW si la guía trae " +
+            "la palabra TRACKING con su número; OTRA si está impreso el nombre de otra empresa de envíos; vacío si no se sabe.",
         },
       ],
     }],
@@ -67,8 +86,8 @@ async function readTrackingNumber(bytes: Uint8Array, mime: "image/png" | "image/
         schema: {
           type: "object",
           additionalProperties: false,
-          required: ["tracking_arriba", "tracking_abajo"],
-          properties: { tracking_arriba: { type: "string" }, tracking_abajo: { type: "string" } },
+          required: ["tracking_arriba", "tracking_abajo", "transportadora"],
+          properties: { tracking_arriba: { type: "string" }, tracking_abajo: { type: "string" }, transportadora: { type: "string" } },
         },
       },
     },
@@ -78,17 +97,21 @@ async function readTrackingNumber(bytes: Uint8Array, mime: "image/png" | "image/
   try {
     out = JSON.parse(text);
   } catch { /* unreadable */ }
-  return { number: agreedTrackingNumber(out.tracking_arriba, out.tracking_abajo), cost: callCostUsd(OCR_MODEL, resp.usage) };
+  return {
+    number: agreedTrackingNumber(out.tracking_arriba, out.tracking_abajo),
+    carrier: carrierOf(out.tracking_arriba, out.tracking_abajo, out.transportadora),
+    cost: callCostUsd(OCR_MODEL, resp.usage),
+  };
 }
 
 export class DispatchLabels implements LabelPort {
   constructor(private commerce: Pick<OdooCommerce, "dispatchLabelImage">, private country: string) {}
 
   /** Cached row for this label upload; downloads it from Odoo (and stores the master copy) when missing or stale. */
-  async ensure(d: { id: number; labelAtUtc: string }, opts: { needNumber: boolean }): Promise<LabelRow | null> {
+  async ensure(d: { id: number; labelAtUtc: string }, opts: { needNumber: boolean; needCarrier?: boolean }): Promise<LabelRow | null> {
     const db = serviceClient();
     const { data: cached } = await db.from("dispatch_labels")
-      .select("dispatch_id,country,label_at,storage_path,bytes,tracking_number,ocr_status").eq("dispatch_id", d.id).maybeSingle();
+      .select("dispatch_id,country,label_at,storage_path,bytes,tracking_number,ocr_status,carrier,carrier_checked").eq("dispatch_id", d.id).maybeSingle();
     let row = cached as LabelRow | null;
     let bytes: Uint8Array<ArrayBuffer> | null = null;
     if (!row || Date.parse(row.label_at) !== Date.parse(d.labelAtUtc)) {
@@ -98,16 +121,20 @@ export class DispatchLabels implements LabelPort {
       const path = `labels/${this.country}/${d.id}-${Math.floor(Date.parse(d.labelAtUtc) / 1000)}.${mime === "image/png" ? "png" : "jpg"}`;
       const { error: ue } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: true });
       if (ue) throw new Error(`label upload: ${ue.message}`);
-      row = { dispatch_id: d.id, country: this.country, label_at: d.labelAtUtc, storage_path: path, bytes: bytes.length, tracking_number: null, ocr_status: "none" };
+      row = { dispatch_id: d.id, country: this.country, label_at: d.labelAtUtc, storage_path: path, bytes: bytes.length, tracking_number: null, ocr_status: "none", carrier: null, carrier_checked: false };
       const { error: ie } = await db.from("dispatch_labels").upsert({ ...row, ocr_model: null, ocr_cost_usd: 0, updated_at: new Date().toISOString() });
       if (ie) throw new Error(`label row: ${ie.message}`);
     }
-    if (opts.needNumber && row.ocr_status === "none") {
+    // one OCR call reads both; a label read before 0544 is read again only for its carrier
+    if ((opts.needNumber && row.ocr_status === "none") || (opts.needCarrier && !row.carrier_checked)) {
       bytes ??= await downloadMedia(row.storage_path);
       let upd: Partial<LabelRow> & { ocr_model: string; ocr_cost_usd: number };
       try {
         const r = await readTrackingNumber(bytes, imageMime(bytes) ?? "image/png");
-        upd = { tracking_number: r.number, ocr_status: r.number ? "ok" : "unreadable", ocr_model: OCR_MODEL, ocr_cost_usd: r.cost };
+        upd = {
+          ...(row.ocr_status === "none" ? { tracking_number: r.number, ocr_status: r.number ? "ok" as const : "unreadable" as const } : {}),
+          carrier: r.carrier, carrier_checked: true, ocr_model: OCR_MODEL, ocr_cost_usd: r.cost,
+        };
       } catch (e) {
         console.error("label ocr:", e instanceof Error ? e.message : e);
         return row; // transient: try again on the next lookup
@@ -129,6 +156,17 @@ export class DispatchLabels implements LabelPort {
   async trackingNumber(d: { id: number; labelAtUtc: string }): Promise<string | null> {
     const row = await this.ensure(d, { needNumber: true });
     return row?.tracking_number ?? null;
+  }
+
+  /** MRW number and carrier printed on the label, in one read (PEN-15630). */
+  async read(d: { id: number; labelAtUtc: string }): Promise<{ number: string | null; carrier: string | null }> {
+    const row = await this.ensure(d, { needNumber: true, needCarrier: true });
+    return { number: row?.tracking_number ?? null, carrier: row?.carrier ?? null };
+  }
+
+  async carrier(d: { id: number; labelAtUtc: string }): Promise<string | null> {
+    const row = await this.ensure(d, { needNumber: false, needCarrier: true });
+    return row?.carrier ?? null;
   }
 
   /** Copy for one conversation (inbox/<COUNTRY>/<conversation>/…): what the reply message and the media row point to. */

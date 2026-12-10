@@ -427,6 +427,43 @@ Deno.test("orders: shipping-label photo + MRW number read from the label (Cashea
   assertEquals(r2.reply?.labels, []);
 });
 
+Deno.test("orders: the carrier printed on the label wins over Odoo's agency (PEN-15630: changed MRW → Zoom)", async () => {
+  const order = {
+    id: 82465, ref: "SCU30087", partnerId: 9, state: "sale", stateEs: "confirmado", date: "2026-12-06", brand: [], invoiceStatus: "invoiced",
+    invoiceStatusEs: "facturado", amountTotal: 46817.59, currency: "VES", dispatchIds: [13331], invoiceIds: [], kind: "odoo_sale",
+  };
+  const dispatch = (agency: string) => ({
+    dispatches: [{
+      id: 13331, dispatch: "DSP/2026/13331", agency, category: "Nacional", trackingCode: "1731199702",
+      status: "Pendiente", date: "2026-12-07", labelAt: "2026-12-09 15:57", labelAtUtc: "2026-12-09T19:57:39.000Z", shipped: true,
+    }],
+    pickings: [],
+  });
+  const run = async (agency: string, carrier: string | null) => {
+    const commerce: CommercePort = { ...commerceStub, findOrderByRef: () => Promise.resolve(order as any), dispatchForOrder: () => Promise.resolve(dispatch(agency) as any) };
+    const labels = { trackingNumber: () => Promise.resolve(null), carrier: () => Promise.resolve(carrier) };
+    const c = fakeClient([
+      toolUse("odoo_dispatch", { order_ref: "SCU30087" }),
+      final({ text: "Tu pedido va por Zoom, guía 1731199702.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+    ]);
+    return await new HaikuAgentEngine({ client: c }).runTurn(input("estatus de mi pedido SCU30087"), { ...ports(), commerce, labels }, PROFILE);
+  };
+  // Odoo says MRW, the label is ZOOM → Nova is told ZOOM, with a note that the change is already done
+  const r = await run("MRW", "ZOOM");
+  const s = r.toolCalls[0].summary;
+  assert(s.includes('"agencia":"ZOOM"'), s);
+  assert(!s.includes('"agencia":"MRW"'), s);
+  assert(s.includes("ese cambio ya está hecho"), s);
+  assertEquals(r.reply?.labels?.[0]?.agency, "ZOOM");
+  // label agrees with Odoo (MRW CASHEA / MRW) or is unreadable → Odoo's agency as before, no note
+  for (const [agency, carrier] of [["MRW CASHEA", "MRW"], ["MRW", null], ["MRW", "OTRA"]] as const) {
+    const r2 = await run(agency, carrier);
+    const s2 = r2.toolCalls[0].summary;
+    assert(s2.includes(`"agencia":"${agency}"`), s2);
+    assert(!s2.includes("La guía impresa es de"), s2);
+  }
+});
+
 Deno.test("orders: free text in Odoo's «Guía» is not given as the tracking; the label is read (conv 1246)", async () => {
   const { plausibleTracking } = await import("./tools.ts");
   assert(plausibleTracking("303100511000463"));

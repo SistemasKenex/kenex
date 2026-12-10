@@ -242,6 +242,8 @@ export type CommercePort = Pick<
 /** Reads the tracking number printed on a dispatch's label photo (cached per dispatch). null = no label or unreadable. */
 export interface LabelPort {
   trackingNumber(d: { id: number; labelAtUtc: string }): Promise<string | null>;
+  /** Carrier printed on the label (MRW, ZOOM, TEALCA, DOMESA, OTRA) or null (PEN-15630). */
+  carrier?(d: { id: number; labelAtUtc: string }): Promise<string | null>;
 }
 
 /** Web orders (Shopify, read only): the Cashea number of a web purchase only lives in the order note (conv 1251, 6-dic). */

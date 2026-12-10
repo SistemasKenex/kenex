@@ -1122,18 +1122,24 @@ export class ToolExecutor {
         const pending = !x.status || x.status === "Pendiente";
         // «Interno Sebastian | Delivery»: our own rider; Nova said «agencia Interno Sebastian» and invented a «cambio a delivery» (#1290, 1428, 1275)
         const ownRider = /^interno\b/i.test(x.agency ?? "") || (x.category === "Delivery" && !x.agency);
-        const casheaMrw = /\bmrw\s+cashea\b/i.test(x.agency ?? "");
+        // PEN-15630: the carrier printed on the label wins over Odoo's «Agencia» (changed from MRW to Zoom, Odoo kept MRW)
+        let labelCarrier: string | null = null;
+        if (x.labelAtUtc && !ownRider && this.ports.labels?.carrier) {
+          labelCarrier = await this.ports.labels.carrier({ id: x.id, labelAtUtc: x.labelAtUtc }).catch(() => null);
+        }
+        const { agency, fromLabel } = agencyFromLabel(x.agency, labelCarrier);
+        const casheaMrw = !fromLabel && /\bmrw\s+cashea\b/i.test(x.agency ?? "");
         if (x.labelAtUtc) {
           this.state.labelCandidates.push({
             dispatchId: x.id,
             labelAtUtc: x.labelAtUtc,
-            agency: x.agency,
+            agency,
             tracking: guia ?? (bogus ? null : x.trackingCode),
             numbers: [guia, bogus ? null : x.trackingCode].filter((n): n is string => !!n),
           });
         }
         return {
-          agencia: ownRider ? "delivery con nuestro motorizado" : x.agency,
+          agencia: ownRider ? "delivery con nuestro motorizado" : agency,
           tipo: x.category,
           guia,
           ...(cashea ? { codigo_cashea: x.trackingCode } : {}),
@@ -1146,6 +1152,9 @@ export class ToolExecutor {
             : {}),
           nota: [
             STATUS_NOTE[x.status ?? ""] ?? null,
+            fromLabel
+              ? `La guía impresa es de ${agency}: el envío va por ${agency}. Di ${agency} y no nombres otra agencia; si el cliente pidió cambiar a ${agency}, ese cambio ya está hecho, no lo traspases por eso.`
+              : null,
             ownRider
               ? "Es un delivery con motorizado propio, no un envío por agencia: di «nuestro motorizado» (no digas «agencia» ni nombres del personal) y no hables de un cambio a delivery: ya es delivery."
               : x.category === "Delivery"
@@ -1325,6 +1334,13 @@ const CASHEA_DELIVERY_TYPE_ES: Record<string, string> = {
 
 /** Courier agencies that print a tracking label (internal deliveries and apps have none). */
 const SHIPPING_AGENCY = /\b(mrw|zoom|tealca|domesa)\b/i;
+
+/** Agency to tell the customer: the carrier printed on the label when it names another one than Odoo's field (PEN-15630). */
+export function agencyFromLabel(odooAgency: string | null, labelCarrier: string | null): { agency: string | null; fromLabel: boolean } {
+  if (!labelCarrier || labelCarrier === "OTRA" || labelCarrier === "MRW") return { agency: odooAgency, fromLabel: false };
+  if (new RegExp(`\\b${labelCarrier}\\b`, "i").test(odooAgency ?? "")) return { agency: odooAgency, fromLabel: false };
+  return { agency: labelCarrier, fromLabel: true };
+}
 
 /** Odoo tracking status → what Nova may say (Odoo since 1-nov: Pendiente 2114, Enviado 11040, En ruta 6, Entregado 32, Devuelto 2). */
 const STATUS_NOTE: Record<string, string> = {

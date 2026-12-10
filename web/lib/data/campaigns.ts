@@ -419,5 +419,6 @@ export const NOTICE_STATUS: Record<string, { label: string; tone: string }> = {
 export const NOTICE_SKIP: Record<string, string> = {
   sin_telefono: 'Sin teléfono venezolano',
   sin_guia_mrw: 'Sin número MRW en 48 h (o la foto no coincide con Odoo)',
+  guia_de_otra_agencia: 'La guía es de otra agencia (Odoo dice MRW)',
   sin_numero_de_orden: 'Sin número de orden',
 };

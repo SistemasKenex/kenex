@@ -32,6 +32,12 @@ export function guideNumber(ocr: string | null, trackingCode: string | null): st
   return odooMrw;
 }
 
+/** The label names another carrier (Odoo still says MRW after a change, PEN-15630): never send the MRW notice.
+ *  Unknown or «OTRA» does not hold it (MRW labels print no «MRW»). */
+export function labelIsNotMrw(carrier: string | null): boolean {
+  return carrier === "ZOOM" || carrier === "TEALCA" || carrier === "DOMESA";
+}
+
 export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolean; limit?: number; budgetMs?: number; testPhone?: string } = {}) {
   const t0 = Date.now();
   const budget = opts.budgetMs ?? 70_000;
@@ -48,8 +54,9 @@ export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolea
     const c = test ? { ...c0, key: `test:${c0.key}`, phone_e164: test, customer_name: "Prueba aviso MRW" } : c0;
     const base = { key: c.key, country: c.country, brand: c.brand, odoo_name: c.odoo_name, dispatch_id: c.dispatch_id, phone_e164: c.phone_e164, template_id: c.template_id };
     let ocr: string | null = null;
+    let carrier: string | null = null;
     try {
-      ocr = await labels.trackingNumber({ id: c.dispatch_id, labelAtUtc: c.label_at });
+      ({ number: ocr, carrier } = await labels.read({ id: c.dispatch_id, labelAtUtc: c.label_at }));
     } catch (e) {
       console.error("order_notify label:", c.key, (e as Error).message);
     }
@@ -57,7 +64,12 @@ export async function runOrderNotify(odoo: OdooCommerce, opts: { dryRun?: boolea
     const number = orderNumber(c);
     const vars = { "1": number, "2": "MRW", "3": guide ?? "" };
     if (opts.dryRun && !test) {
-      out.preview.push({ pedido: c.odoo_name, marca: c.brand, agencia: c.agency, orden: number, guia_foto: ocr, guia_odoo: c.tracking_code, guia: guide, telefono: c.phone_e164 ? `${c.phone_e164.slice(0, 7)}…` : null });
+      out.preview.push({ pedido: c.odoo_name, marca: c.brand, agencia: c.agency, orden: number, guia_foto: ocr, agencia_foto: carrier, guia_odoo: c.tracking_code, guia: guide, telefono: c.phone_e164 ? `${c.phone_e164.slice(0, 7)}…` : null });
+      continue;
+    }
+    if (labelIsNotMrw(carrier)) {
+      await rpc("motor_order_notify_record", { p: { ...base, variables: vars, status: "skipped", skip_reason: "guia_de_otra_agencia", order_number: number } });
+      out.skipped++;
       continue;
     }
     if (!c.phone_e164 || (!test && !/^\+58\d{10}$/.test(c.phone_e164))) {
