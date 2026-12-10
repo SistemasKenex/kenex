@@ -27,7 +27,7 @@ const GROUPS: [Kind, string, IconName][] = [
   ['contact', 'Contactos', 'user'],
   ['conversation', 'Conversaciones', 'msg'],
   ['message', 'Mensajes y transcripciones', 'note'],
-  ['product', 'Productos · Shopify', 'bag'],
+  ['product', 'Productos', 'bag'],
   ['kb', 'Base de conocimiento', 'book'],
 ];
 
@@ -47,9 +47,10 @@ const ORDER_STAGE: Record<string, string> = {
   returned: 'Devuelto',
   cancelled: 'Cancelado',
 };
-const ORDER_MATCH: Record<string, string> = { pedido: 'por número', cashea: 'por Cashea', guia: 'por guía', cedula: 'por cédula', telefono: 'por teléfono', correo: 'por correo', nombre: 'por nombre' };
+const ORDER_MATCH: Record<string, string> = { pedido: 'por número', producto: 'por producto', cashea: 'por Cashea', guia: 'por guía', cedula: 'por cédula', telefono: 'por teléfono', correo: 'por correo', nombre: 'por nombre' };
 
-function toRows(r: SearchResult, kb: KbSearchRow[]): Row[] {
+/** `can` decides where a result may lead: a row must never open a module the user cannot see (PEN-15673). */
+function toRows(r: SearchResult, kb: KbSearchRow[], can: (module: string) => boolean): Row[] {
   const out: Row[] = [];
   for (const o of r.orders) {
     const ref = o.odoo_name ?? o.client_ref ?? (o.cashea_order_id != null ? String(o.cashea_order_id) : o.key);
@@ -76,9 +77,20 @@ function toRows(r: SearchResult, kb: KbSearchRow[]): Row[] {
     });
   for (const m of r.messages)
     out.push({ kind: 'message', id: m.id, title: <>#{m.conversation_number} · {m.author_type === 'contact' ? 'Cliente' : m.author_type === 'ai' ? 'IA' : m.is_private ? 'Nota' : 'Asesor'}</>, subtitle: marked(m.snippet), when: m.created_at, href: `/inbox?c=${encodeURIComponent(m.conversation_id)}` });
-  for (const p of r.products)
-    out.push({ kind: 'product', id: p.id, title: p.title, subtitle: [p.brand, p.family_code, p.vendor].filter(Boolean).join(' · '), when: null, href: `/catalogo?q=${encodeURIComponent(p.title)}` });
-  for (const k of kb)
+  // a product opens the Catálogo; without it, the orders that ask for it (Pedidos searches by product too)
+  const productHref = can('catalogo') ? (t: string) => `/catalogo?q=${encodeURIComponent(t)}` : can('pedidos') ? (t: string) => `/pedidos?q=${encodeURIComponent(t)}` : null;
+  if (productHref)
+    for (const p of r.products)
+      out.push({
+        kind: 'product',
+        id: p.id,
+        title: p.title,
+        subtitle: can('catalogo') ? [p.brand, p.family_code, p.vendor].filter(Boolean).join(' · ') : 'Ver los pedidos que incluyen este producto',
+        when: null,
+        href: productHref(p.title),
+      });
+  if (can('conocimiento'))
+    for (const k of kb)
     out.push({ kind: 'kb', id: k.id, title: k.heading ?? k.document_title, subtitle: k.document_title, when: null, href: `/conocimiento?doc=${encodeURIComponent(k.document_id)}&sec=${encodeURIComponent(k.id)}` });
   return out;
 }
@@ -86,6 +98,7 @@ function toRows(r: SearchResult, kb: KbSearchRow[]): Row[] {
 /** ⌘K global search over RPC `search` (permissions applied in the database). */
 export function CommandK({ onClose }: { onClose: () => void }) {
   const s = useSession();
+  const can = s.can;
   const router = useRouter();
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 220);
@@ -107,13 +120,13 @@ export function CommandK({ onClose }: { onClose: () => void }) {
     let live = true;
     setLoading(true);
     Promise.all([globalSearch(s.country, term, 6), kbSearch(s.country, s.brand === 'all' ? null : s.brand, term, null, 4).catch(() => [] as KbSearchRow[])])
-      .then(([r, kb]) => live && (setRows(toRows(r, kb)), setSel(0), setError(null)))
+      .then(([r, kb]) => live && (setRows(toRows(r, kb, (m) => can(m))), setSel(0), setError(null)))
       .catch((e) => live && setError(errMsg(e)))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
-  }, [dq, s.country, s.brand]);
+  }, [dq, s.country, s.brand, can]);
 
   const flat = useMemo(() => {
     const out: Row[] = [];
