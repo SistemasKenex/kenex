@@ -892,6 +892,14 @@ function Asesores({ a }: { a: Analytics }) {
   return (
     <>
       <div className="an-tiles">
+        {/* PEN-15672: how the period's conversations split between Nova alone and the team, next to the per-advisor table */}
+        <Tile
+          k="Conversaciones que entraron"
+          v={fmt(a.kpis.convs)}
+          sub={`${fmt(a.kpis.ai_only)} solo con Nova · ${fmt(Math.max(0, a.kpis.convs - a.kpis.ai_only))} pasaron a un asesor`}
+          delta={<Delta cur={a.kpis.convs} prev={a.prev.convs} days={a.days_n} />}
+          title="Conversaciones nuevas del periodo: las que Nova atendió sola (sin traspaso ni mensaje de un asesor) y las que llegaron a una persona"
+        />
         <Tile k="Asesores activos" v={fmt(a.advisors.filter((x) => x.msgs > 0).length)} sub={`${fmt(a.advisors.length)} con actividad o asignaciones`} />
         <Tile k="Conversaciones atendidas" v={fmt(tot.attended)} sub={`${fmt(a.kpis.human)} conversaciones nuevas con respuesta humana`} />
         <Tile k="Mensajes de asesores" v={fmt(tot.msgs)} sub={tot.attended ? `${fmt(tot.msgs / tot.attended, 1)} por conversación` : undefined} />
