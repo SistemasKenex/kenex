@@ -32,6 +32,9 @@ Deno.test("wait note: only new case data, never chit-chat", () => {
   assertEquals(waitNote([t("gracias"), t("ok, espero")]), null);
   assertEquals(waitNote([t("¿cuánto falta?")]), null);
   assert(waitNote([t("mi pedido es el #123456")])!.includes("#123456"));
+  // live test 10-dic: connector words between the keyword and a short order number
+  assert(waitNote([t("Mi número de pedido es 12345")])!.includes("12345"));
+  assert(waitNote([t("la orden de compra: S04512")])!.includes("S04512"));
   assert(waitNote([t("aquí está el comprobante")]));
   assert(waitNote([{ kind: "image", text: "foto del equipo" }])!.includes("[imagen]"));
   assert(waitNote([t("x".repeat(150))]));

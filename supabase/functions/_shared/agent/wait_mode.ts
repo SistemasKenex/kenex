@@ -21,7 +21,7 @@ export interface WaitDecision {
   note: string | null;
 }
 
-const ORDER_REF = /(?:#\s?\d{4,}|\b\d{6,}\b|\b(?:pedido|orden|order|factura|referencia|ref)\b\s*(?:n[ouú]m(?:ero)?\.?|nro\.?|no\.?|#)?\s*:?\s*[A-Za-z]?\d{3,})/i;
+const ORDER_REF = /(?:#\s?\d{4,}|\b\d{6,}\b|\b(?:pedido|orden|order|factura|referencia|ref)\b\s*(?:(?:n[ouú]m(?:ero)?\.?|nro\.?|no\.?|#|:|es|el|la|de|compra)\s*){0,3}[A-Za-z]?\d{3,})/i;
 const CASE_WORDS = /\b(comprobante|recibo|captura|capture|pantallazo|transferencia|pago pendiente|nota de entrega|gu[ií]a|tracking|n[uú]mero de seguimiento|no (?:me )?lleg[oó]|lleg[oó] (?:da[ñn]ad|mal|roto|incomplet)|me cobraron|cobro doble|reclamo|devoluci[oó]n|reembolso)\w*/i;
 const LONG_TEXT = 140;
 
