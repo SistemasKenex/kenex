@@ -119,7 +119,12 @@ export async function processMetaBody(body: any): Promise<number> {
         const { data: account } = await db.from("channel_accounts").select("id,kind,token_secret_name").eq("kind", "whatsapp").eq("external_id", phoneNumberId).maybeSingle();
         if (!account) continue;
         for (const m of v.messages) {
-          if (m.type === "reaction" || m.type === "unsupported" || m.type === "system") continue;
+          // 0548: a reaction lands on the message it reacts to (an empty emoji removes it), like WhatsApp
+          if (m.type === "reaction") {
+            if (m.reaction?.message_id) await rpc("motor_message_reaction", { p_wamid: String(m.reaction.message_id), p_emoji: String(m.reaction.emoji ?? "") }).catch((e) => console.error("reaction:", (e as Error).message));
+            continue;
+          }
+          if (m.type === "unsupported" || m.type === "system") continue;
           const waId = String(m.from);
           const name = v.contacts?.find((c: any) => c.wa_id === waId)?.profile?.name ?? null;
           const { conversationId, inbox } = await findOrCreateConversation(account, waId, name, `+${waId.replace(/\D/g, "")}`);
@@ -137,12 +142,15 @@ export async function processMetaBody(body: any): Promise<number> {
           }
           const kind = m.type === "text" || m.type === "button" || m.type === "interactive" ? "text" : m.type === "audio" ? "audio" : m.type === "image" ? "image" : m.type === "video" ? "video" : m.type === "document" ? "document" : "text";
           const text = waMessageText(m) ?? (kind === "text" ? `[${m.type}]` : null);
+          // 0548: the customer answered a specific message: keep a snapshot of it (inbox quote, Nova context)
+          const replyTo = m.context?.id ? await rpc<any>("motor_reply_ref", { p_conversation_id: conversationId, p_wamid: String(m.context.id) }).catch(() => ({ wamid: String(m.context.id) })) : null;
           const r = await rpc<any>("motor_ingest", {
             p_conversation_id: conversationId, p_source: `wa:${phoneNumberId}`, p_external_key: m.id, p_kind: kind, p_body: text,
             p_payload: {
               wa_type: m.type, media_id: m.audio?.id ?? m.image?.id ?? m.video?.id ?? m.document?.id ?? null,
               mime: m.audio?.mime_type ?? m.image?.mime_type ?? m.video?.mime_type ?? m.document?.mime_type ?? null,
               ...(m.document?.filename ? { filename: String(m.document.filename).slice(0, 200) } : {}),
+              ...(replyTo ? { reply_to: replyTo } : {}),
             },
             p_client_msg_id: null, p_external_id: m.id,
           });
@@ -349,6 +357,8 @@ async function sendOutboxRow(o: any, target?: Target): Promise<boolean> {
           const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : (p.body ?? "");
           body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: toWhatsAppText(text), preview_url: true } };
         }
+        // 0548: the advisor answered a specific message → WhatsApp shows it quoted
+        if (typeof p.reply_wamid === "string" && p.reply_wamid) body.context = { message_id: p.reply_wamid };
         const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
         const j = await res.json();
         mark("meta");

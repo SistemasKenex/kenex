@@ -1,4 +1,5 @@
 // One agent turn against the database: context → engine → one transactional save (motor_save_turn).
+import { quotePrefix } from "./quote.ts";
 import { HaikuAgentEngine } from "./agent/engine.ts";
 import { CtxFxPort, DbCartPort, DbCatalogPort, DbCasheaPort, DbKbPort, kbAssetUrl, ShopifyWebOrdersPort, usableRate } from "./agent/ports_db.ts";
 import type { AgentPorts, AgentProfile, HistoryItem, IdentityState, InboundItem, TurnInput, TurnResult } from "./agent/types.ts";
@@ -81,7 +82,7 @@ function messageText(m: any, md?: any): string {
   }
   if (m.kind === "event" && m.payload?.cart) return `[carrito] ${m.body ?? ""}`;
   if (m.kind !== "text" && !m.body) return `[${m.kind}]`;
-  return m.body ?? "";
+  return (m.direction === "in" ? quotePrefix(m.payload) : "") + (m.body ?? "");
 }
 
 function normIdentity(raw: any): IdentityState {
@@ -240,7 +241,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     if (m.kind === "event" && m.payload?.cart) return { kind: "cart", text: m.body ?? "", at: m.created_at };
     if (m.kind === "image") return { kind: "image", text: m.body ?? undefined, at: m.created_at };
     if (m.kind !== "text") return { kind: "other", text: m.body ?? m.kind, at: m.created_at };
-    return { kind: "text", text: m.body ?? "", at: m.created_at };
+    return { kind: "text", text: quotePrefix(m.payload) + (m.body ?? ""), at: m.created_at };
   });
   // The satisfaction survey (0448) is a system message: Nova sees it so a "9" or a comment right after makes sense.
   const isCsat = (m: any) => m.author_type === "system" && m.direction === "out" && m.payload?.type === "csat";

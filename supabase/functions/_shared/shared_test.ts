@@ -5,6 +5,7 @@ import { guardOdooCall, OdooForbidden, parseOrderRef, findOrderRefs, odooDateToL
 import { cartLink, guardShopifyDoc, jpegImageUrl, noteHasCasheaId, ShopifyForbidden, STORES, shopifyCredentialsFromEnv } from "./shopify.ts";
 import { colorToEs, compatibilityOf, expandQuery, extractModelCodes, familyCode, fitsModel, modelNorm, parseWater, waterLabelEs } from "./catalog.ts";
 import { sanitizeUntrusted } from "./text.ts";
+import { quotePrefix } from "./quote.ts";
 
 Deno.test("phone: VE formats normalize to the same E.164", () => {
   for (const p of ["0414-123.45.67", "+58 414 1234567", "584141234567", "4141234567", "00584141234567"]) {
@@ -157,4 +158,20 @@ Deno.test("catalog: the color count comes from the variants, not the hand-typed 
   const v = (c: string) => ({ variantGid: c, legacyId: 1, sku: null, title: c, colorOriginal: c, colorEs: c, priceUsd: 25, compareAtUsd: null, available: true, lowStock: false, imageUrl: null });
   const item = { specs: { bullets: ["Manos libres", "5 colores", "Impresion en 2 colores"] }, variants: ["negro", "azul", "verde", "lila", "beige", "espresso"].map(v) } as any;
   assertEquals(specBullets(item), ["Manos libres", "6 colores", "Impresion en 2 colores"]);
+});
+
+Deno.test("quotePrefix: a reply says what it answers (0548)", () => {
+  assertEquals(quotePrefix({ reply_to: { author: "customer", kind: "text", text: "254537820" } }), "[respondiendo a su mensaje «254537820»] ");
+  assertEquals(quotePrefix({ reply_to: { author: "ai", kind: "text", text: "¿Me das tu número de orden?" } }), "[respondiendo a tu mensaje «¿Me das tu número de orden?»] ");
+  assertEquals(quotePrefix({ reply_to: { author: "user", kind: "text", text: "Listo" } }), "[respondiendo al mensaje del asesor «Listo»] ");
+  assertEquals(quotePrefix({ reply_to: { author: "customer", kind: "image", text: "" } }), "[respondiendo a su imagen] ");
+  assertEquals(quotePrefix({ reply_to: { wamid: "x" } }), "[respondiendo a un mensaje anterior] ");
+  assertEquals(quotePrefix({ reply_to: { author: "ai", kind: "text", text: "a".repeat(200) } }).length < 150, true);
+  assertEquals(quotePrefix({}), "");
+  assertEquals(quotePrefix(null), "");
+});
+
+Deno.test("quotePrefix: article agrees with the kind of the advisor's message", () => {
+  assertEquals(quotePrefix({ reply_to: { author: "user", kind: "video", text: "" } }), "[respondiendo al video del asesor] ");
+  assertEquals(quotePrefix({ reply_to: { author: "user", kind: "image", text: "" } }), "[respondiendo a la imagen del asesor] ");
 });

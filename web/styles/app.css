@@ -1950,3 +1950,36 @@ a.cv{color:inherit;text-decoration:none}
 .stmenu .hd.hd-back{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;cursor:pointer;text-align:left;border-radius:6px}
 .stmenu .hd.hd-back:hover{color:var(--text);background:var(--surface-2)}
 .stmenu .hd.hd-back svg{transform:scaleX(-1)}
+
+/* 0548 · WhatsApp-style replies and reactions */
+.m .bline{display:flex;align-items:center;gap:4px;max-width:100%}
+.m.out .bline{flex-direction:row-reverse}
+.m .b{position:relative}
+.rq{display:flex;align-items:stretch;gap:6px;margin:-2px -4px 6px;min-width:0}
+.rq-in{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0;text-align:left;border:0;font:inherit;color:inherit;
+  background:color-mix(in srgb,currentColor 7%,transparent);border-left:3px solid var(--rq,var(--p600));border-radius:6px;padding:5px 8px;cursor:pointer}
+div.rq-in{cursor:default}
+.rq-in:hover{background:color-mix(in srgb,currentColor 11%,transparent)}
+.rq-in b{font-size:11.5px;font-weight:700;color:var(--rq,var(--p600))}
+.rq-in .qt{font-size:12.5px;opacity:.85;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-word}
+.rq-in .qt svg{vertical-align:-2px;margin-right:4px}
+.rq.c{--rq:var(--ok)}
+.rq.ai{--rq:var(--ai,#7c5cff)}
+.rq.h{--rq:var(--p600)}
+.m.out.human .b .rq{--rq:#fff}
+.m.out.human .b .rq-in b{color:#fff}
+.rx{position:absolute;bottom:-12px;right:8px;font-size:13px;line-height:1;background:var(--surface);border:1px solid var(--line);
+  border-radius:999px;padding:3px 5px;box-shadow:0 1px 2px rgb(0 0 0 / .12)}
+.m.in .rx{right:auto;left:8px}
+.m:has(.rx){margin-bottom:18px}
+.mact{opacity:0;flex:none;width:28px;height:28px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--text-2);
+  display:grid;place-items:center;cursor:pointer;transition:opacity .12s}
+.m:hover .mact,.mact:focus-visible{opacity:1}
+.mact:hover{color:var(--text);background:var(--surface-2)}
+@media (hover:none){.mact{opacity:.6}}
+.m.flash .b{animation:msgflash 1.4s ease-out}
+@keyframes msgflash{0%,30%{box-shadow:0 0 0 3px color-mix(in srgb,var(--p600) 45%,transparent)}100%{box-shadow:0 0 0 3px transparent}}
+@media (prefers-reduced-motion:reduce){.m.flash .b{animation:none;outline:2px solid var(--p600)}}
+.creply{padding:6px 8px 0}
+.creply .rq{margin:0}
+.creply .rq-in{background:var(--surface-2)}

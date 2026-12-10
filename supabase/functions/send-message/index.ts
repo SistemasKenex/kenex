@@ -107,6 +107,18 @@ serve(async (req) => {
   }
   const msgKind = isImage ? "image" : isFile ? String(body.kind) : "text";
 
+  // 0548: reply quoting a message of this conversation (RLS: only one the advisor sees). WhatsApp needs its wamid.
+  let replyTo: Record<string, unknown> | null = null;
+  if (body.reply_to) {
+    const { data: q } = await db.from("messages").select("id,external_id").eq("conversation_id", convId).eq("id", String(body.reply_to)).maybeSingle();
+    if (!q) return json(req, { error: "El mensaje que quieres responder ya no está en esta conversación." }, 400);
+    if (conv.channel_kind === "whatsapp" && !q.external_id) return json(req, { error: "Ese mensaje no se puede citar en WhatsApp; envía la respuesta sin citar." }, 400);
+    if (q.external_id) {
+      const { data: snap } = await serviceClient().rpc("motor_reply_ref", { p_conversation_id: convId, p_wamid: q.external_id });
+      replyTo = (snap as Record<string, unknown> | null) ?? { wamid: q.external_id, id: q.id };
+    } else replyTo = { id: q.id };
+  }
+
   // 0494: outside the 24 h window WhatsApp and Instagram only take an approved template (wa-templates); it opens again when the
   // customer writes (window_expires_at = last message of the customer + 24 h, trigger in the database)
   if (conv.channel_kind !== "webchat" && !(conv.window_expires_at && Date.parse(conv.window_expires_at) > Date.now())) {
@@ -131,7 +143,9 @@ serve(async (req) => {
     author_id: auth.user.id,
     kind: msgKind,
     body: text || null,
-    payload: image ? { media: { mime: image.mime, bytes: image.bytes }, ...(fileName ? { filename: fileName } : {}) } : undefined,
+    payload: image || replyTo
+      ? { ...(image ? { media: { mime: image.mime, bytes: image.bytes }, ...(fileName ? { filename: fileName } : {}) } : {}), ...(replyTo ? { reply_to: replyTo } : {}) }
+      : undefined,
     client_msg_id: clientMsgId,
     delivery_status: conv.channel_kind === "webchat" ? "delivered" : "pending",
   }).select("id,created_at").single();
@@ -154,7 +168,10 @@ serve(async (req) => {
     const { error: e2 } = await svc.schema("public").rpc("motor_outbox_enqueue", {
       p_conversation_id: convId, p_message_id: msg.id, p_message_created_at: msg.created_at, p_channel_kind: conv.channel_kind,
       // storage_path, not a URL: flushOutbox signs it at send time so retries never carry an expired link
-      p_payload: image ? { kind: msgKind, body: text || null, payload: { storage_path: image.path, ...(fileName ? { filename: fileName } : {}) } } : { kind: "text", body: text },
+      p_payload: {
+        ...(image ? { kind: msgKind, body: text || null, payload: { storage_path: image.path, ...(fileName ? { filename: fileName } : {}) } } : { kind: "text", body: text }),
+        ...(replyTo?.wamid ? { reply_wamid: replyTo.wamid } : {}),
+      },
     });
     if (e2) return json(req, { error: `Mensaje guardado, pero no se pudo encolar el envío: ${e2.message}` }, 500);
     // 0525: send only this message, after answering (the advisor no longer waits for the queue); the status arrives by realtime
