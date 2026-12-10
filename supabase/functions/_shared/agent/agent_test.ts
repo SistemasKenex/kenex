@@ -1148,3 +1148,29 @@ Deno.test("PEN-15676: Casio parts and repairs are their own handoff reason, rout
   assert(casio.includes("repuesto_o_servicio"), "the Casio prompt routes parts and repairs");
   assert(/solo (manda|envía) una foto/i.test(casio), "photo-only messages are covered");
 });
+
+Deno.test("PEN-15685: Nova reads what advisors answered in recent cases and hands off when order data differs", async () => {
+  const { HANDOFF_REASONS } = await import("./types.ts");
+  const { buildUserMessage, buildSystem } = await import("./prompt.ts");
+  assert((HANDOFF_REASONS as readonly string[]).includes("difiere_de_asesor"));
+  const recentCases = [{
+    number: 5192, date: "2026-12-09", intent: "pedido.estado", vertical: "pedidos", status: "resolved",
+    advisorMessages: [{ at: "2026-12-09T15:48:02Z", text: "Tu pedido ya fue entregado el martes." }],
+  }];
+  const msg = buildUserMessage(input("¿cuándo llega mi pedido?", { recentCases }));
+  assert(msg.includes("Lo que el equipo ya le respondió a este cliente en casos recientes"), "the section is rendered");
+  assert(msg.includes("Caso #5192") && msg.includes("Tu pedido ya fue entregado el martes."));
+  assertFalse(buildUserMessage(input("hola")).includes("casos recientes"), "no section without recent cases");
+  const sys = buildSystem({ brand: "cubitt", country: "VE" }, PROFILE).map((b) => b.text).join("\n");
+  assert(sys.includes("difiere_de_asesor"), "the prompt explains when to use the reason");
+  // the handoff with the new reason is accepted, keeps its summary and keeps the conversation's vertical
+  const summary = "El asesor dijo que el pedido se entregó el martes; Odoo lo muestra pendiente de despacho.";
+  const c = fakeClient([
+    toolUse("handoff_to_human", { reason: "difiere_de_asesor", summary }),
+    final({ text: "Un asesor del equipo te escribirá por aquí para confirmarte el estado.", vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.escalated", handoff: { needed: true, reason: "difiere_de_asesor", summary } }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("¿cuándo llega mi pedido?", { recentCases }), ports(), PROFILE);
+  assertEquals(r.handoff?.reason, "difiere_de_asesor");
+  assertEquals(r.handoff?.summary, summary);
+  assertEquals(r.vertical, "pedidos");
+});

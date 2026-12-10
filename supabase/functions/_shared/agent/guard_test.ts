@@ -264,3 +264,8 @@ Deno.test("verify: 'no tenemos' without catalog_search is rewritten; after a sea
   assertFalse(verifyReply(denial, { ...base, catalogSearched: true }).flags.includes("denied_without_catalog"));
   assertFalse(verifyReply("No hay problema, te ayudo con eso.", { ...base, catalogSearched: false }).flags.includes("denied_without_catalog"));
 });
+
+Deno.test("PEN-15685: the reason key difiere_de_asesor never reaches the customer", () => {
+  const ctx = { ...vctx };
+  assert(verifyReply("Paso con difiere_de_asesor porque hay una diferencia.", ctx).flags.includes("prompt_leak"));
+});
