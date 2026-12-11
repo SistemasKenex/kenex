@@ -15,6 +15,7 @@ source_file:
   - Documento de Kenex «VENTAS SHOPIFY IA» (6-dic-2026)
   - Documento de Kenex «CASHEA AI» (6-dic-2026)
   - Shopify Admin de cubitt.com.ve, tarifas de envío (consultadas el 6-dic-2026)
+  - Kenex (Javier, 10-dic-2026) - también se envía por ZOOM; confirmado con los despachos de la web de los últimos 30 días
 source_version: páginas consultadas el 5-dic-2026; documentos de Kenex y tarifas de Shopify del 6-dic-2026
 tags: [envio, entrega, delivery, despacho, cuanto tarda, rastreo]
 ---
@@ -33,21 +34,23 @@ Compras en la tienda online (cubitt.com.ve o por este chat):
 
 - **Despacho:** una vez confirmado el pago, el pedido sale del almacén en **24 a 72 horas hábiles**. Depende del volumen de pedidos del día: puede salir antes o tardar un poco más.
 - **Caracas (delivery):** podemos entregarte **el mismo día** si tu pago queda confirmado **antes de las 4:00 p. m.**; si se confirma después, la entrega queda agendada con prioridad para el día siguiente.
-- **Interior del país:** envío por agencia (TEALCA, MRW o DOMESA); la entrega suele tardar de **3 a 5 días hábiles** según la distancia.
+- **Interior del país:** envío por la agencia que prefieras (MRW, ZOOM, TEALCA o DOMESA); la entrega suele tardar de **3 a 5 días hábiles** según la distancia.
 - Los envíos salen de lunes a viernes, sin contar feriados. Los tiempos pueden variar en temporadas de alto volumen (por ejemplo, Black Friday).
 
 Cuando el pedido sale, te enviamos la guía para rastrearlo. El agente no promete una fecha concreta: si preguntas por un pedido, consulta su estado.
 
 Las compras hechas en la app de Cashea tienen sus propios tiempos (ver «Envíos y delivery de compras en la app de Cashea»).
 
-## Cuánto cuesta el envío
-<!-- key: costo-envio | tags: costo de envio, envio gratis, cuanto cuesta el delivery, precio del envio, gratis 100, delivery caracas, envio nacional, agencia, tealca, mrw, domesa, codigo de oficina -->
+## Cuánto cuesta el envío y con qué agencias enviamos
+<!-- key: costo-envio | tags: costo de envio, envio gratis, cuanto cuesta el delivery, precio del envio, gratis 100, delivery caracas, envio nacional, agencia, agencias de envio, con que agencia envian, mrw, zoom, tealca, domesa, codigo de oficina -->
 Compras en la tienda online (tarifas vigentes en cubitt.com.ve):
 
 - **Gratis** en pedidos de **USD 100 o más**, tanto el delivery en Caracas como el envío nacional.
 - Pedidos menores de USD 100:
   - **Delivery en Caracas:** USD 4 (servicio motorizado, de lunes a viernes sin feriados).
-  - **Envío nacional:** USD 5, por nuestras agencias aliadas TEALCA, MRW o DOMESA. Envía el código de la oficina de la agencia al WhatsApp +58 424-6123969.
+  - **Envío nacional:** USD 5.
+
+**Agencias para el envío nacional:** MRW, ZOOM, TEALCA o DOMESA; eliges la que prefieras y retiras en su oficina. Para enviar hacen falta el nombre y el código de la oficina de destino. Si eliges TEALCA o DOMESA, envía ese código al WhatsApp +58 424-6123969.
 
 Las compras en la app de Cashea tienen envío nacional y delivery en Caracas gratis.
 
