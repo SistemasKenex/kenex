@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 11-dic-2026, mañana, Caracas. Migraciones aplicadas hasta **0565** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 11-dic-2026, mañana, Caracas. Migraciones aplicadas hasta **0566** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -27,6 +27,12 @@ Pendientes y preguntas abiertas:
 - Extracción de datos del chat: a veces guarda como propios los datos de un tercero cuando el cliente compra para un familiar (caso #3998). Vigilar `contact_details`.
 - «Seguimientos» no ha enviado ninguno todavía (3 en espera).
 - Scripts de captura nuevos (gitignored): `web/tests/tutoriales/out/automaticos.mjs` y `asesores_dia.mjs` (`node … ../.env.local <carpeta>` con `next dev -p 3108`).
+
+### 11-dic, mañana (3): visor de imágenes y «Posponer» con 48 h (0566, publicado)
+
+- PEN-15696: la imagen de un caso anterior se abría translúcida y con el chat encima (`.case-old` tiene opacidad y atrapaba el visor). `components/Lightbox.tsx` lo dibuja en `<body>`: usarlo para cualquier imagen ampliada del panel.
+- PEN-15692 (0566): «Posponer» ofrece 24/48/72 h (el pedido original decía 42). Ningún seguimiento programado usaba 42.
+- PEN-15677 (consulta): Nova no vuelve a escribir sola si el cliente deja de responder (7 días de mensajes revisados: lo único tras el silencio son avisos de asignación, actualizaciones de pedido y encuestas). El caso se cierra a las 3 h, o a las 24 h si quedó una pregunta al cliente. El seguimiento lo programa el asesor con «Posponer».
 
 ### 11-dic, mañana (2): Analítica → Asesores → «Atención por día» (0565, publicado)
 
@@ -139,7 +145,7 @@ Ramas: `feat/pendientes-9dic-tarde` (ojito, Cashea, Posponer, inventario) y `fix
 - **Ojito (PEN-15634):** `PasswordInput` y `PasswordRules` en `ui.tsx`, política única en `lib/password.ts`; en login, bienvenida/recuperación, «Cambiar mi contraseña» y alta de usuario.
 - **Número de pedido de Cashea (PEN-15636):** sección `ve-cubitt-pedidos/numero-pedido-cashea` + imagen en `kb/assets.json` (`kb-assets/cubitt/cashea/numero-de-orden-cashea.jpg`) + 2 reglas en el prompt (`PROMPT_VERSION 2026-12-09.1`): adjuntar los recursos de la sección que usa y, si no sabe su número de Cashea, mandar el tutorial. La imagen dice «número de pedido», el pendiente decía «guía de envío»: se hizo según la imagen, confirmar con Kenex. Una plantilla de Meta con esta imagen (para fuera de la ventana de 24 h) no está creada.
 - **Retiro (PEN-15639, urgente, conv #3314):** la KB decía que los pedidos web se retiran en Boleíta (decisión del 6-dic). Ahora: pedidos web = solo delivery o envío nacional, sin retiro en oficina ni tiendas (Cubitt y Casio); el retiro en la sede de Boleíta queda solo para compras de la app de Cashea, Cubitt y Casio (así lo ofrecen sus plantillas aprobadas de pedido recibido). El mensaje de las 12:37 en #3314 lo pegó la clienta (entrante): no fue la IA ni un bug.
-- **Posponer (PEN-15637, 0530):** botón en la conversación de WhatsApp; el asesor elige cada cuánto (opciones por país en `followup_settings`, VE 24/42/72 h, tope 3) y la plantilla. Ver `conversation_followups` en SCHEMA.
+- **Posponer (PEN-15637, 0530):** botón en la conversación de WhatsApp; el asesor elige cada cuánto (opciones por país en `followup_settings`, VE 24/48/72 h desde 0566, tope 3) y la plantilla. Ver `conversation_followups` en SCHEMA.
 - **Inventario cada minuto (PEN-15633, 0531):** `kenex-product-stock` pasa de 10 min a cada minuto. La sincronización Odoo → Shopify (escribir stock en Shopify) NO se hizo: hoy todo es solo lectura por regla, la hace un tercero (Rower/Mercatech) y faltan autorización y claves con escritura.
 - **Publicar (en orden):** `git pull`; aplicar 0530 y 0531 con `supa_sql.py`; `kb_build.py --out supabase/migrations/05NN_kb_retiro_y_cashea.sql` y aplicarla; `kb_upload_assets.py`; desplegar `guardian`, `wa-templates` y las funciones que importan `_shared/agent/prompt.ts` (agent-turn); merge a main. Probar con `probar-nova.mjs` «¿Dónde puedo retirar?» y «no sé mi número de orden de Cashea», y con la anon key que `snooze_conversation`/`followup_options` dan 401/403.
 
