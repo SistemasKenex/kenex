@@ -15,6 +15,7 @@ import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChanne
 import { jpegImageUrl, productLink } from "../shopify.ts";
 import { STAGE_ENUM } from "./output.ts";
 import { agencyFromLabel } from "../dispatch_label.ts";
+import { CARRIER_RE } from "../carriers.ts";
 import { MAX_UNVERIFIED_ORDER_LOOKUPS } from "./guard.ts";
 import { asksForPerson, customerTextForVerify, foldText } from "./prompt.ts";
 import {
@@ -1174,7 +1175,7 @@ export class ToolExecutor {
             cashea && !guia && x.labelAt ? `No se pudo leer el número de MRW: da codigo_cashea como referencia de Cashea y di que el número de rastreo de MRW está ${photoWhere}.` : null,
             // no label yet (conv 1183, 6-dic): there is no photo and no MRW number; do not promise either.
             // Only while pending: «En ruta», «Entregado» or «Devuelto» without a label did leave (7-dic review).
-            !guia && !x.labelAt && pending && SHIPPING_AGENCY.test(x.agency ?? "")
+            !guia && !x.labelAt && pending && CARRIER_RE.test(x.agency ?? "")
               ? "Todavía no se ha cargado la guía de envío: el despacho está registrado y en preparación, aún no salió. Dilo así, sin número de guía y sin hablar de una foto; el número de rastreo estará disponible cuando salga. No digas que «no tenemos» la guía."
               : null,
             cashea && !guia && !x.labelAt && !pending
@@ -1334,7 +1335,6 @@ const CASHEA_DELIVERY_TYPE_ES: Record<string, string> = {
 };
 
 /** Courier agencies that print a tracking label (internal deliveries and apps have none). */
-const SHIPPING_AGENCY = /\b(mrw|zoom|tealca|domesa)\b/i;
 
 /** Odoo tracking status → what Nova may say (Odoo since 1-nov: Pendiente 2114, Enviado 11040, En ruta 6, Entregado 32, Devuelto 2). */
 const STATUS_NOTE: Record<string, string> = {

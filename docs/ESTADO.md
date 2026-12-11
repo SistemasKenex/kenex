@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 11-dic-2026, mañana, Caracas. Migraciones aplicadas hasta **0566** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 11-dic-2026, mañana, Caracas. Migraciones aplicadas hasta **0567** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -27,6 +27,12 @@ Pendientes y preguntas abiertas:
 - Extracción de datos del chat: a veces guarda como propios los datos de un tercero cuando el cliente compra para un familiar (caso #3998). Vigilar `contact_details`.
 - «Seguimientos» no ha enviado ninguno todavía (3 en espera).
 - Scripts de captura nuevos (gitignored): `web/tests/tutoriales/out/automaticos.mjs` y `asesores_dia.mjs` (`node … ../.env.local <carpeta>` con `next dev -p 3108`).
+
+### 11-dic, mediodía: ZOOM entre las agencias y documentos legibles en el chat (0567, publicado)
+
+- PEN-15693 (0567, KB): para compras en la web se envía por **MRW, ZOOM, TEALCA o DOMESA**, Cubitt y Casio. La KB de Cubitt omitía ZOOM y la de Casio no decía agencias (sección nueva `envio-web`). Evidencia: despachos de 30 días (web: MRW y ZOOM casi a la par) y respuestas rápidas del equipo. La app de Cashea sigue con su propia sección (casi todo MRW).
+- El verificador tomaba «código de la oficina» + TEALCA/DOMESA por un cupón y bloqueaba la respuesta (`discount_code`). La lista de agencias es única: `_shared/carriers.ts` (verificador, lectura de guías y despacho).
+- PEN-15695: `.btn` no definía color de texto y en la burbuja azul del asesor heredaba blanco sobre blanco. Ahora `.btn` fija su color. También: enlaces y textos tenues dentro de esa burbuja, y espacio mínimo para la foto mientras carga.
 
 ### 11-dic, mañana (3): visor de imágenes y «Posponer» con 48 h (0566, publicado)
 

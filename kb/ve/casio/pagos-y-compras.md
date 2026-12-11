@@ -11,6 +11,7 @@ source_file:
   - https://casiostore.rower.com.ve/cart (pantalla de pago en bolívares y en divisas, verificada en vivo el 5-dic-2026)
   - https://casiostore.rower.com.ve/pages/terminos-y-condiciones
   - https://casiostore.rower.com.ve/pages/ahora-puedes-pagar-con-cashea
+  - Kenex (Javier, 10-dic-2026), respuestas rápidas del equipo Casio y despachos de la web de los últimos 30 días - agencias de envío nacional
   - Decisión de Gabriel (Telegram, 6-dic-2026) - Cashea en la web: 3 cuotas, sin reducción de inicial
 source_version: páginas consultadas el 5-dic-2026
 tags: [pago, formas de pago, cashea, cupon, factura, casio]
@@ -57,6 +58,17 @@ Según casiostore.rower.com.ve, Cashea permite llevarte el producto hoy y pagarl
 - El monto de la inicial y de las cuotas lo define Cashea según tu nivel en Cashea.
 
 Beneficios como una inicial más baja o más cuotas pueden estar disponibles solo en la app de Cashea o en las tiendas físicas, no en la web: si te interesan, consúltalos ahí.
+
+## Envíos de compras en la web: delivery en Caracas y agencias de envío nacional
+<!-- key: envio-web | tags: envio, envio nacional, agencia, agencias de envio, con que agencia envian, mrw, zoom, tealca, domesa, delivery caracas, interior del pais, codigo de oficina, costo de envio -->
+Para compras en la tienda online (casiostore.rower.com.ve o por este chat):
+
+- **Caracas:** delivery a tu dirección.
+- **Interior del país:** envío nacional por la agencia que prefieras: **MRW, ZOOM, TEALCA o DOMESA**. Retiras en la oficina que elijas; para enviar hacen falta el nombre y el código de esa oficina.
+
+El costo del envío aparece en la pantalla de pago antes de pagar. Los pedidos de la web no se retiran en las tiendas ni en la oficina.
+
+Las compras hechas en la app de Cashea tienen sus propias opciones (ver «Envíos y delivery de compras en la app de Cashea»).
 
 ## Envíos y delivery de compras en la app de Cashea
 <!-- key: envio-cashea | tags: cashea, envio cashea, delivery cashea, cuanto tarda cashea, guia cashea, mrw, rastreo cashea, cashea online, tiendas oficiales, envio, entrega, delivery, despacho, cuanto tarda, rastreo -->

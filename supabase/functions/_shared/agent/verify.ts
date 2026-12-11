@@ -3,6 +3,7 @@
 // length per channel; no internal leakage. They flag; the engine asks for one rewrite, then blocks.
 
 import { foldForSearch } from "../text.ts";
+import { CARRIERS } from "../carriers.ts";
 import { vigilanteFlags } from "./guard.ts";
 import type { Channel } from "./types.ts";
 
@@ -209,6 +210,9 @@ export function stripTeamMentions(text: string): string {
     .trim();
 }
 
+/** Uppercase words that are not a coupon next to «código»: orders, agencies («código de la oficina de TEALCA», PEN-15693), specs. */
+const NOT_A_COUPON = new RegExp(`\\b(SC[UA]\\d+|S\\d{5,6}|USD|${CARRIERS.join("|")}|IP\\d\\d|AMOLED|GPS)\\b`, "g");
+
 export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   const flags = new Set<string>();
   const details: string[] = [];
@@ -314,7 +318,7 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
 
   // 7. Discount codes (except the ones a vigente promotion published in Novedades)
   const textNoPromo = (ctx.allowedCodes ?? []).reduce((t, c) => t.split(c).join(" "), text);
-  if (/\b(c[oó]digo|cup[oó]n)\b/i.test(text) && /\b[A-Z][A-Z0-9]{2,}[-_]?[A-Z0-9]{2,}\b/.test(textNoPromo.replace(/\b(SC[UA]\d+|S\d{5,6}|USD|MRW|ZOOM|IP\d\d|AMOLED|GPS)\b/g, ""))) {
+  if (/\b(c[oó]digo|cup[oó]n)\b/i.test(text) && /\b[A-Z][A-Z0-9]{2,}[-_]?[A-Z0-9]{2,}\b/.test(textNoPromo.replace(NOT_A_COUPON, ""))) {
     flags.add("discount_code");
     details.push("Nunca menciones códigos de descuento.");
   }

@@ -11,6 +11,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import type { OdooCommerce } from "./odoo.ts";
 import { serviceClient } from "./supa.ts";
+import { CARRIERS } from "./carriers.ts";
 import { BUCKET, downloadMedia, inboxMediaPath, toBase64 } from "./media.ts";
 import { callCostUsd } from "./agent/pricing.ts";
 import type { LabelPort } from "./agent/types.ts";
@@ -33,7 +34,7 @@ interface LabelRow {
 /** Carriers a label can show (PEN-15630). MRW labels print no «MRW», only «TRACKING» and the number: a label whose MRW
  *  number was read is MRW. OTRA: another name printed; null: not known. Only a NAMED other carrier (ZOOM, TEALCA, DOMESA)
  *  ever overrides Odoo or holds the MRW notice. */
-export const LABEL_CARRIERS = ["MRW", "ZOOM", "TEALCA", "DOMESA", "OTRA"] as const;
+export const LABEL_CARRIERS = [...CARRIERS, "OTRA"] as const;
 
 /** Agency to tell the customer: the carrier printed on the label when it names another one than Odoo's field (PEN-15630). */
 export function agencyFromLabel(odooAgency: string | null, labelCarrier: string | null): { agency: string | null; fromLabel: boolean } {
