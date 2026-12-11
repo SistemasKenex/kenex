@@ -4,15 +4,29 @@ import type { Json } from '../types';
 
 // Contact card editing (0202). Every write goes through security-definer RPCs that check permissions and audit.
 
+/** Extra data of the contact (0563): other phones, emails and cédulas, the name or address given in the chat, and
+ *  another person's data (third_party: shipping recipient). Cédulas come masked to whoever cannot edit the card. */
+export interface ContactDetail {
+  kind: 'phone' | 'email' | 'doc' | 'name' | 'address';
+  value: string;
+  third_party: boolean;
+  person: string | null;
+  city: string | null;
+  state: string | null;
+  source: 'chat' | 'order' | 'advisor';
+  at: string;
+}
+
 export interface ContactPrivate {
   can_edit: boolean;
   doc_number: string | null;
+  details: ContactDetail[];
 }
 export async function fetchContactPrivate(contactId: string): Promise<ContactPrivate> {
   const { data, error } = await supabase().rpc('contact_private', { p_contact_id: contactId });
   if (error) throw error;
-  const d = (data ?? {}) as { can_edit?: boolean; doc_number?: string | null };
-  return { can_edit: !!d.can_edit, doc_number: d.doc_number ?? null };
+  const d = (data ?? {}) as { can_edit?: boolean; doc_number?: string | null; details?: ContactDetail[] };
+  return { can_edit: !!d.can_edit, doc_number: d.doc_number ?? null, details: Array.isArray(d.details) ? d.details : [] };
 }
 
 export interface ContactPatch {

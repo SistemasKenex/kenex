@@ -611,7 +611,7 @@ export interface CommerceOrder {
   /** Assigned to the conversation by hand (0453): who and when. */
   /** source (0456): manual = an advisor assigned it; auto = detected after a purchase link; consulta = the customer asked
    *  about it (postventa, not a sale). matched_by: how auto-detection found it. */
-  linked?: { ref: string; by: string | null; at: string; source?: 'manual' | 'auto' | 'consulta'; matched_by?: string | null } | null;
+  linked?: { ref: string; by: string | null; at: string; source?: 'manual' | 'auto' | 'consulta'; matched_by?: string | null; case_number?: number | null } | null;
 }
 
 /** «Asignar orden»: a search result from Odoo (read only). */

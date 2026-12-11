@@ -128,14 +128,24 @@ export interface TurnSummary {
 
 /** Novedades (0441) of the country for this brand or both: current and upcoming, plus the ones that ended or were
  *  turned off in the last 45 days (Nova says they no longer apply). A failure never blocks the turn. */
-/** Orders an advisor assigned to the conversation (0453). Only the ones assigned by hand: the analytics auto-detection
- *  (0455, source 'auto') matches by phone/email and is not proof enough for Nova to talk about an order. A failure never
- *  blocks the turn. */
+/** Orders tied to this customer (0453 by an advisor; 0455/0563 detected by their data): those of this conversation
+ *  first, then those of the contact's other conversations of the last 30 days. Caso #6126 (11-dic): the order of a sale
+ *  closed by an advisor two days earlier lived in another conversation and Nova asked the customer for the number again.
+ *  Gabriel (11-dic): Nova uses the detected ones too, whatever matched. 'consulta' rows are not proof and stay out.
+ *  A failure never blocks the turn. */
 async function loadLinkedOrders(conversationId: string): Promise<string[]> {
   try {
-    const { data, error } = await serviceClient().from("conversation_orders").select("ref").eq("conversation_id", conversationId).eq("source", "manual").order("linked_at").limit(5);
+    const db = serviceClient();
+    const { data: conv } = await db.from("conversations").select("contact_id").eq("id", conversationId).maybeSingle();
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const { data: convs } = conv?.contact_id
+      ? await db.from("conversations").select("id").eq("contact_id", conv.contact_id).gte("created_at", since).order("created_at", { ascending: false }).limit(30)
+      : { data: [] };
+    const ids = [...new Set([conversationId, ...(convs ?? []).map((c: any) => String(c.id))])];
+    const { data, error } = await db.from("conversation_orders").select("ref,conversation_id,linked_at").in("conversation_id", ids).in("source", ["manual", "auto"]).order("linked_at", { ascending: false }).limit(20);
     if (error) throw error;
-    return (data ?? []).map((r: any) => String(r.ref));
+    const rows = (data ?? []).sort((a: any, b: any) => Number(b.conversation_id === conversationId) - Number(a.conversation_id === conversationId));
+    return [...new Set(rows.map((r: any) => String(r.ref)))].slice(0, 5);
   } catch (e) {
     console.warn("órdenes asignadas no disponibles:", (e as Error).message);
     return [];

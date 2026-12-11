@@ -1,14 +1,27 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 10-dic-2026, tarde, Caracas. Migraciones aplicadas hasta **0562** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 11-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0563** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
 
-1. Leer primero «9-dic, tarde: reparto por alcance de cola…» (0527–0529, otra sesión), «Para retomar (cierre del 9-dic, 3 p. m.)», «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+1. Leer primero «11-dic, madrugada: datos del chat en la ficha y órdenes detectadas» (0563) y luego «9-dic, tarde: reparto por alcance de cola…» (0527–0529, otra sesión), «Para retomar (cierre del 9-dic, 3 p. m.)», «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 11-dic, madrugada: datos del chat en la ficha y órdenes detectadas (0563, publicado)
+
+Caso #6126 (AAUJ, orden S76403): Luis vendió por el chat y cargó la orden en Odoo con los datos de la destinataria (Gladys Aguiar); el cliente volvió dos días después por la guía y Nova le pidió el número otra vez. Barrido del 11-dic: 26 contactos con 29 órdenes en la misma situación.
+Decisiones de Gabriel (11-dic): los datos de otra persona se guardan aparte como datos de envío; un lead puede tener varios teléfonos, correos y cédulas (el principal es el número por el que escribe); Nova usa las órdenes detectadas con cualquier coincidencia.
+- `contact_details` (sin acceso directo; la ficha lo recibe por `contact_private`): datos extra propios o de un tercero (`third_party`, `person`), de `chat`, `order` o `advisor`.
+- Extracción (`analytics-jobs` acción `chat_details`, cron `kenex-chat-details` cada 3 min): mensajes del cliente con cédula, correo, teléfono, dirección o nombre (`kenex_meta.has_contact_data`) → Haiku 5.5 sin pensamiento (con pensamiento cortaba el JSON) → `motor_chat_details_save` llena lo vacío de la ficha (nombre solo si la ficha tiene un apodo del perfil) y guarda el resto; cada valor se comprueba contra el texto del cliente. Costo del atraso de 10 días: ~USD 0,50.
+- Órdenes detectadas (`identity_orders`, cron `kenex-identity-orders` cada 10 min, 300 conversaciones, revisión cada 3 h): cédula, correo o teléfono exactos (ficha + datos extra) → contactos de Odoo (cliente o envío) → órdenes creadas desde 2 h antes hasta 7 días después del inicio de la conversación → `conversation_orders` `auto`, `summary.via = datos_del_contacto`, en la conversación activa cuando se creó la orden. Atraso: 218 órdenes asignadas (178 por cédula); 27 de las 28 del barrido manual (+ S76403 a mano).
+- Nova (`turn.ts` `loadLinkedOrders`): órdenes `manual` y `auto` de esta conversación y de las del mismo contacto de los últimos 30 días. Probado en vivo (chat web casio-ve, test): con la orden en un caso anterior, Nova consultó S76403 sin pedir el número.
+- Ficha: órdenes de otros casos con «en el caso #N» (sin botón de quitar); bloque de datos extra y «Datos de envío · persona».
+- `fill_contact_from_orders` (0494) ya no pone en la ficha la cédula o el nombre de un tercero; 4 fichas corregidas (cédula movida a datos de envío, auditado).
+- Correos de relleno: `nocashea@email.com` está en 13.190 contactos de Odoo y 0494 lo había copiado a 66 fichas (limpiadas). `kenex_meta.is_placeholder_email` / `isPlaceholderEmail`; en la búsqueda de Odoo un valor compartido por más de 5 contactos se ignora.
+- Ojo Analítica: las órdenes `auto` cuentan como ventas atribuidas (0455); el atraso subió esa cifra de golpe.
 
 ### 10-dic, tarde (4): hilo único, regreso al mismo caso, Nova lee el historial, duplicados y seguridad del chat web (0557–0562, publicado)
 - 0557 (PEN-15681): `motor_returning_conversation(contact, brand, country)` (setting `reopen_same_case_hours`, 24; incluye la regla 0492 de aviso de envío) usado por `meta.ts` antes de crear conversación; `motor_ingest` reabre y, si una persona ya había respondido y el último asesor no está, `kenex_meta.reopen_attended_case` asigna a otro de la cola (`assign_conversation(...,'new')`), nunca Nova; nadie libre → humano sin asignar en la cola.

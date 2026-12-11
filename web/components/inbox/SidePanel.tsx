@@ -27,9 +27,11 @@ const MATCHED_BY: Record<string, string> = {
 };
 /** Who tied the order to the conversation (0456): an advisor, the automatic detection after a purchase link, or the customer asking about it. */
 function linkedLabel(l: NonNullable<CommerceOrder['linked']>): string {
-  if (l.source === 'auto') return `Detectada sola${l.matched_by && MATCHED_BY[l.matched_by] ? ` (por ${MATCHED_BY[l.matched_by]})` : ''}`;
+  // 0563: an order of another recent conversation of the same customer says which case it comes from
+  const from = l.case_number ? ` en el caso #${l.case_number}` : '';
+  if (l.source === 'auto') return `Detectada sola${from}${l.matched_by && MATCHED_BY[l.matched_by] ? ` (por ${MATCHED_BY[l.matched_by]})` : ''}`;
   if (l.source === 'consulta') return 'La consultó el cliente';
-  return `Asignada${l.by ? ` por ${l.by}` : ''}`;
+  return `Asignada${l.by ? ` por ${l.by}` : ''}${from}`;
 }
 
 export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: ConversationListItem; onChanged?: () => void; onDeleteLead?: () => void }) {
@@ -157,7 +159,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
                     <span className="ell">
                       {linkedLabel(o.linked)} · {shortTime(o.linked.at)}
                     </span>
-                    {canEditConv ? (
+                    {canEditConv && !o.linked.case_number ? (
                       <button
                         type="button"
                         className="iconbtn"
@@ -243,7 +245,7 @@ export function SidePanel({ conv, onChanged, onDeleteLead }: { conv: Conversatio
             {canEditConv && conv.country === 'VE' ? (
               <OrderLinker
                 conversationId={conv.id}
-                linkedRefs={(orders.data ?? []).filter((o) => o.linked && o.linked.source !== 'consulta').map((o) => o.ref.toUpperCase())}
+                linkedRefs={(orders.data ?? []).filter((o) => o.linked && o.linked.source !== 'consulta' && !o.linked.case_number).map((o) => o.ref.toUpperCase())}
                 onLinked={reloadOrders}
               />
             ) : null}

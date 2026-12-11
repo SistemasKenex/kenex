@@ -354,6 +354,29 @@ export interface WarrantyMove {
   trackingCode?: string | null;
 }
 
+/** Odoo contact data for exact identity matching (0563). */
+export interface IdentityPartner {
+  id: number;
+  doc: string | null; // digits only, no leading zeros
+  email: string | null;
+  phones: string[]; // E.164
+}
+
+/** Filler emails Odoo and the stores use when the customer gives none (nocashea@email.com: 13.190 contacts). Same rule as
+ *  kenex_meta.is_placeholder_email (0563). */
+export function isPlaceholderEmail(e: string | null | undefined): boolean {
+  const v = String(e ?? "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(v)) return true;
+  const [local, domain] = v.split("@");
+  return /^(no|nocashea|sin.?correo|sincorreo|ninguno|noemail|notiene|na|n.a|correo|email|test|prueba|x+)$/.test(local) ||
+    /^(email\.com|example\.com|no\.com|correo\.com|test\.com|mail\.com|nomail\.com)$/.test(domain);
+}
+
+/** Cédula/RIF digits without leading zeros: «V-21.097.567» → «21097567». */
+export function docDigits(v: string | null | undefined): string {
+  return String(v ?? "").replace(/\D/g, "").replace(/^0+/, "");
+}
+
 const ORDER_FIELDS = [
   "name",
   "client_order_ref",
@@ -585,6 +608,91 @@ export class OdooCommerce {
     const vats = [...new Set(ids.vats.map((v) => v.replace(/\D/g, "")).filter((v) => v.length >= 6 && v.length <= 10))].slice(0, 2);
     await run("cedula", vats.map((v) => ["partner_id.vat", "ilike", v]));
     return [...out.values()].slice(0, limit);
+  }
+
+  /**
+   * Batched identity search (0563, caso #6126): Odoo contacts whose cédula, email or phone is in the lists, and their sale
+   * orders (as customer or as shipping contact) placed in the window. The caller decides the exact match per conversation
+   * with the partner data returned here. Read only. Cédulas match their usual spellings exactly (21097567, V21097567,
+   * V-21.097.567…), never by «contains»: 7921568 must not match 17921568.
+   */
+  async identityOrdersBatch(
+    ids: { phones: string[]; emails: string[]; docs: string[]; fuzzyPhones?: string[] },
+    sinceUtc: string,
+    untilUtc: string,
+  ): Promise<{ partners: IdentityPartner[]; orders: Array<OrderRecord & { shippingPartnerId: number | null; dateUtc: string | null }> }> {
+    const odooTs = (iso: string) => iso.slice(0, 19).replace("T", " ");
+    const phones = [...new Set(ids.phones.map((p) => normalizePhoneVE(p)?.e164).filter((p): p is string => !!p))];
+    const fuzzy = [...new Set((ids.fuzzyPhones ?? []).map((p) => normalizePhoneVE(p)?.last10).filter((p): p is string => !!p))].slice(0, 40);
+    const emails = [...new Set(ids.emails.map((e) => e.trim().toLowerCase()).filter((e) => !isPlaceholderEmail(e)))];
+    const docs = [...new Set(ids.docs.map(docDigits).filter((d) => d.length >= 6 && d.length <= 10))];
+    const vatVariants = docs.flatMap((d) => {
+      const dotted = d.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return [d, dotted, ...["V", "E", "J", "G"].flatMap((l) => [`${l}${d}`, `${l}-${d}`, `${l}-${dotted}`, `${l}${dotted}`])];
+    });
+    // one query per kind (11-dic: a single OR with dozens of =ilike on email took more than 8 s over ~300k contacts)
+    const fields = ["vat", "email", "phone_sanitized", "phone", "mobile"];
+    const byId = new Map<number, Record<string, unknown>>();
+    const take = async (domain: unknown[]) => {
+      for (const r of await this.searchPaged("res.partner", domain, fields, 300, "id asc")) byId.set(Number(r.id), r);
+    };
+    if (phones.length) await take([["phone_sanitized", "in", phones]]);
+    if (vatVariants.length) await take([["vat", "in", vatVariants]]);
+    // emails: exact match on the usual spellings (lowercase, as typed) instead of =ilike
+    const emailVariants = [...new Set(emails.flatMap((e) => [e, e.charAt(0).toUpperCase() + e.slice(1), e.toUpperCase()]))];
+    for (let i = 0; i < emailVariants.length; i += 150) await take([["email", "in", emailVariants.slice(i, i + 150)]]);
+    // other phones written in the chat, in any spelling Odoo kept («0424-313.24.57»): slow, so few and never fatal
+    for (const p of fuzzy.slice(0, 12)) await take([["phone_mobile_search", "ilike", p]]).catch(() => null);
+    if (!byId.size) return { partners: [], orders: [] };
+    const rows = [...byId.values()];
+    const all: IdentityPartner[] = rows.map((r) => ({
+      id: Number(r.id),
+      doc: docDigits(String(r.vat || "")) || null,
+      email: r.email && !isPlaceholderEmail(String(r.email)) ? String(r.email).trim().toLowerCase() : null,
+      phones: [r.phone_sanitized, r.phone, r.mobile].map((x) => (x ? normalizePhoneVE(String(x))?.e164 : null)).filter((x): x is string => !!x),
+    }));
+    // a value shared by more than 5 Odoo contacts is filler (a store phone, a generic email), not a customer's identity
+    const uses = new Map<string, number>();
+    const bump = (k: string) => uses.set(k, (uses.get(k) ?? 0) + 1);
+    for (const p of all) {
+      if (p.doc) bump(`d:${p.doc}`);
+      if (p.email) bump(`e:${p.email}`);
+      for (const ph of new Set(p.phones)) bump(`p:${ph}`);
+    }
+    const shared = (k: string) => (uses.get(k) ?? 0) > 5;
+    const partners = all
+      .map((p) => ({
+        ...p,
+        doc: p.doc && !shared(`d:${p.doc}`) ? p.doc : null,
+        email: p.email && !shared(`e:${p.email}`) ? p.email : null,
+        phones: p.phones.filter((ph) => !shared(`p:${ph}`)),
+      }))
+      .filter((p) => p.doc || p.email || p.phones.length);
+    if (!partners.length) return { partners, orders: [] };
+    const pids = partners.map((p) => p.id);
+    const orders = await this.searchPaged(
+      "sale.order",
+      ["|", ["partner_id", "in", pids], ["partner_shipping_id", "in", pids], ["date_order", ">=", odooTs(sinceUtc)], ["date_order", "<=", odooTs(untilUtc)], ["state", "!=", "cancel"]],
+      [...ORDER_FIELDS, "partner_shipping_id"],
+      400,
+      "id asc",
+    );
+    return { partners, orders: orders.map((r) => ({
+      ...this.toOrder(r),
+      shippingPartnerId: m2oId(r.partner_shipping_id as M2O),
+      dateUtc: r.date_order ? `${String(r.date_order).replace(" ", "T")}Z` : null,
+    })) };
+  }
+
+  /** search_read past the 50-row cap of the read-only client, page by page (offset), up to `max` rows. */
+  private async searchPaged(model: string, domain: unknown[], fields: string[], max: number, order: string): Promise<Record<string, unknown>[]> {
+    const out: Record<string, unknown>[] = [];
+    while (out.length < max) {
+      const page = await this.odoo.call<Record<string, unknown>[]>(model, "search_read", [domain], { fields, limit: ODOO_MAX_LIMIT, offset: out.length, order });
+      out.push(...page);
+      if (page.length < ODOO_MAX_LIMIT) break;
+    }
+    return out.slice(0, max);
   }
 
   /** Level-2 factor: last 4 digits of the cédula/RIF of the order's contact (or of the dispatch). Never returns the document. */

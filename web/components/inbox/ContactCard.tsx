@@ -17,6 +17,7 @@ import {
   updateContact,
   updateConversationMeta,
   VE_STATES,
+  type ContactDetail,
   type ContactPatch,
 } from '@/lib/data/contacts';
 import type { Contact, ContactMemory, ConversationListItem, Json } from '@/lib/types';
@@ -94,6 +95,67 @@ interface Draft {
   notes: string;
   tags: string[];
   verified: boolean;
+}
+
+const DETAIL_LABEL: Record<ContactDetail['kind'], [string, string]> = {
+  phone: ['Otro teléfono', 'Otros teléfonos'],
+  email: ['Otro correo', 'Otros correos'],
+  doc: ['Otra cédula', 'Otras cédulas'],
+  name: ['Nombre en el chat', 'Nombres en el chat'],
+  address: ['Dirección', 'Direcciones'],
+};
+const DETAIL_SOURCE: Record<ContactDetail['source'], string> = { chat: 'del chat', order: 'de un pedido', advisor: 'del asesor' };
+
+/** 0563 (Gabriel, 11-dic): what the customer wrote in the chat or came on an order and does not fit the main fields. A lead
+ *  can have several phones and emails (the main phone is the one they write from); another person's data is shown apart,
+ *  grouped by that person, as shipping data. */
+function ContactExtras({ details }: { details: ContactDetail[] }) {
+  const own = details.filter((x) => !x.third_party);
+  const kinds = (['phone', 'email', 'doc', 'name', 'address'] as const).filter((k) => own.some((x) => x.kind === k));
+  const people = new Map<string, ContactDetail[]>();
+  for (const x of details.filter((y) => y.third_party)) {
+    const key = x.person?.trim() || 'Otra persona';
+    people.set(key, [...(people.get(key) ?? []), x]);
+  }
+  const show = (x: ContactDetail) => (x.kind === 'address' ? [x.value, x.city, x.state].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(', ') : x.value);
+  return (
+    <div style={{ marginTop: 10 }} data-testid="contact-extras">
+      {kinds.length ? (
+        <dl className="kv" style={{ margin: 0 }}>
+          {kinds.map((k) => {
+            const list = own.filter((x) => x.kind === k);
+            return (
+              <div key={k} style={{ display: 'contents' }}>
+                <dt>{DETAIL_LABEL[k][list.length > 1 ? 1 : 0]}</dt>
+                <dd className={k === 'phone' || k === 'doc' ? 'tnum' : undefined}>
+                  {list.map((x) => (
+                    <div key={x.value} className="ell" title={`${show(x)} · ${DETAIL_SOURCE[x.source]}`}>
+                      {show(x)}
+                    </div>
+                  ))}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : null}
+      {[...people.entries()].map(([person, list]) => (
+        <div key={person} style={{ marginTop: 8, fontSize: 12.5 }}>
+          <div className="faint" style={{ fontSize: 11.5 }}>
+            Datos de envío · {person}
+          </div>
+          {list
+            .filter((x) => x.kind !== 'name')
+            .map((x) => (
+              <div key={`${x.kind}-${x.value}`} className="ell" title={DETAIL_SOURCE[x.source]}>
+                {x.kind === 'doc' ? 'C.I. ' : ''}
+                {show(x)}
+              </div>
+            ))}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function ContactCard({ conv, contact, loading, onSaved, onCanEdit, onDelete }: { conv: ConversationListItem; contact: Contact | null; loading: boolean; onSaved: () => void; onCanEdit?: (v: boolean) => void; onDelete?: () => void }) {
@@ -240,6 +302,7 @@ export function ContactCard({ conv, contact, loading, onSaved, onCanEdit, onDele
             <dt>Cliente desde</dt>
             <dd>{contact ? shortTime(contact.created_at) : '—'}</dd>
           </dl>
+          {priv.data?.details.length ? <ContactExtras details={priv.data.details} /> : null}
           {a.tags?.length ? (
             <div className="row wrap" style={{ gap: 5, marginTop: 10 }}>
               {a.tags.map((t) => (

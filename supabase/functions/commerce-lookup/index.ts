@@ -27,23 +27,33 @@ Deno.serve(async (req) => {
   if (contact.country !== "VE") return json(req, { orders: [], note: "Este país no tiene Odoo conectado." });
 
   let refs: string[] = [];
-  const linked = new Map<string, { by: string | null; at: string; source: string; matched_by: string | null }>();
+  const linked = new Map<string, { by: string | null; at: string; source: string; matched_by: string | null; case_number: number | null }>();
   if (body.conversation_id) {
-    const { data: conv } = await db.from("conversations").select("order_refs").eq("id", String(body.conversation_id)).maybeSingle();
+    const convId = String(body.conversation_id);
+    const { data: conv } = await db.from("conversations").select("order_refs").eq("id", convId).maybeSingle();
     refs = conv?.order_refs ?? [];
-    // orders assigned by hand (0453) go first; who assigned them is shown on the card
-    const { data: lk } = await db.from("conversation_orders").select("ref,linked_by,linked_at,source,summary").eq("conversation_id", String(body.conversation_id)).order("linked_at");
-    const ids = [...new Set((lk ?? []).map((r) => r.linked_by).filter(Boolean))];
+    // orders assigned by hand (0453) go first; who assigned them is shown on the card. 0563 (caso #6126): also the orders
+    // of the contact's other conversations of the last 30 days (manual or detected), with their case number.
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const { data: others } = await db.from("conversations").select("id,number").eq("contact_id", contact.id).neq("id", convId).gte("created_at", since).limit(30);
+    const numberOf = new Map((others ?? []).map((c: { id: string; number: number }) => [c.id, c.number]));
+    const { data: lk } = await db.from("conversation_orders").select("ref,conversation_id,linked_by,linked_at,source,summary")
+      .in("conversation_id", [convId, ...numberOf.keys()]).order("linked_at");
+    const rows = (lk ?? []).filter((r) => r.conversation_id === convId || r.source !== "consulta")
+      .sort((a, b) => Number(a.conversation_id !== convId) - Number(b.conversation_id !== convId));
+    const ids = [...new Set(rows.map((r) => r.linked_by).filter(Boolean))];
     const { data: people } = ids.length ? await db.from("profiles").select("id,full_name").in("id", ids) : { data: [] };
     const nameOf = new Map((people ?? []).map((p: { id: string; full_name: string | null }) => [p.id, p.full_name]));
-    // source: manual (an advisor), auto (detected after a purchase link, 0455; matched_by telefono|correo|cedula|numero_de_orden),
+    // source: manual (an advisor), auto (detected by the customer's data, 0455/0563; matched_by telefono|correo|cedula|numero_de_orden),
     // consulta (the customer asked about it and Nova found it, 0456)
-    for (const r of lk ?? []) {
+    for (const r of rows) {
+      if (linked.has(r.ref)) continue;
       linked.set(r.ref, {
         by: r.linked_by ? nameOf.get(r.linked_by) ?? null : null,
         at: r.linked_at,
         source: String(r.source ?? "manual"),
         matched_by: (r.summary as { matched_by?: string } | null)?.matched_by ?? null,
+        case_number: r.conversation_id === convId ? null : numberOf.get(r.conversation_id) ?? null,
       });
     }
     refs = [...linked.keys(), ...refs.filter((r: string) => !linked.has(r))];
@@ -58,7 +68,7 @@ Deno.serve(async (req) => {
     }
     const orders = new Map<string, OrderRecord>();
     if (partnerIds.length) for (const o of await odoo.ordersForPartners(partnerIds, 8)) orders.set(o.ref, o);
-    const linkedOf = new Map<string, { by: string | null; at: string; ref: string; source: string; matched_by: string | null }>();
+    const linkedOf = new Map<string, { by: string | null; at: string; ref: string; source: string; matched_by: string | null; case_number: number | null }>();
     for (const r of refs.slice(0, linked.size + 5)) {
       const o = await odoo.findOrderByRef(r);
       if (!o) continue;
