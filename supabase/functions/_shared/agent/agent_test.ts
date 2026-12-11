@@ -168,6 +168,10 @@ Deno.test("verify: unbacked price, link, code, status are flagged", () => {
   assert(verifyReply("Su guía es 4455667788123", ctx).flags.length > 0);
   assert(verifyReply("Su pedido ya fue entregado", ctx).flags.includes("unbacked_status"));
   assert(verifyReply("Use el código KENEX20 para su descuento", ctx).flags.includes("discount_code"));
+  // PEN-15693: the office code of an agency is not a coupon; a coupon named like an agency still is
+  const agencies = "Enviamos por MRW, ZOOM, TEALCA o DOMESA. Dime el nombre y el código de la oficina de destino.";
+  assertFalse(verifyReply(agencies, ctx).flags.includes("discount_code"));
+  assert(verifyReply("Usa el código ZOOM20 al pagar", ctx).flags.includes("discount_code"));
   assert(verifyReply("Lo consulté en Odoo", ctx).flags.includes("internal_leak"));
   assert(verifyReply("Le llega en 2 a 3 días", ctx).flags.includes("unbacked_delivery_time"));
   assert(verifyReply("x".repeat(1300), ctx).flags.includes("too_long"));
