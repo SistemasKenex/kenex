@@ -966,8 +966,12 @@
 .newver{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:310;display:flex;align-items:center;gap:10px;background:var(--p600);color:#fff;border-radius:12px;padding:9px 12px 9px 14px;font-size:13px;box-shadow:var(--sh-lg)}.newver button{border:0;background:#fff;color:var(--p700);font-weight:700;border-radius:8px;padding:5px 10px;font-size:12.5px;cursor:pointer}
 
 /* ---------- Adjuntos en el hilo del inbox ---------- */
+/* links and secondary text inside the advisor's solid bubble take its text color (PEN-15695) */
+.m.out.human .b .lnk{color:inherit;text-decoration:underline}
+.m.out.human .b .faint,.m.out.human .b .audio .dur,.m.out.human .b .transcript .th{color:inherit;opacity:.85}
 .mthumb{display:block;border:0;padding:0;background:var(--well);border-radius:10px;overflow:hidden;cursor:zoom-in;max-width:240px}
-.mthumb img{display:block;max-width:240px;max-height:240px;object-fit:cover}
+/* min size: while a photo loads the bubble must not look empty */
+.mthumb img{display:block;min-width:96px;min-height:96px;max-width:240px;max-height:240px;object-fit:cover}
 .mthumb.ph{width:200px;height:120px;display:grid;place-items:center;align-content:center;gap:4px;color:var(--text-3);font-size:12px;cursor:default}
 .lightbox{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;cursor:zoom-out}
 .lightbox img{max-width:min(1200px,94vw);max-height:82vh;object-fit:contain;border-radius:8px}
