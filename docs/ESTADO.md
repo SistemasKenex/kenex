@@ -1,14 +1,32 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 11-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0565** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 11-dic-2026, mañana, Caracas. Migraciones aplicadas hasta **0565** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
 
-1. Leer primero «11-dic, madrugada: datos del chat en la ficha y órdenes detectadas» (0563) y luego «9-dic, tarde: reparto por alcance de cola…» (0527–0529, otra sesión), «Para retomar (cierre del 9-dic, 3 p. m.)», «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+1. Leer primero «Para retomar (cierre del 11-dic, mañana)» y las tres secciones del 11-dic (0563–0565); luego «9-dic, tarde: reparto por alcance de cola…» (0527–0529, otra sesión), «Para retomar (cierre del 9-dic, 3 p. m.)», «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### Para retomar (cierre del 11-dic, mañana)
+
+Publicado hoy en `main` (Vercel) y en Supabase, migraciones 0563–0565 aplicadas y funciones `analytics-jobs`, `agent-turn` y `commerce-lookup` desplegadas:
+1. **0563 · datos del chat y órdenes detectadas** (21830eb): `contact_details`, crons `kenex-chat-details` (3 min) y `kenex-identity-orders` (10 min), Nova lee las órdenes del contacto de 30 días. Probado en vivo con el chat web (test).
+2. **Mensajes a clientes** (5 a. m.): actualización del pedido a #6126, #5153, #6047, #5875, #5949 y #5234 (todos entregados; casos cerrados). Quedan con su asesor: #1954, #5872, #5841, #4689.
+3. **0564 · Campañas → Automáticos** (f0c9ab5): los 7 envíos automáticos con estado y números; arreglo de «pedido recibido» (espera el teléfono 6 h, uno por pedido).
+4. **Reenvío de «pedido recibido»** de pedidos del 10 y 11-dic que habían quedado «sin teléfono»: 74 enviados, 3 fallaron, 33 siguen sin teléfono (omitidos). Los de antes del 10-dic no se reenvían (decisión de Gabriel).
+5. **0565 · Analítica → Asesores → Atención por día** (bcb73d6).
+
+Pendientes y preguntas abiertas:
+- **«Sin atender el mismo día»** hoy cuenta toda conversación recibida a la que el asesor no escribió ese día, también las que se cerraron solas (el cliente dio las gracias, Nova resolvió). Pregunta abierta a Gabriel: ¿contar solo las que quedaron con el cliente esperando respuesta?
+- **Analítica de ventas atribuidas**: las ~218 órdenes `auto` del atraso de 0563 subieron de golpe las ventas atribuidas. Pregunta abierta: ¿separar «vendidas por el chat» de «detectadas por datos del cliente»?
+- **S76403** (AAUJ, #6126): falta la guía de ZOOM en Odoo (DSP/2026/13984 «Pendiente» con qty_delivered=1); la carga Luis o almacén.
+- **S76501**: borrador creado 32 min antes del primer mensaje; con la ventana de 2 h debería quedar asignado en la próxima vuelta del cron; verificar.
+- Extracción de datos del chat: a veces guarda como propios los datos de un tercero cuando el cliente compra para un familiar (caso #3998). Vigilar `contact_details`.
+- «Seguimientos» no ha enviado ninguno todavía (3 en espera).
+- Scripts de captura nuevos (gitignored): `web/tests/tutoriales/out/automaticos.mjs` y `asesores_dia.mjs` (`node … ../.env.local <carpeta>` con `next dev -p 3108`).
 
 ### 11-dic, mañana (2): Analítica → Asesores → «Atención por día» (0565, publicado)
 
