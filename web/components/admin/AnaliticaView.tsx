@@ -14,7 +14,7 @@ import { fetchAnalytics } from '@/lib/data/admin';
 import { fmt, usd } from '@/lib/format';
 import { AI_OUTCOME_LABEL, brandLabel, CHANNEL_LABEL, handoffReasonLabel, intentLabel, VERTICAL_SHORT } from '@/lib/labels';
 import type { AiOutcome, Analytics, AnalyticsAdvisor, AnalyticsDigest, AnalyticsKN, ChannelKind, KbGap, KbGapInsight, Vertical } from '@/lib/types';
-import { fetchDigestRecipients, fetchDigests, fetchKbGaps, fetchLastGapInsight, runDigest, runGapInsight, saveDigestRecipients } from '@/lib/data/analytics';
+import { fetchAdvisorDays, fetchDigestRecipients, fetchDigests, fetchKbGaps, fetchLastGapInsight, runDigest, runGapInsight, saveDigestRecipients } from '@/lib/data/analytics';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { errMsg } from '@/lib/format';
 import Link from 'next/link';
@@ -931,6 +931,7 @@ function Asesores({ a }: { a: Analytics }) {
           <div className="faint an-empty">Ningún asesor tuvo actividad en el periodo.</div>
         )}
       </Card>
+      <AtencionPorDia a={a} />
       {rows.length ? (
         <div className="an-grid">
           <Card title="Conversaciones atendidas por asesor">
@@ -954,6 +955,119 @@ function Asesores({ a }: { a: Analytics }) {
         </div>
       ) : null}
     </>
+  );
+}
+
+// Gabriel, 11-dic: «cuánto logra atender el asesor por día, y cuánto deja de atender ese mismo día que le llegó» (0565).
+function AtencionPorDia({ a }: { a: Analytics }) {
+  const s = useSession();
+  const q = useAsync(() => fetchAdvisorDays(s.country, s.brand, a.from, a.to), [s.country, s.brand, a.from, a.to], []);
+  const days = useMemo(() => {
+    const out: string[] = [];
+    for (let d = a.from; d <= a.to && out.length < 400; d = addDays(d, 1)) out.push(d);
+    return out;
+  }, [a.from, a.to]);
+  const showDays = days.length <= 14;
+  const rows = q.data ?? [];
+  const tot = rows.reduce((t, r) => ({ received: t.received + r.received, unattended: t.unattended + r.unattended, moved: t.moved + r.moved }), { received: 0, unattended: 0, moved: 0 });
+  return (
+    <Card
+      title="Atención por día"
+      sub={
+        <>
+          <b>Atendidas</b>: conversaciones en las que el asesor escribió ese día. <b>Sin atender el mismo día</b>: le llegaron ese día y no les escribió antes de que
+          terminara el día (incluye las que el reparto pasó a otra persona).
+          {tot.received ? ` En el periodo quedaron ${fmt(tot.unattended)} de ${fmt(tot.received)} recibidas (${pctTxt(pct(tot.unattended, tot.received))}); ${fmt(tot.moved)} pasaron a otro asesor.` : ''}
+        </>
+      }
+    >
+      {q.error ? (
+        <ErrorState error={q.error} onRetry={q.reload} />
+      ) : q.loading && !rows.length ? (
+        <Loading />
+      ) : rows.length ? (
+        <div className="tbl-wrap">
+          <table className="t an-t an-days">
+            <thead>
+              <tr>
+                <th>Asesor</th>
+                <th className="r" title="Promedio de conversaciones atendidas en los días en que escribió">
+                  Atiende por día
+                </th>
+                <th className="r" title="Conversaciones en las que escribió en el periodo, sumando cada día">
+                  Atendidas
+                </th>
+                <th className="r" title="Conversaciones que el reparto le asignó (una por día)">
+                  Recibidas
+                </th>
+                <th className="r" title="De las recibidas, las que no atendió el mismo día que le llegaron">
+                  Sin atender el mismo día
+                </th>
+                <th className="r" title="De las que no atendió, las que el reparto le dio a otra persona ese mismo día">
+                  Pasaron a otro
+                </th>
+                {showDays
+                  ? days.map((d) => (
+                      <th key={d} className="r" title="Atendidas ese día · sin atender de las que le llegaron ese día">
+                        {dayLabel(d)}
+                      </th>
+                    ))
+                  : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const byDay = new Map(r.days.map((c) => [c.d, c]));
+                return (
+                  <tr key={r.user_id}>
+                    <td>
+                      <b>{r.name}</b>
+                      <div className="faint">{fmt(r.days_active)} {r.days_active === 1 ? 'día' : 'días'} con atención</div>
+                    </td>
+                    <td className="r tnum">
+                      <b>{r.days_active ? fmt(r.attended / r.days_active, r.attended / r.days_active < 10 ? 1 : 0) : '—'}</b>
+                    </td>
+                    <td className="r tnum">{fmt(r.attended)}</td>
+                    <td className="r tnum">{fmt(r.received)}</td>
+                    <td className="r tnum">
+                      {r.unattended ? (
+                        <>
+                          <span style={{ color: 'var(--warn)', fontWeight: 600 }}>{fmt(r.unattended)}</span>
+                          <div className="faint">{pctTxt(pct(r.unattended, r.received))}</div>
+                        </>
+                      ) : (
+                        '0'
+                      )}
+                    </td>
+                    <td className="r tnum">{r.moved ? fmt(r.moved) : '—'}</td>
+                    {showDays
+                      ? days.map((d) => {
+                          const c = byDay.get(d);
+                          return (
+                            <td key={d} className="r tnum">
+                              {c && (c.attended || c.received) ? (
+                                <>
+                                  {c.attended ? <b>{fmt(c.attended)}</b> : <span className="faint">0</span>}
+                                  {c.unattended ? <div style={{ color: 'var(--warn)', fontSize: 11 }}>{fmt(c.unattended)} sin atender</div> : null}
+                                </>
+                              ) : (
+                                <span className="faint">—</span>
+                              )}
+                            </td>
+                          );
+                        })
+                      : null}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!showDays ? <div className="faint" style={{ marginTop: 8 }}>Elige un periodo de 14 días o menos para ver cada día.</div> : null}
+        </div>
+      ) : (
+        <div className="faint an-empty">Ningún asesor recibió ni atendió conversaciones en el periodo.</div>
+      )}
+    </Card>
   );
 }
 

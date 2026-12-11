@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 11-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0564** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 11-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0565** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,11 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 11-dic, mañana (2): Analítica → Asesores → «Atención por día» (0565, publicado)
+
+- `analytics_advisor_days` (consulta aparte de `analytics_build`, ~160 ms en 7 días): por asesor y día local, atendidas (conversaciones en que escribió ese día), recibidas (asignaciones del reparto, una por día), sin atender el mismo día (recibidas sin mensaje suyo antes de terminar el día) y cuántas de esas pasó el reparto a otra persona ese día. Tarjeta debajo de «Por asesor» con promedio por día activo y, en periodos de 14 días o menos, una columna por día.
+- «Pedido recibido» atrasado (Gabriel, 11-dic): se borraron los omitidos «sin teléfono» de pedidos del 10 y 11-dic (419 filas) para que el motor corregido les mande el aviso si siguen sin despachar y sin conversación (~72 con teléfono).
 
 ### 11-dic, mañana: Campañas → Automáticos y «pedido recibido» que esperaba el teléfono (0564, publicado)
 

@@ -2015,3 +2015,5 @@ div.rq-in{cursor:default}
 
 /* 0564: Campañas → Automáticos: celdas con descripción y motivos en varias líneas */
 .auto-t table.t td{height:auto;padding-top:9px;padding-bottom:9px}
+/* 0565: Analítica → Asesores → Atención por día: celdas con dos líneas */
+table.t.an-days td{height:auto;padding-top:6px;padding-bottom:6px}

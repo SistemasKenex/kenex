@@ -19,6 +19,25 @@ async function invokeJobs<T>(body: Record<string, unknown>): Promise<T> {
 }
 const brandArg = (b: BrandFilter) => (b === 'all' ? null : b);
 
+// ── Analítica → Asesores: atención por día (0565) ──
+export interface AdvisorDayCell { d: string; attended: number; msgs: number; received: number; same_day: number; unattended: number; moved: number }
+export interface AdvisorDays {
+  user_id: string;
+  name: string;
+  days_active: number;
+  attended: number;
+  received: number;
+  same_day: number;
+  unattended: number;
+  moved: number;
+  days: AdvisorDayCell[];
+}
+export async function fetchAdvisorDays(country: string, brand: BrandFilter, from: string, to: string): Promise<AdvisorDays[]> {
+  const { data, error } = await supabase().rpc('analytics_advisor_days' as never, { p_country: country, p_brand: brandArg(brand), p_from: from, p_to: to } as never);
+  if (error) throw error;
+  return ((data as unknown as { rows?: AdvisorDays[] } | null)?.rows ?? []) as AdvisorDays[];
+}
+
 export async function fetchKbGaps(country: string, brand: BrandFilter, from: string, to: string): Promise<KbGap[]> {
   const { data, error } = await supabase().rpc('admin_kb_gaps', { p_country: country, p_brand: brandArg(brand) as string, p_from: from, p_to: to, p_limit: 300 });
   if (error) throw error;
