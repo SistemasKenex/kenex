@@ -89,7 +89,7 @@ Convenciones: PK `uuid` (salvo `countries.code`, `brands.code`), `country` oblig
 | `messages` | **Particionada por mes**, PK `(id, created_at)` | `direction`, `author_type`, `kind`, `is_private`, `body`, `external_id`, `client_msg_id`, `delivery_status`, `ai_run_id`. Dedupe único `(conversation_id, client_msg_id, created_at)` y `(external_id, created_at)` |
 | `media` | Adjuntos y audios (bucket `media`) | `message_id` (sin FK: messages es particionada), `purge_after`, `transcript`, `stt_*` |
 | `conversation_followups` | «Posponer» con seguimiento automático (0530): una fila por envío programado | `step`/`total`, `hours` (el intervalo que eligió el asesor), `due_at` (= step × hours), `template_id`, `variables`, `status` (pending → sending → sent · cancelled · failed), `cancel_reason` (cliente_respondio, reactivada, cerrada, reprogramada). Se crea con `snooze_conversation(conv, plantilla, intervalo, variables)`; guardian `followups` envía; el trigger `trg_conversations_followups_unsnooze` cancela al salir de `snoozed`; `kenex_meta.followups_wake_sweep` la reabre tras el último |
-| `followup_settings` | Opciones de «Posponer» por país (0530): `interval_hours[]` que elige el asesor (VE: 24, 42, 72) y `max_followups` (VE: 3). Se lee con `followup_options(país)` y se edita en Alertas y SLA (`admin_alert_settings_set`, clave `followup`) |
+| `followup_settings` | Opciones de «Posponer» por país (0530): `interval_hours[]` que elige el asesor (VE: 24, 48, 72) y `max_followups` (VE: 3). Se lee con `followup_options(país)` y se edita en Alertas y SLA (`admin_alert_settings_set`, clave `followup`) |
 | `handoffs` | Traspasos IA → humano | `reason`, `summary`, `taken_by`, `taken_at` |
 
 Triggers en `messages`:

@@ -1,6 +1,7 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../Icon';
+import { Lightbox } from '../Lightbox';
 import { Avatar } from '../ui';
 import { clockTime, fmt, usd } from '@/lib/format';
 import { fetchToolCalls } from '@/lib/data/admin';
@@ -188,12 +189,7 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
       if (retryTimer) clearTimeout(retryTimer);
     };
   }, [path, m.kind, retryTick]);
-  useEffect(() => {
-    if (!zoom) return;
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && setZoom(false);
-    document.addEventListener('keydown', k);
-    return () => document.removeEventListener('keydown', k);
-  }, [zoom]);
+  const closeZoom = useCallback(() => setZoom(false), []);
   const openDoc = async () => {
     if (!path) return;
     const { data } = await supabase().storage.from('media').createSignedUrl(path, 600);
@@ -246,22 +242,7 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
           </div>
         )}
         {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{m.body}</div> : null}
-        {zoom && url ? (
-          <div className="lightbox" role="dialog" aria-modal="true" aria-label="Imagen ampliada" onClick={() => setZoom(false)}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- signed URL */}
-            <img src={url} alt={m.body ?? 'Imagen del cliente'} />
-            <div className="lb-bar" onClick={(e) => e.stopPropagation()}>
-              <a className="btn sm" href={url} target="_blank" rel="noreferrer">
-                <Icon name="ext" size="sm" />
-                Abrir original
-              </a>
-              <button type="button" className="btn sm" onClick={() => setZoom(false)} autoFocus>
-                <Icon name="x" size="sm" />
-                Cerrar
-              </button>
-            </div>
-          </div>
-        ) : null}
+        {zoom && url ? <Lightbox url={url} alt={m.body ?? 'Imagen del cliente'} onClose={closeZoom} /> : null}
       </div>
     );
   if (m.kind === 'video')
