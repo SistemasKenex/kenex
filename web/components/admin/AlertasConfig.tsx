@@ -194,7 +194,7 @@ export function AlertasConfig({ tabs }: { tabs: ReactNode }) {
               <label className="fld">
                 <span>Opciones de «cada cuánto» que elige el asesor</span>
                 <span className="inact-in">
-                  <input className="inp" inputMode="numeric" value={f.followup_hours} onChange={(e) => set('followup_hours', e.target.value)} disabled={!canEdit} placeholder="24, 42, 72" />
+                  <input className="inp" inputMode="numeric" value={f.followup_hours} onChange={(e) => set('followup_hours', e.target.value)} disabled={!canEdit} placeholder="24, 48, 72" />
                   h
                 </span>
                 <small className="faint">Horas separadas por coma, de menor a mayor (hasta 6 opciones, máximo 168 h).</small>
