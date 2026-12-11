@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 11-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0563** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 11-dic-2026, madrugada, Caracas. Migraciones aplicadas hasta **0564** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -9,6 +9,12 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### 11-dic, mañana: Campañas → Automáticos y «pedido recibido» que esperaba el teléfono (0564, publicado)
+
+- Pestaña «Automáticos» (antes «Avisos de envío») con `auto_sends_overview`: pedido recibido, aviso MRW, seguimientos, encuesta, «Tu caso ya lo tiene…», fuera de horario y foto de la guía; estado, enviados 24 h / 7 días, leídos, respondieron, no salieron (motivos) y costo de Meta. Debajo sigue la tarjeta del aviso MRW (sus números ya no suman «pedido recibido»).
+- Fallo arreglado en «pedido recibido»: se revisaba el pedido 2-3 min después de creado, antes de que Odoo trajera el teléfono, y quedaba «sin teléfono» para siempre (857 del 8 al 11-dic). Ahora espera hasta 6 h. El espejo de Cashea (c:) y Odoo (o:) del mismo pedido eran dos avisos (3 clientes lo recibieron doble): ahora uno por número de pedido. Los omitidos viejos no se reenviaron.
+- 11-dic, 5 a. m.: actualización del pedido a 6 clientes sin respuesta (#6126, #5153, #6047, #5875, #5949, #5234), payload `order_update`, casos cerrados. Quedan con su asesor: #1954 (anular Cashea), #5872 (envío a Yaritagua), #5841 (retiro, viaja), #4689 (mayorista en borrador).
 
 ### 11-dic, madrugada: datos del chat en la ficha y órdenes detectadas (0563, publicado)
 

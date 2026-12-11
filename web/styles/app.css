@@ -2012,3 +2012,6 @@ div.rq-in{cursor:default}
   .th-h{flex-wrap:wrap;min-height:0}
   .th-h .acts{order:3;width:100%;flex-wrap:wrap}
 }
+
+/* 0564: Campañas → Automáticos: celdas con descripción y motivos en varias líneas */
+.auto-t table.t td{height:auto;padding-top:9px;padding-bottom:9px}

@@ -10,8 +10,10 @@ import { VarsForm, WaPreview, previewOf } from './PlantillasView';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
 import {
+  AUTO_SKIP,
   NOTICE_SKIP,
   NOTICE_STATUS,
+  fetchAutoSends,
   fetchOrderNotify,
   setOrderNotify,
   CAMPAIGN_STATUS,
@@ -33,6 +35,8 @@ import {
   saveCampaignSettings,
   submitCampaign,
   type AudienceDef,
+  type AutoSend,
+  type AutoSendKey,
   type AudiencePreview,
   type Campaign,
   type CampaignSettings,
@@ -94,11 +98,14 @@ export function CampanasView() {
           Reglas de envío
         </button>
         <button role="tab" aria-selected={tab === 'notices'} onClick={() => setTab('notices')}>
-          Avisos de envío
+          Automáticos
         </button>
       </div>
       {tab === 'notices' ? (
-        <NoticesCard />
+        <>
+          <AutoSendsCard />
+          <NoticesCard />
+        </>
       ) : tab === 'settings' ? (
         <SettingsCard />
       ) : (
@@ -975,6 +982,123 @@ function SettingsCard() {
 }
 
 /** Shipping notice with the MRW guide (0492): switch, last 24 h / 7 days and the latest notices. */
+// «Automáticos» (0564): todo lo que sale solo por WhatsApp, con su estado y cuánto envía. Gabriel, 11-dic: «poner todas para
+// saber cuáles están activas y cuántas se envían».
+const AUTO_INFO: Record<AutoSendKey, { name: string; when: string; template: boolean; href?: string }> = {
+  order_received: { name: 'Pedido recibido', when: 'Cada pedido nuevo de Cashea o de la tienda web, si el cliente no tiene conversación reciente en esa marca. Espera hasta 6 h a que Odoo traiga el teléfono.', template: true },
+  shipped_mrw: { name: 'Aviso de envío con la guía MRW', when: 'Cuando el pedido pasa a «enviado» en Odoo con la foto de la guía MRW (detalle abajo).', template: true },
+  followups: { name: 'Seguimientos', when: 'Los programa el asesor desde la conversación; salen solos si el cliente no responde.', template: true },
+  csat: { name: 'Encuesta de satisfacción', when: 'Tras cerrar una conversación que atendió una persona, si sigue abierta la ventana de 24 h.', template: false, href: '/encuestas' },
+  assignment_notice: { name: 'Aviso «Tu caso ya lo tiene…»', when: 'Cuando Nova pasa la conversación a un asesor y queda asignada (uno por traspaso).', template: false },
+  ooh_notice: { name: 'Aviso fuera de horario', when: 'Cuando el cliente necesita una persona fuera del horario de atención (uno por periodo).', template: false },
+  dispatch_label: { name: 'Foto de la guía', when: 'Nova la manda cuando el cliente pregunta por su envío y la guía ya tiene foto.', template: false },
+};
+const AUTO_STATE: Record<AutoSend['state'], { label: string; tone: string }> = {
+  on: { label: 'Encendido', tone: 'ok' },
+  off: { label: 'Apagado', tone: 'line' },
+  always: { label: 'Siempre activo', tone: 'ok' },
+  advisor: { label: 'Lo programa el asesor', tone: 'info' },
+  on_request: { label: 'Cuando el cliente pregunta', tone: 'info' },
+};
+
+function AutoSendsCard() {
+  const s = useSession();
+  const ov = useAsync(() => fetchAutoSends(s.country), [s.country], null);
+  if (ov.error) return <ErrorState error={ov.error} onRetry={ov.reload} />;
+  if (!ov.data) return <SkeletonRows n={5} />;
+  const rows = ov.data;
+  const cost7 = rows.reduce((a, r) => a + (r.d7.cost_usd ?? 0), 0);
+  const sent1 = rows.reduce((a, r) => a + (r.d1.sent ?? 0), 0);
+  const sent7 = rows.reduce((a, r) => a + (r.d7.sent ?? 0), 0);
+  const active = rows.filter((r) => r.state !== 'off').length;
+  const pct = (a?: number, b?: number) => (a != null && b ? `${Math.round((a / b) * 100)} %` : '—');
+  return (
+    <section className="card" style={{ padding: 16, marginBottom: 12 }}>
+      <h3 style={{ margin: 0 }}>Envíos automáticos por WhatsApp</h3>
+      <p className="hint" style={{ marginTop: 4, maxWidth: 760 }}>
+        Lo que sale sin que nadie lo escriba. Las plantillas las cobra Meta y pueden salir fuera de la ventana de 24 h; los mensajes dentro de la conversación no tienen costo.
+        Las respuestas de Nova no están aquí: son la atención misma.
+      </p>
+      <div className="kpis camp-kpis" style={{ marginTop: 10 }}>
+        <Kpi k="Activos" v={`${active} de ${rows.length}`} d={rows.filter((r) => r.state === 'off').map((r) => AUTO_INFO[r.key]?.name).join(', ') || 'ninguno apagado'} />
+        <Kpi k="Enviados 24 h" v={fmt(sent1)} d="todos los automáticos" />
+        <Kpi k="Enviados 7 días" v={fmt(sent7)} d="todos los automáticos" />
+        <Kpi k="Costo 7 días" v={usd(cost7)} d="plantillas de pedido (Meta)" />
+      </div>
+      <div className="tbl-wrap auto-t" style={{ marginTop: 14 }}>
+        <table className="t">
+          <thead>
+            <tr>
+              <th>Envío</th>
+              <th>Estado</th>
+              <th style={{ textAlign: 'right' }}>24 h</th>
+              <th style={{ textAlign: 'right' }}>7 días</th>
+              <th style={{ textAlign: 'right' }}>Leídos</th>
+              <th style={{ textAlign: 'right' }}>Respondieron</th>
+              <th style={{ textAlign: 'right' }}>No salieron</th>
+              <th style={{ textAlign: 'right' }}>Costo 7 días</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const info = AUTO_INFO[r.key] ?? { name: r.key, when: '', template: false };
+              const st = AUTO_STATE[r.state] ?? { label: r.state, tone: 'line' };
+              const notOut = (r.d7.skipped ?? 0) + (r.d7.failed ?? 0);
+              const reasons = Object.entries(r.skip_reasons ?? {})
+                .sort((a, b) => b[1] - a[1])
+                .map(([k, n]) => `${AUTO_SKIP[k] ?? k}: ${fmt(n)}`)
+                .join(' · ');
+              return (
+                <tr key={r.key}>
+                  <td style={{ whiteSpace: 'normal', minWidth: 300, maxWidth: 420, verticalAlign: 'top' }}>
+                    <b>{info.name}</b> <span className="pill line">{info.template ? 'Plantilla' : 'En la conversación'}</span>
+                    <div className="hint">{info.when}</div>
+                    {info.href ? (
+                      <Link className="hint" href={info.href}>
+                        Configurar
+                      </Link>
+                    ) : null}
+                  </td>
+                  <td style={{ whiteSpace: 'normal', minWidth: 150, verticalAlign: 'top' }}>
+                    <span className={`pill ${st.tone}`}>{st.label}</span>
+                    {r.state === 'on' && r.since ? <div className="hint">desde {dateTime(r.since)}</div> : null}
+                    {r.d1.pending ? <div className="hint">{fmt(r.d1.pending)} en espera</div> : null}
+                  </td>
+                  <td style={{ textAlign: 'right', verticalAlign: 'top' }}>{fmt(r.d1.sent ?? 0)}</td>
+                  <td style={{ textAlign: 'right', verticalAlign: 'top' }}>{fmt(r.d7.sent ?? 0)}</td>
+                  <td style={{ textAlign: 'right', verticalAlign: 'top' }}>{r.d7.read != null ? pct(r.d7.read, r.d7.sent) : '—'}</td>
+                  <td style={{ textAlign: 'right', verticalAlign: 'top' }}>
+                    {r.d7.replied != null ? (
+                      <>
+                        {fmt(r.d7.replied)}
+                        <div className="hint">{pct(r.d7.replied, r.d7.sent)}</div>
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'normal', minWidth: 190, verticalAlign: 'top' }} title={reasons || undefined}>
+                    {notOut ? fmt(notOut) : '—'}
+                    {Object.entries(r.skip_reasons ?? {})
+                      .sort((a, b) => b[1] - a[1])
+                      .slice(0, 3)
+                      .map(([k, n]) => (
+                        <div key={k} className="hint">
+                          {AUTO_SKIP[k] ?? k}: {fmt(n)}
+                        </div>
+                      ))}
+                  </td>
+                  <td style={{ textAlign: 'right', verticalAlign: 'top' }}>{info.template && r.d7.cost_usd != null ? usd(r.d7.cost_usd) : info.template ? '—' : 'sin costo'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function NoticesCard() {
   const s = useSession();
   const toast = useToast();
@@ -1032,6 +1156,7 @@ function NoticesCard() {
           <thead>
             <tr>
               <th>Cuándo</th>
+              <th>Aviso</th>
               <th>Pedido</th>
               <th>Orden</th>
               <th>Guía MRW</th>
@@ -1042,6 +1167,7 @@ function NoticesCard() {
             {recent.map((r) => (
               <tr key={r.order_key}>
                 <td>{dateTime(r.t)}</td>
+                <td>{r.kind === 'order_received' ? 'Pedido recibido' : 'Envío MRW'}</td>
                 <td>
                   {r.brand ? <BrandTag brand={r.brand} /> : null} {r.odoo_name}
                 </td>
@@ -1050,7 +1176,7 @@ function NoticesCard() {
                 <td>
                   <span className={`pill ${NOTICE_STATUS[r.status]?.tone ?? 'line'}`}>{NOTICE_STATUS[r.status]?.label ?? r.status}</span>
                   {r.replied_at ? <span className="pill ok" style={{ marginLeft: 4 }}>Respondió</span> : null}
-                  {r.skip_reason || r.error ? <div className="hint">{r.error ?? NOTICE_SKIP[r.skip_reason ?? ''] ?? r.skip_reason}</div> : null}
+                  {r.skip_reason || r.error ? <div className="hint">{r.error ?? AUTO_SKIP[r.skip_reason ?? ''] ?? NOTICE_SKIP[r.skip_reason ?? ''] ?? r.skip_reason}</div> : null}
                   {r.conversation_id ? (
                     <Link className="hint" href={`/inbox?c=${r.conversation_id}`}>
                       Ver conversación
@@ -1064,7 +1190,7 @@ function NoticesCard() {
         </div>
       ) : (
         <p className="hint" style={{ marginTop: 14 }}>
-          Aún no ha salido ningún aviso.
+          Aún no ha salido ningún aviso de pedido.
         </p>
       )}
     </section>

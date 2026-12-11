@@ -397,7 +397,7 @@ export interface OrderNotifyOverview {
   settings: { enabled: boolean; agencies: string[]; start_at: string; daily_cap: number; updated_at: string } | null;
   day: { sent: number; delivered: number; read: number; replied: number; failed: number; waiting: number; cost_usd: number };
   week: { sent: number; read: number; replied: number; cost_usd: number };
-  recent: { t: string; order_key: string; odoo_name: string | null; order_number: string | null; brand: string | null; status: string; skip_reason: string | null; error: string | null; guide: string | null; conversation_id: string | null; replied_at: string | null; read_at: string | null }[];
+  recent: { t: string; order_key: string; kind?: string | null; odoo_name: string | null; order_number: string | null; brand: string | null; status: string; skip_reason: string | null; error: string | null; guide: string | null; conversation_id: string | null; replied_at: string | null; read_at: string | null }[];
 }
 export async function fetchOrderNotify(country: string): Promise<OrderNotifyOverview | null> {
   const { data, error } = await db().rpc('order_notify_overview', { p_country: country });
@@ -413,7 +413,7 @@ export const NOTICE_STATUS: Record<string, { label: string; tone: string }> = {
   sent: { label: 'Enviado', tone: 'info' },
   delivered: { label: 'Entregado', tone: 'info' },
   read: { label: 'Leído', tone: 'ok' },
-  failed: { label: 'Falló', tone: 'err' },
+  failed: { label: 'Falló', tone: 'bad' },
   skipped: { label: 'No enviado', tone: 'line' },
 };
 export const NOTICE_SKIP: Record<string, string> = {
@@ -421,4 +421,33 @@ export const NOTICE_SKIP: Record<string, string> = {
   sin_guia_mrw: 'Sin número MRW en 48 h (o la foto no coincide con Odoo)',
   guia_de_otra_agencia: 'La guía es de otra agencia (Odoo dice MRW)',
   sin_numero_de_orden: 'Sin número de orden',
+  sin_numero_cashea: 'Sin número de orden de Cashea',
+};
+
+// ── Every automatic WhatsApp send (0564): state and numbers of 24 h and 7 days ──
+export type AutoSendKey = 'order_received' | 'shipped_mrw' | 'followups' | 'csat' | 'assignment_notice' | 'ooh_notice' | 'dispatch_label';
+export interface AutoSendCounts { sent: number; read?: number; replied?: number; failed?: number; skipped?: number; pending?: number; cost_usd?: number }
+export interface AutoSend {
+  key: AutoSendKey;
+  /** on/off: has a switch · always: runs whenever it applies · advisor: an advisor schedules it · on_request: Nova sends it when asked */
+  state: 'on' | 'off' | 'always' | 'advisor' | 'on_request';
+  since?: string | null;
+  d1: AutoSendCounts;
+  d7: AutoSendCounts;
+  skip_reasons?: Record<string, number> | null;
+}
+export async function fetchAutoSends(country: string): Promise<AutoSend[] | null> {
+  const { data, error } = await db().rpc('auto_sends_overview', { p_country: country });
+  if (error) throw error;
+  return (data as { items: AutoSend[] } | null)?.items ?? null;
+}
+export const AUTO_SKIP: Record<string, string> = {
+  ...NOTICE_SKIP,
+  sin_telefono: 'Sin teléfono venezolano al revisar el pedido',
+  error: 'Error de Meta',
+  enviada_hace_poco: 'Recibió otra encuesta hace poco',
+  fuera_ventana_24h: 'Pasaron las 24 h de WhatsApp',
+  sin_atencion_humana: 'Solo la atendió Nova',
+  ya_respondio: 'Ya había respondido',
+  reabierta: 'Se reabrió la conversación',
 };
