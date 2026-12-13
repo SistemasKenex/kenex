@@ -1,14 +1,23 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 11-dic-2026, mañana, Caracas. Migraciones aplicadas hasta **0567** (0440–0562 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 13-dic-2026, mediodía, Caracas. Migraciones aplicadas hasta **0569** (0440–0569 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
 
-1. Leer primero «Para retomar (cierre del 11-dic, mañana)» y las tres secciones del 11-dic (0563–0565); luego «9-dic, tarde: reparto por alcance de cola…» (0527–0529, otra sesión), «Para retomar (cierre del 9-dic, 3 p. m.)», «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
+1. Leer primero «Para retomar (cierre del 13-dic, mediodía)», después «Para retomar (cierre del 11-dic, mañana)» y las tres secciones del 11-dic (0563–0565); luego «9-dic, tarde: reparto por alcance de cola…» (0527–0529, otra sesión), «Para retomar (cierre del 9-dic, 3 p. m.)», «Para retomar (cierre del 9-dic, 1:45 p. m.)» y «Para retomar (cierre del 9-dic, 6:30 a. m.)» justo debajo y después «Para retomar (cierre del 7-dic, 10:45 p. m.)»; luego este archivo (secciones 1 «Nuevo el 6-dic», 3 y 5) y `kb/REVISION-PENDIENTE.md` (decisiones de KB D7–D12).
 2. `git pull` en `Kenex/`; `.env.local` está en la raíz de `Kenex/` (secretos, nunca imprimir). Verificar despliegue: `https://kenex.vercel.app/api/version`.
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
+
+### Para retomar (cierre del 13-dic, mediodía)
+
+Revisión profunda de las 619 conversaciones con mensaje de cliente del 12 y 13-dic (`scripts/revision_profunda.ts`, Haiku 5.5, USD 0,88; CSV enviado a Gabriel por Telegram). Hallazgos: plazos de entrega contradictorios entre Nova y asesores, retiro con Cashea mal explicado, cola «VE · Garantías» sin nadie activo conectado, clientes de Casio esperando 20–45 h con Kevin. Corregido y desplegado (commit 5330f2b; funciones agent-turn, meta-webhook, webchat, guardian, commerce-lookup, csat-insights, send-message, integrations-check, analytics-jobs y asistente):
+1. **Stock desde Odoo** (Gabriel: «Odoo es la fuente de la verdad»): `OdooCommerce.freeQtyOnline` (product.product por SKU, almacén ONLINE 35, caché 60 s) pisa la disponibilidad de `catalog_search`/`catalog_product` antes de que Nova la lea; si Odoo falla queda la de Shopify (coincidían 100 de 100). Se quitó «Un asesor va a confirmarte si esta disponibilidad es correcta» (no avisaba a nadie: 116 de 173 chats sin asesor).
+2. **0568 · cierre tras despedida**: `close_quiet_sweep` también cierra si el cliente escribió último y el último turno de Nova posterior fue `silent`. Cerró 5 atascadas (pedidos/info). Ventas sigue sin cierre automático por diseño (564 abiertas de IA).
+3. **0569 (KB) + prompt `2026-12-13.1`**: todos los envíos 3 a 5 días hábiles por la alta demanda (sin mismo día); lo más rápido es retirar en la sede de Boleíta, también pedidos web si el cliente lo pide, con traspaso (cambio_entrega) para que un asesor confirme y lo cambie en el sistema. Probado con `probar-nova.mjs`.
+- Horario: **no se cambia** (sábado tarde y domingo se trabajan solo por diciembre; Gabriel).
+- Pendiente: la carpeta `supabase/functions/_shared/orders_sync_test.ts/` (desde el 8-dic) rompe el chequeo de tipos de `deno test` sin argumentos; correr con `--ignore=_shared/orders_sync_test.ts`.
 
 ### Para retomar (cierre del 11-dic, mañana)
 
