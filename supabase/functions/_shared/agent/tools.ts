@@ -391,6 +391,36 @@ export class ToolExecutor {
 
   // ── catalog ──
 
+  /** Odoo ONLINE free stock by SKU, loaded once per turn for the products the catalog returned (13-dic-2026). */
+  private odooFree = new Map<string, number>();
+
+  /** Odoo is the source of truth of the stock (Gabriel, 13-dic-2026): before Nova reads the catalog results, the free
+   *  stock of each variant in the ONLINE warehouse replaces the store's flag. On any failure the store's value stays
+   *  (it is synced from Odoo: 100 of 100 variants matched on 13-dic). */
+  private async loadOdooStock(items: CatalogItem[], max = 6) {
+    const commerce = this.ports.commerce;
+    if (!commerce?.freeQtyOnline || this.input.country !== "VE") return;
+    const skus = [...new Set(items.flatMap((i) => i.variants.slice(0, max).map((v) => v.sku ?? "")).filter((s) => s && !this.odooFree.has(s)))];
+    if (!skus.length) return;
+    try {
+      const got = await Promise.race([
+        commerce.freeQtyOnline(skus),
+        new Promise<null>((r) => setTimeout(() => r(null), 4000)),
+      ]);
+      if (!got) return;
+      for (const s of skus) this.odooFree.set(s, got.get(s) ?? NaN); // NaN = Odoo does not know the SKU: keep the store's value
+    } catch {
+      // keep the store's value
+    }
+  }
+
+  private availabilityOf(v: CatalogItem["variants"][number]): "agotado" | "pocas_unidades" | "disponible" {
+    const free = v.sku ? this.odooFree.get(v.sku) : undefined;
+    if (free === undefined || Number.isNaN(free)) return !v.available ? "agotado" : v.lowStock ? "pocas_unidades" : "disponible";
+    if (free <= 0) return "agotado";
+    return free <= this.ports.catalog.store.lowStockMax ? "pocas_unidades" : "disponible";
+  }
+
   private async variantView(item: CatalogItem, max = 6) {
     const out = [];
     for (const v of item.variants.slice(0, max)) {
@@ -399,7 +429,7 @@ export class ToolExecutor {
         color: v.colorEs ? (v.colorOriginal && v.colorOriginal !== v.colorEs && v.colorOriginal !== "Default Title" ? `${v.colorEs} (${v.colorOriginal})` : v.colorEs) : (v.colorOriginal === "Default Title" ? null : v.colorOriginal),
         precio_usd: v.priceUsd,
         ...(v.compareAtUsd ? { antes_usd: v.compareAtUsd } : {}),
-        disponibilidad: !v.available ? "agotado" : v.lowStock ? "pocas_unidades" : "disponible",
+        disponibilidad: this.availabilityOf(v),
         ...(await this.bsRef(v.priceUsd)),
       });
     }
@@ -446,6 +476,7 @@ export class ToolExecutor {
       // Sold out is not "we don't sell it": Nova said "no tenemos pesas" while the scale was only out of stock (6-dic).
       const soldOut = await this.ports.catalog.search({ ...filters, onlyAvailable: false });
       if (soldOut.length) {
+        await this.loadOdooStock(soldOut);
         return {
           resultados: await Promise.all(soldOut.map((i) => this.itemSummary(i))),
           nota: "Estos productos sí son de la tienda, pero ahora están agotados. No digas que no los vendemos: di que están agotados por ahora y ofrece pasarlo con una persona del equipo para confirmar la reposición (no ofrezcas avisarle: no hay aviso automático). No envíes tarjeta ni link de compra.",
@@ -458,6 +489,7 @@ export class ToolExecutor {
         nota: "Sin productos disponibles con esos criterios. No inventes: ofrece alternativas buscando con menos filtros o pregunta qué prefiere.",
       };
     }
+    await this.loadOdooStock(items);
     const resultados = await Promise.all(items.map(async (i) => {
       const enLaFicha = detailMatches(i, filters.q);
       return enLaFicha.length ? { ...(await this.itemSummary(i)), en_la_ficha: enLaFicha } : await this.itemSummary(i);
@@ -468,10 +500,12 @@ export class ToolExecutor {
   private async catalogProduct(productId: string): Promise<ToolResult> {
     const item = this.state.products.get(productId.replace(/\D/g, "")) ?? (await this.ports.catalog.product(productGid(productId)));
     if (!item) return { error: "Producto no encontrado en el catálogo." };
+    await this.loadOdooStock([item]);
     const base = await this.itemSummary(item);
     const siblings = this.input.brand === "casio" ? await this.ports.catalog.siblings(item.productGid) : [];
     const accessories = await this.compatibleAccessories(item);
     siblings.forEach((s) => this.remember(s));
+    await this.loadOdooStock(siblings.slice(0, 6), 1);
     return {
       ...base,
       specs: specBullets(item),
@@ -498,7 +532,7 @@ export class ToolExecutor {
       product_id: productIdOf(x.productGid),
       nombre: cardName(x),
       precio_usd: x.variants[0]?.priceUsd ?? null,
-      disponible: x.variants.some((v) => v.available),
+      disponible: x.variants.some((v) => this.availabilityOf(v) !== "agotado"),
     }));
   }
 

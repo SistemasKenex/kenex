@@ -242,7 +242,7 @@ export interface CatalogPort {
 export type CommercePort = Pick<
   OdooCommerce,
   "identifyByPhone" | "ordersForPartners" | "findOrderByRef" | "verifyDocLast4" | "dispatchForOrder" | "invoiceStatus" | "warrantyMoves"
-> & Partial<Pick<OdooCommerce, "orderLines">>;
+> & Partial<Pick<OdooCommerce, "orderLines" | "freeQtyOnline">>;
 
 /** Reads the tracking number printed on a dispatch's label photo (cached per dispatch). null = no label or unreadable. */
 export interface LabelPort {

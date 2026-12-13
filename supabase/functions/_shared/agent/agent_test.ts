@@ -3,7 +3,7 @@ import type { CatalogItem } from "../catalog.ts";
 import { parseWater, waterLabelEs } from "../catalog.ts";
 const waterLabel50 = () => waterLabelEs(parseWater("Resistente al agua 50 m"));
 import { STORES } from "../shopify.ts";
-import { HaikuAgentEngine, SAFE_FALLBACK_TEXT, STOCK_CONFIRM_LINE, statesAvailability } from "./engine.ts";
+import { HaikuAgentEngine, SAFE_FALLBACK_TEXT } from "./engine.ts";
 import { OUTPUT_SCHEMA, parseAgentOutput } from "./output.ts";
 import { polishReply } from "./prompt.ts";
 import { callCostUsd } from "./pricing.ts";
@@ -1104,31 +1104,41 @@ Deno.test("Cashea cancellation by the buyer: their name (cancelledBy) is never k
   assertEquals(casheaCancelledByEs({ by: null, reason: "Cancelled by checkout", at: null, origin: "CHECKOUT" }), null);
 });
 
-// ── stock confirmation (Kenex, PEN-15665) ──
+// ── stock from Odoo (Gabriel, 13-dic-2026: Odoo is the source of truth; no «un asesor va a confirmarte» line) ──
 
-Deno.test("engine: a reply stating stock after a catalog lookup ends with the advisor confirmation line", async () => {
+Deno.test("engine: a reply stating stock is sent as is, without promising an advisor", async () => {
   const client = fakeClient([
     toolUse("catalog_search", { query: "aura pro", color: "negro" }),
     final({ text: "¡Buen día! El AURA Pro en negro cuesta $59 y está disponible.", cards: [{ product_id: "111", variant_id: "222" }], products: ["AURA Pro"] }),
   ]);
   const r = await new HaikuAgentEngine({ client }).runTurn(input("tienen el aura pro en negro?"), ports(), PROFILE);
-  assert(r.reply!.text.endsWith(STOCK_CONFIRM_LINE), r.reply!.text);
-  assert(r.guardFlags.includes("appended_stock_confirm"));
+  assertFalse(r.reply!.text.includes("Un asesor va a confirmarte"), r.reply!.text);
+  assertFalse(r.guardFlags.includes("appended_stock_confirm"));
 });
 
-Deno.test("engine: no confirmation line without a catalog lookup", async () => {
-  const client = fakeClient([final({ text: "Con gusto te ayudo. El delivery está disponible en Caracas." })]);
-  const r = await new HaikuAgentEngine({ client }).runTurn(input("hacen delivery?"), ports(), PROFILE);
-  assertFalse(r.reply!.text.includes(STOCK_CONFIRM_LINE));
-});
-
-Deno.test("statesAvailability: in stock yes, out of stock or already said no", () => {
-  assert(statesAvailability("Sí, el TERRA está disponible en verde."));
-  assert(statesAvailability("En negro quedan pocas unidades."));
-  assert(statesAvailability("Estos colores están disponibles: verde y blanco."));
-  assertFalse(statesAvailability("Ese color no está disponible por ahora."));
-  assertFalse(statesAvailability("El AURA está agotado por ahora."));
-  assertFalse(statesAvailability(`Está disponible.\n\n${STOCK_CONFIRM_LINE}`));
+Deno.test("catalog tools: Odoo ONLINE free stock decides the availability Nova reads", async () => {
+  const { TurnState, ToolExecutor } = await import("./tools.ts");
+  const run = async (free: Map<string, number> | Error, country = "VE") => {
+    const asked: string[][] = [];
+    const commerce: CommercePort = {
+      ...commerceStub,
+      freeQtyOnline: (skus: string[]) => {
+        asked.push(skus);
+        return free instanceof Error ? Promise.reject(free) : Promise.resolve(free);
+      },
+    };
+    const st = new TurnState({ level: 0, partnerIds: [], verifiedRefs: [], failedAttempts: 0 });
+    const ex = new ToolExecutor(input("tienen el aura pro?", { country }), { ...ports(), commerce }, st);
+    const out = JSON.parse((await ex.run("catalog_search", { query: "aura pro" })).content);
+    return { disp: out.resultados?.[0]?.variantes?.[0]?.disponibilidad, asked };
+  };
+  assertEquals((await run(new Map([["CT-AURA-PRO-BK", 0]]))).disp, "agotado"); // store says yes, Odoo says no: Odoo wins
+  assertEquals((await run(new Map([["CT-AURA-PRO-BK", 2]]))).disp, "pocas_unidades"); // Cubitt lowStockMax = 2
+  assertEquals((await run(new Map([["CT-AURA-PRO-BK", 9]]))).disp, "disponible");
+  assertEquals((await run(new Map())).disp, "disponible"); // SKU unknown to Odoo: the store's value
+  assertEquals((await run(new Error("odoo down"))).disp, "disponible"); // Odoo failing never breaks the answer
+  const pa = await run(new Map([["CT-AURA-PRO-BK", 0]]), "PA");
+  assertEquals([pa.disp, pa.asked.length], ["disponible", 0]); // ONLINE warehouse is Venezuela's
 });
 
 Deno.test("PEN-15676: Casio parts and repairs are their own handoff reason, routed to the service team (garantías)", async () => {

@@ -9,6 +9,7 @@ source_kind: web
 source_file:
   - https://casiostore.rower.com.ve/pages/tiendas
   - Kenex (Amanda, 9-dic-2026) - los pedidos de la web solo tienen delivery o envío nacional; no hay retiro en oficina ni en tiendas
+  - Kenex (Gabriel, 13-dic-2026) - por la alta demanda todos los envíos tardan de 3 a 5 días hábiles; lo más rápido es retirar en la sede de Boleíta; un pedido de la web se puede retirar ahí si el cliente lo pide, pero un asesor lo confirma y lo cambia en el sistema (puede haber salido ya)
 tags: [tiendas, sucursales, direccion, telefono, horario]
 extraido: 2026-12-05
 total: 7 tiendas minoristas + 1 punto de ventas al mayor
@@ -62,7 +63,11 @@ La página no publica horarios por tienda. Hasta que Kenex los confirme, el agen
 
 ## ¿Puedo retirar mi pedido de la web en una tienda o en la oficina?
 <!-- key: retiro-pedido-online | tags: retirar, retiro, buscar el pedido, pasar a buscar, recoger, pick up, retiro en tienda, cashea, pedido web, pedido online, sede, boleita, oficina, direccion de retiro -->
-No. Los pedidos de la tienda online (casiostore.rower.com.ve), también los pagados con Cashea en la web, **no se retiran** en la oficina ni en las tiendas: se entregan solo por **delivery** o por **envío nacional**. Si el cliente pregunta por retirar, ofrécele una de esas dos opciones.
+En las tiendas, no. En nuestra **sede de Boleíta, Caracas** (final de la Av. Principal de Boleíta Norte, Calle Miraima), sí, si lo pides, también los pedidos de la web pagados con Cashea: es la opción **más rápida** mientras los envíos tardan de 3 a 5 días hábiles por la alta demanda.
+
+Como el pedido de la web queda registrado con delivery o envío nacional, **un asesor tiene que confirmarlo antes**: revisa que el pedido no haya salido ya y lo cambia a retiro en el sistema. Espera su confirmación por este chat antes de ir; él te dice cuándo puedes pasar. Ten a mano tu número de pedido y una identificación.
+
+Para el agente: si el cliente quiere retirar un pedido de la web, no le confirmes el retiro tú; pásalo a una persona con el número de pedido para que lo cambie en el sistema, y dile que espere la confirmación del asesor antes de ir.
 
 ## Ventas al mayor
 <!-- key: ventas-al-mayor -->
@@ -86,4 +91,4 @@ No. Los pedidos de la tienda online (casiostore.rower.com.ve), también los paga
 - Recomendar la tienda más cercana según la ciudad o zona que diga el cliente; si no la dice, preguntar.
 - Si el cliente quiere saber si un modelo está en una tienda física, el agente no lo afirma: el stock que conoce es el de la tienda online. Ofrece traspasar o el contacto de la tienda.
 - Horarios de tiendas: da solo los publicados en la web, que son los de CCCT, Centro de Caracas y Sambil La Candelaria (sección «Horario de las tiendas de reparación»). Las demás tiendas no tienen horario publicado: no lo inventes y ofrece el contacto de la tienda (Gabriel, 7-dic-2026).
-- Retiro de pedidos web: responder con la sección pública «¿Puedo retirar mi pedido de la web en una tienda o en la oficina?» (no hay retiro; Kenex, 9-dic-2026).
+- Retiro de pedidos web: responder con la sección pública «¿Puedo retirar mi pedido de la web en una tienda o en la oficina?» (en tiendas no; en la sede de Boleíta sí si el cliente lo pide, con confirmación de un asesor; Gabriel, 13-dic-2026).

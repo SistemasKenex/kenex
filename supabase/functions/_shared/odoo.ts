@@ -393,6 +393,9 @@ const ORDER_FIELDS = [
 
 const WARRANTY_WAREHOUSE_HINTS = ["GARA", "TALLER"];
 
+/** (0114) ONLINE: the warehouse of the web stores (Venezuela). */
+export const ONLINE_WAREHOUSE_ID = 35;
+
 export class OdooCommerce {
   private cache = new TtlCache<unknown>(1000);
   constructor(private odoo: OdooReadOnlyClient) {}
@@ -404,6 +407,29 @@ export class OdooCommerce {
 
   private cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
     return this.cache.getOrLoad(key, ttlMs, load) as Promise<T>;
+  }
+
+  /** Free stock (on hand minus reserved) in the ONLINE warehouse of each product, by product name = the store's SKU.
+   *  Odoo is the source of truth of the stock (Gabriel, 13-dic-2026): Nova answers availability with it instead of
+   *  telling the customer that an advisor will confirm it. Names Odoo does not know are absent from the map. */
+  async freeQtyOnline(names: string[]): Promise<Map<string, number>> {
+    const want = [...new Set(names.map((n) => n.trim()).filter(Boolean))].sort();
+    const out = new Map<string, number>();
+    for (let i = 0; i < want.length; i += 50) {
+      const chunk = want.slice(i, i + 50);
+      const rows = await this.cached(`free:${chunk.join("|")}`, 60_000, () =>
+        this.odoo.call<Record<string, unknown>[]>("product.product", "search_read", [[["name", "in", chunk]]], {
+          fields: ["name", "free_qty"],
+          limit: 50,
+          context: { warehouse: ONLINE_WAREHOUSE_ID },
+        }));
+      for (const r of rows) {
+        const name = String(r.name ?? "");
+        const qty = Number(r.free_qty ?? 0);
+        out.set(name, Math.max(out.get(name) ?? 0, Number.isFinite(qty) ? qty : 0)); // same name on two variants: the larger
+      }
+    }
+    return out;
   }
 
   /** Level-1 identity: WhatsApp number (verified by Meta) → exactly one Odoo contact. */

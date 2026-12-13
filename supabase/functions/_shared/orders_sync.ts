@@ -2,13 +2,13 @@
 // by write_date, plus the Cashea online orders that have not reached Odoo yet (SQL). Odoo is read only (search_read of
 // sale.order, res.partner and logistics.dispatch, 50 per call). Called by the guardian every minute (action orders_sync).
 import type { OdooReadOnlyClient } from "./odoo.ts";
-import { odooUtcIso } from "./odoo.ts";
+import { ONLINE_WAREHOUSE_ID, odooUtcIso } from "./odoo.ts";
 import { normalizePhoneVE } from "./phone.ts";
 import { serviceClient } from "./supa.ts";
 import { STORES } from "./shopify.ts";
 import { shopifyFor } from "./agent/ports_db.ts";
 
-export const ONLINE_WAREHOUSE_ID = 35; // (0114) ONLINE
+export { ONLINE_WAREHOUSE_ID }; // (0114) ONLINE, defined with the Odoo client
 const PAGE = 50;
 
 type M2O = [number, string] | false | null | undefined;

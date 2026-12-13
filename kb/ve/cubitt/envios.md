@@ -16,6 +16,7 @@ source_file:
   - Documento de Kenex «CASHEA AI» (6-dic-2026)
   - Shopify Admin de cubitt.com.ve, tarifas de envío (consultadas el 6-dic-2026)
   - Kenex (Javier, 10-dic-2026) - también se envía por ZOOM; confirmado con los despachos de la web de los últimos 30 días
+  - Kenex (Gabriel, 13-dic-2026) - por la alta demanda todos los envíos tardan de 3 a 5 días hábiles; lo más rápido es retirar en la sede de Boleíta; un pedido de la web se puede retirar ahí si el cliente lo pide, pero un asesor lo confirma y lo cambia en el sistema (puede haber salido ya)
 source_version: páginas consultadas el 5-dic-2026; documentos de Kenex y tarifas de Shopify del 6-dic-2026
 tags: [envio, entrega, delivery, despacho, cuanto tarda, rastreo]
 ---
@@ -24,7 +25,13 @@ tags: [envio, entrega, delivery, despacho, cuanto tarda, rastreo]
 
 ## ¿Puedo retirar mi pedido de la web en una tienda o en la oficina?
 <!-- key: retiro-pedido-online | tags: retirar, retiro, buscar el pedido, pasar a buscar, recoger, pick up, retiro en tienda, cashea, pedido web, pedido online, sede, boleita, oficina, direccion de retiro, horario de retiro, otra persona, tercero -->
-No. Los pedidos de la tienda online (cubitt.com.ve) **no se retiran** en la oficina ni en las tiendas: se entregan solo por **delivery en Caracas** o por **envío nacional**. Si el cliente pregunta por retirar, ofrécele una de esas dos opciones.
+En las tiendas, no. En nuestra **sede de Boleíta, Caracas**, sí, si lo pides: es la opción **más rápida** mientras los envíos tardan de 3 a 5 días hábiles por la alta demanda.
+
+Como el pedido de la web queda registrado con delivery o envío nacional, **un asesor tiene que confirmarlo antes**: revisa que el pedido no haya salido ya y lo cambia a retiro en el sistema. Espera su confirmación por este chat antes de ir; él te dice cuándo puedes pasar. Ten a mano tu número de pedido.
+
+Sede de Boleíta: Calle Miraima, final avenida Boleíta Norte, Edificio Jezuryn, piso 1, oficina 1-A (una calle más arriba del C.C. Boleíta Center, frente al edificio Draza; se entra por el estacionamiento). Lunes a viernes de 9:00 a. m. a 12:00 p. m. y de 1:00 p. m. a 4:00 p. m. Trae tu número de pedido y una identificación. Ubicación: https://maps.google.com/?q=10.499454,-66.820992
+
+Para el agente: si el cliente quiere retirar un pedido de la web, no le confirmes el retiro tú; pásalo a una persona con el número de pedido para que lo cambie en el sistema, y dile que espere la confirmación del asesor antes de ir.
 
 Las compras hechas en la app de Cashea tienen sus propias opciones de entrega (ver «Envíos y delivery de compras en la app de Cashea»).
 
@@ -32,10 +39,9 @@ Las compras hechas en la app de Cashea tienen sus propias opciones de entrega (v
 <!-- key: tiempo-entrega | tags: cuanto tarda el envio, en cuantos dias llega, maracaibo, valencia, barquisimeto, merida, puerto la cruz, cuanto tarda, cuando llega, tiempo de entrega, despacho, dias habiles, caracas, interior, delivery, mismo dia, hoy mismo -->
 Compras en la tienda online (cubitt.com.ve o por este chat):
 
-- **Despacho:** una vez confirmado el pago, el pedido sale del almacén en **24 a 72 horas hábiles**. Depende del volumen de pedidos del día: puede salir antes o tardar un poco más.
-- **Caracas (delivery):** podemos entregarte **el mismo día** si tu pago queda confirmado **antes de las 4:00 p. m.**; si se confirma después, la entrega queda agendada con prioridad para el día siguiente.
-- **Interior del país:** envío por la agencia que prefieras (MRW, ZOOM, TEALCA o DOMESA); la entrega suele tardar de **3 a 5 días hábiles** según la distancia.
-- Los envíos salen de lunes a viernes, sin contar feriados. Los tiempos pueden variar en temporadas de alto volumen (por ejemplo, Black Friday).
+- Por la **alta demanda** de esta temporada, **todos los envíos tardan de 3 a 5 días hábiles** desde que se confirma el pago: tanto el **delivery en Caracas** como el **envío nacional** por la agencia que prefieras (MRW, ZOOM, TEALCA o DOMESA). Por ahora no hay entrega el mismo día ni al día siguiente.
+- **Lo más rápido es retirarlo en nuestra sede de Boleíta, Caracas**: pídelo por este chat y un asesor confirma el cambio y cuándo puedes pasar (ver «¿Puedo retirar mi pedido de la web en una tienda o en la oficina?»).
+- Los envíos salen de lunes a viernes, sin contar feriados.
 
 Cuando el pedido sale, te enviamos la guía para rastrearlo. El agente no promete una fecha concreta: si preguntas por un pedido, consulta su estado.
 
@@ -65,8 +71,8 @@ Si compraste en la app de Cashea, el número de seguimiento está en los detalle
 Para compras hechas en la app de Cashea (sección «Tiendas Oficiales» → Cubitt):
 
 - **Envío nacional gratis:** eliges la agencia de tu preferencia. El pedido sale del almacén en un estimado de **3 a 5 días hábiles** (puede variar según el volumen de pedidos). La guía se activa de 24 a 72 horas después de que el paquete llega a la agencia; la entrega tarda de 3 a 5 días hábiles según la distancia. Puedes rastrear en https://mrwve.com/ y ver el número de seguimiento en los detalles de tu compra en la app.
-- **Delivery gratis, solo en Caracas:** opera de **9:30 a. m. a 3:00 p. m.** El motorizado lo asigna la plataforma de Cashea, no nuestro almacén, así que la hora de llegada puede variar dentro de ese rango.
-- **Retiro:** si en la app elegiste retiro, es en nuestra sede administrativa de Boleíta, Caracas (no en las tiendas): Calle Miraima, final avenida Boleíta Norte, Edificio Jezuryn, piso 1, oficina 1-A (una calle más arriba del C.C. Boleíta Center, frente al edificio Draza; se entra por el estacionamiento). Lunes a viernes de 9:00 a. m. a 12:00 p. m. y de 1:00 p. m. a 4:00 p. m. Trae tu número de orden y una identificación; otra persona puede retirarlo con el número de orden y el nombre y la cédula del titular. Ubicación: https://maps.google.com/?q=10.499454,-66.820992
+- **Delivery gratis, solo en Caracas:** por la alta demanda puede tardar de **3 a 5 días hábiles**; opera de **9:30 a. m. a 3:00 p. m.** El motorizado lo asigna la plataforma de Cashea, no nuestro almacén, así que la hora de llegada puede variar dentro de ese rango.
+- **Retiro (lo más rápido):** si en la app elegiste retiro, es en nuestra sede administrativa de Boleíta, Caracas (no en las tiendas): Calle Miraima, final avenida Boleíta Norte, Edificio Jezuryn, piso 1, oficina 1-A (una calle más arriba del C.C. Boleíta Center, frente al edificio Draza; se entra por el estacionamiento). Lunes a viernes de 9:00 a. m. a 12:00 p. m. y de 1:00 p. m. a 4:00 p. m. Trae tu número de orden y una identificación; otra persona puede retirarlo con el número de orden y el nombre y la cédula del titular. Ubicación: https://maps.google.com/?q=10.499454,-66.820992
 
 Si elegiste «Retiro en tienda» por error y quieres envío nacional, envíanos por aquí tu número de orden y tus datos de envío (nombre, cédula, teléfono, ciudad y agencia): lo procesamos **sin costo**.
 
