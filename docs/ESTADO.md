@@ -1,6 +1,6 @@
 # Kenex Customer Service — estado y pendientes
 
-Corte: 13-dic-2026, mediodía, Caracas. Migraciones aplicadas hasta **0569** (0440–0569 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
+Corte: 13-dic-2026, mediodía, Caracas. Migraciones aplicadas hasta **0570** (0440–0570 con `supa_sql.py`, fuera del registro de `migrate.py`: verificar por objetos). Producción = `main` (ver `/api/version`).
 Este documento es el punto de partida de la próxima sesión. El detalle técnico vive en `docs/CONTRATO-DATOS.md`, `docs/CAMBIOS-CONTRATO.md`, `docs/MOTOR.md`, `docs/FX.md`, `web/README.md` y `kb/README.md`.
 
 ## 0. Cómo retomar (sesión nueva)
@@ -14,7 +14,8 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 
 Revisión profunda de las 619 conversaciones con mensaje de cliente del 12 y 13-dic (`scripts/revision_profunda.ts`, Haiku 5.5, USD 0,88; CSV enviado a Gabriel por Telegram). Hallazgos: plazos de entrega contradictorios entre Nova y asesores, retiro con Cashea mal explicado, cola «VE · Garantías» sin nadie activo conectado, clientes de Casio esperando 20–45 h con Kevin. Corregido y desplegado (commit 5330f2b; funciones agent-turn, meta-webhook, webchat, guardian, commerce-lookup, csat-insights, send-message, integrations-check, analytics-jobs y asistente):
 1. **Stock desde Odoo** (Gabriel: «Odoo es la fuente de la verdad»): `OdooCommerce.freeQtyOnline` (product.product por SKU, almacén ONLINE 35, caché 60 s) pisa la disponibilidad de `catalog_search`/`catalog_product` antes de que Nova la lea; si Odoo falla queda la de Shopify (coincidían 100 de 100). Se quitó «Un asesor va a confirmarte si esta disponibilidad es correcta» (no avisaba a nadie: 116 de 173 chats sin asesor).
-2. **0568 · cierre tras despedida**: `close_quiet_sweep` también cierra si el cliente escribió último y el último turno de Nova posterior fue `silent`. Cerró 5 atascadas (pedidos/info). Ventas sigue sin cierre automático por diseño (564 abiertas de IA).
+2. **0568 · cierre tras despedida**: `close_quiet_sweep` también cierra si el cliente escribió último y el último turno de Nova posterior fue `silent`. Cerró 5 atascadas (pedidos/info).
+4. **0570 · cierre automático en todos los embudos** (Gabriel, 13-dic, tarde): `close_quiet_sweep` ya no filtra por embudo. Pedidos/Información pasan a su etapa de cierre; Ventas y Garantías se cierran **conservando su etapa** (el silencio no es Ganada/Perdida). `motor_ingest`: si el cliente vuelve a una cerrada en etapa abierta, se reabre en esa misma etapa (antes volvía a «Nuevo»/«Solicitud»). El rezago (≈600, sobre todo Ventas de IA) se cerró una vez con `kenex.skip_csat` (sin encuestas). Probado en transacción revertida (lead en «Propuesta enviada» reabre en la misma etapa).
 3. **0569 (KB) + prompt `2026-12-13.1`**: todos los envíos 3 a 5 días hábiles por la alta demanda (sin mismo día); lo más rápido es retirar en la sede de Boleíta, también pedidos web si el cliente lo pide, con traspaso (cambio_entrega) para que un asesor confirme y lo cambie en el sistema. Probado con `probar-nova.mjs`.
 - Horario: **no se cambia** (sábado tarde y domingo se trabajan solo por diciembre; Gabriel).
 - Pendiente: la carpeta `supabase/functions/_shared/orders_sync_test.ts/` (desde el 8-dic) rompe el chequeo de tipos de `deno test` sin argumentos; correr con `--ignore=_shared/orders_sync_test.ts`.
