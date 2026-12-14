@@ -13,12 +13,13 @@ import { OrderProductsPanel } from './OrderProducts';
 import { StockAlert } from './StockAlert';
 import { TopProducts } from './TopProducts';
 import { OrderRequests } from '../almacen/OrderRequests';
+import { ResolveMissingModal, ResolvedMissingPanel } from './ResolveMissing';
 import { BrandTag, Empty, ErrorState, Loading, SortTh, useToast, type SortDir } from '../ui';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { useSession } from '@/lib/session';
 import { useAsync, useDebounced, useNow } from '@/lib/hooks';
 import { useRealtime } from '@/lib/realtime';
-import { dateTime, fmt, minutesSince, waitTxt } from '@/lib/format';
+import { dateTime, fmt, minutesSince, money, waitTxt } from '@/lib/format';
 import {
   fetchOrderDetail,
   fetchOrderQueue,
@@ -65,7 +66,7 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
     title: 'Falta en Odoo',
     origin: 'Espejo de órdenes aprobadas en Cashea cruzado contra sale.order de Odoo (almacén ONLINE).',
     rule: 'Órdenes de Cashea (últimos 7 días) que todavía no tienen pedido creado en Odoo.',
-    note: 'Responsable: Ventas (cargar el pedido en Odoo).',
+    note: 'Responsable: Ventas (cargar el pedido en Odoo). Si ya está en Odoo con otro número o la orden se canceló, «Resolver» la saca de aquí; se puede devolver desde «Resueltas a mano».',
     align: 'left',
   },
   draft: {
@@ -144,8 +145,6 @@ const FIN_LABEL: Record<string, string> = { PAID: 'Pagado', PENDING: 'Pago pendi
 
 /** Age color of a pending stage: under a day fine, 1–2 days warning, more than 2 days late. */
 const ageClass = (m: number) => (m < 1440 ? '' : m < 2880 ? 'warn' : 'bad');
-const money = (n: number | null | undefined, cur: string | null | undefined) =>
-  n == null ? '—' : `${cur === 'USD' ? 'US$' : cur === 'Bs.' || cur === 'VES' ? 'Bs.' : (cur ?? '')} ${fmt(n, 2)}`.trim();
 const orderTitle = (r: Pick<OrderQueueRow, 'odoo_name' | 'client_ref' | 'cashea_order_id'>) =>
   r.client_ref ?? r.odoo_name ?? (r.cashea_order_id ? `Cashea ${r.cashea_order_id}` : '—');
 
@@ -183,6 +182,8 @@ export function PedidosView() {
     setSort((prev) => (prev.key === k ? { key: k, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'stage' || k === 'amount' ? 'desc' : 'asc' }));
   // 9-dic: customers of an order without a conversation → new lead with a template (Inbox «Nuevo lead» flow)
   const [writeTo, setWriteTo] = useState<OrderQueueRow | null>(null);
+  const [resolving, setResolving] = useState<OrderQueueRow | null>(null);
+  const [resolvedVersion, setResolvedVersion] = useState(0);
   useEffect(() => {
     if (!infoCard) return;
     const onDown = (e: MouseEvent) => {
@@ -199,6 +200,7 @@ export function PedidosView() {
     };
   }, [infoCard]);
   const canWrite = s.can('conversaciones', 'create') && s.can('plantillas', 'send');
+  const canResolve = s.can('pedidos', 'resolve');
   const brand = s.brand === 'all' ? null : s.brand;
 
   const list = useAsync(() => fetchOrderQueue(s.country, { stage, brand, channel: channel || null, q: dq }), [s.country, stage, brand, channel, dq], []);
@@ -540,6 +542,11 @@ export function PedidosView() {
                           <Icon name="msg" size="xs" />#{r.conversation_number}
                           {r.assignee_name ? <span className="faint"> · {r.assignee_name.split(' ')[0]}</span> : null}
                         </Link>
+                      ) : canResolve && r.stage === 'missing' && r.key.startsWith('c:') && r.cashea_order_id ? (
+                        <button type="button" className="btn xs" onClick={() => setResolving(r)} title="Ya está en Odoo con otro número, o la orden se canceló">
+                          <Icon name="check" size="xs" />
+                          Resolver
+                        </button>
                       ) : canWrite && r.phone ? (
                         <button type="button" className="btn xs" onClick={() => setWriteTo(r)} title="Crear el lead y escribirle por WhatsApp con una plantilla">
                           <Icon name="wa" size="xs" />
@@ -557,7 +564,32 @@ export function PedidosView() {
           {rows.length >= 300 ? <p className="faint oq-note">Se muestran los 300 más antiguos. Filtra por canal o busca para ver otros.</p> : null}
         </div>
       ) : null}
+      {!dq && stage === 'missing' ? (
+        <ResolvedMissingPanel
+          country={s.country}
+          brand={brand}
+          version={resolvedVersion}
+          onChanged={() => {
+            list.reload();
+            summary.reload();
+          }}
+        />
+      ) : null}
       {open ? <OrderDrawer row={open} onClose={() => setOpen(null)} /> : null}
+      {resolving ? (
+        <ResolveMissingModal
+          country={s.country}
+          row={resolving}
+          onClose={() => setResolving(null)}
+          onDone={() => {
+            setResolving(null);
+            if (open?.key === resolving.key) setOpen(null);
+            setResolvedVersion((v) => v + 1);
+            list.reload();
+            summary.reload();
+          }}
+        />
+      ) : null}
       {writeTo ? (
         <NewLeadModal
           onClose={() => setWriteTo(null)}

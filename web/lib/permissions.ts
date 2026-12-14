@@ -1,6 +1,6 @@
 // Roles y permisos (0477): the matrix module × action of the user's role in the selected country, plus their scope
 // (brands, funnels, labels). The database enforces it (RLS + functions); the UI only hides what the role cannot do.
-export type PermAction = 'view' | 'create' | 'edit' | 'delete' | 'see_others' | 'assign' | 'close' | 'send' | 'approve';
+export type PermAction = 'view' | 'create' | 'edit' | 'delete' | 'see_others' | 'assign' | 'close' | 'send' | 'approve' | 'resolve';
 export type Perms = Record<string, Partial<Record<PermAction, boolean>>>;
 
 export interface PermModule {
@@ -18,7 +18,7 @@ export const PERM_CATALOG: PermModule[] = [
   { key: 'contactos', name: 'Contactos', actions: ['view', 'edit', 'delete'] },
   { key: 'etapas', name: 'Etapas', actions: ['view', 'edit'], extra: { close: 'Mover a etapas de cierre (ganada, perdida, respondida, resuelta)' } },
   { key: 'etiquetas', name: 'Etiquetas', actions: ['view', 'create', 'edit', 'delete'] },
-  { key: 'pedidos', name: 'Pedidos', actions: ['view'] },
+  { key: 'pedidos', name: 'Pedidos', actions: ['view'], extra: { resolve: 'Sacar de «Falta en Odoo» órdenes canceladas o ya cargadas a mano' } },
   { key: 'almacen', name: 'Solicitudes de almacén', actions: ['view', 'create', 'edit'] },
   { key: 'entregas_locales', name: 'Entregas locales (Recepción)', actions: ['view', 'create', 'edit'] },
   { key: 'analitica_almacen', name: 'Analítica de almacén', actions: ['view'] },

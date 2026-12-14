@@ -278,3 +278,35 @@ export async function fetchStockAlerts(country: string, brand: string | null): P
   if (error) throw error;
   return data as StockAlerts;
 }
+
+/** 0571 (PEN-15712): a Cashea order of «Falta en Odoo» taken out by hand — cancelled, or already in Odoo under another
+ *  number. The server checks the permission (pedidos.resolve), the brand and that the Odoo order exists. */
+export type MissingResolution = 'cancelled' | 'linked';
+export interface ResolvedMissing {
+  cashea_order_id: number;
+  action: MissingResolution;
+  odoo_id: number | null;
+  odoo_name: string | null;
+  brand: string | null;
+  amount: number | null;
+  ordered_at: string | null;
+  resolved_at: string;
+  resolved_by_name: string | null;
+  can_reopen: boolean;
+}
+export async function resolveMissingOrder(country: string, casheaOrderId: number, action: MissingResolution, odooRef?: string): Promise<{ action: MissingResolution; odoo_name: string | null }> {
+  const { data, error } = await rpc('orders_missing_resolve', { p_country: country, p_cashea_order_id: casheaOrderId, p_action: action, p_odoo_ref: odooRef ?? null });
+  if (error) throw error;
+  return data;
+}
+/** Back to the queue; false when Cashea already closed it (it does not come back). */
+export async function reopenMissingOrder(country: string, casheaOrderId: number): Promise<boolean> {
+  const { data, error } = await rpc('orders_missing_reopen', { p_country: country, p_cashea_order_id: casheaOrderId });
+  if (error) throw error;
+  return !!data;
+}
+export async function fetchResolvedMissing(country: string, brand: string | null): Promise<ResolvedMissing[]> {
+  const { data, error } = await rpc('orders_missing_resolved', { p_country: country, p_brand: brand });
+  if (error) throw error;
+  return (data ?? []) as ResolvedMissing[];
+}

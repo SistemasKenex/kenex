@@ -1441,6 +1441,13 @@ a.cv{color:inherit;text-decoration:none}
 .oq .oq-table table.t td{height:auto;padding-top:7px;padding-bottom:7px}
 .oq .oq-table tbody tr{cursor:pointer}
 .oq .oq-table tbody tr:hover,.oq .oq-table tbody tr.on{background:var(--sunk)}
+/* «Falta en Odoo» resuelto a mano (0571, PEN-15712) */
+.tpl-pick.oq-resolve{max-height:none}
+.tpl-pick.oq-resolve button small{white-space:normal}
+.oq .oq-resolved{margin-top:12px;padding:0;overflow:auto}
+.oq-resolved-h{display:flex;align-items:center;gap:8px;width:100%;padding:10px 14px;background:none;border:0;font:inherit;color:var(--text);cursor:pointer;text-align:left}
+.oq-resolved-h:hover{background:var(--sunk)}
+.oq-resolved-h:focus-visible{outline:2px solid var(--p600);outline-offset:-2px}
 .oq .oq-small{font-size:11.5px;margin-top:2px}
 .oq .oq-ref{display:flex;align-items:center;gap:6px}
 .oq .oq-cust{max-width:240px;white-space:normal}

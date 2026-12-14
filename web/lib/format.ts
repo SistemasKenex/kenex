@@ -43,6 +43,10 @@ export function dateLabel(iso: string | null | undefined): string {
   if (!iso) return '';
   return new Date(iso).toLocaleDateString('es-VE', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' });
 }
+/** Amount of an order with its currency: «US$ 120,00», «Bs. 46.026,84»; «—» without amount. */
+export const money = (n: number | null | undefined, cur: string | null | undefined) =>
+  n == null ? '—' : `${cur === 'USD' ? 'US$' : cur === 'Bs.' || cur === 'VES' ? 'Bs.' : (cur ?? '')} ${fmt(n, 2)}`.trim();
+
 export function dateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleString('es-VE', { timeZone: TZ, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
