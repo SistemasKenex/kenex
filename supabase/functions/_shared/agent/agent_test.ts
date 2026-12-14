@@ -1188,3 +1188,60 @@ Deno.test("PEN-15685: Nova reads what advisors answered in recent cases and hand
   assertEquals(r.handoff?.summary, summary);
   assertEquals(r.vertical, "pedidos");
 });
+
+// ── PEN-15743: order saved as «Entrega en Oficina» ──
+
+const officeDispatch = (over: Record<string, unknown> = {}) => ({
+  dispatches: [{ id: 5, dispatch: "D/5", agency: "Entrega en Oficina", category: "Oficina", trackingCode: null, status: "Pendiente", date: "2026-12-12", labelAt: null, labelAtUtc: null, shipped: false, ...over }],
+  pickings: [],
+});
+async function officeTurn(brand: TurnInput["brand"], d = officeDispatch(), over: Partial<TurnInput> = {}, text = "Todavía no tiene número de guía.") {
+  const order = order7({ ref: "S75835", date: "2026-12-01" });
+  const commerce: CommercePort = { ...commerceStub, findOrderByRef: () => Promise.resolve(order as any), dispatchForOrder: () => Promise.resolve(d as any) };
+  const c = fakeClient([
+    toolUse("odoo_order_by_ref", { order_ref: "S75835" }),
+    final({ text, vertical: "pedidos", intent: "pedido.estado", stage: "pedidos.answered" }),
+  ]);
+  return await new HaikuAgentEngine({ client: c }).runTurn(
+    input("y la guía de mi pedido S75835?", { brand, now: new Date("2026-12-14T15:00:00Z"), humanAvailableNow: true, ...over }),
+    { ...ports(), commerce },
+    PROFILE,
+  );
+}
+
+Deno.test("PEN-15743: office pickup → the team's exact message (Cubitt) and a person takes it", async () => {
+  const { OFFICE_PICKUP_MESSAGES } = await import("./tools.ts");
+  const r = await officeTurn("cubitt");
+  const s = r.toolCalls[0].summary;
+  assert(s.includes("retiro en oficina"), s);
+  assert(!s.includes("más de 5 días hábiles"), "not a late shipment: " + s);
+  assertEquals(r.reply?.text, OFFICE_PICKUP_MESSAGES["VE:cubitt"]);
+  assert(r.reply!.text.startsWith("¡Hola! ✨ Esperamos que se encuentre excelente. Le saluda el Team Cubitt 🎧⚡"));
+  assert(r.reply!.text.endsWith("¡Muchas gracias por elegir Cubitt! 🙌"));
+  assertEquals(r.outcome, "handoff");
+  assertEquals(r.handoff?.reason, "cambio_entrega");
+  assert(r.handoff!.summary.includes("S75835"), r.handoff!.summary);
+  assertEquals(r.vertical, "pedidos");
+});
+
+Deno.test("PEN-15743: the message is sent once; Casio has no message but still goes to a person", async () => {
+  const { OFFICE_PICKUP_MESSAGES } = await import("./tools.ts");
+  const again = await officeTurn("cubitt", officeDispatch(), {
+    history: [{ author: "agent", text: OFFICE_PICKUP_MESSAGES["VE:cubitt"] }, { author: "customer", text: "delivery en caracas" }],
+  }, "Gracias, una persona del equipo confirma su delivery.");
+  assert(again.reply!.text.endsWith("Gracias, una persona del equipo confirma su delivery."), again.reply!.text);
+  assertEquals(again.handoff?.reason, "cambio_entrega");
+  const casio = await officeTurn("casio", officeDispatch(), {}, "Su pedido quedó registrado como retiro en oficina; una persona del equipo confirmará la entrega.");
+  assert(!casio.reply!.text.includes("Le saluda el Team Cubitt"), casio.reply!.text);
+  assertEquals(casio.handoff?.reason, "cambio_entrega");
+});
+
+Deno.test("PEN-15743: an office pickup already delivered, or a normal MRW dispatch, is untouched", async () => {
+  const done = await officeTurn("cubitt", officeDispatch({ status: "Entregado" }), {}, "Su pedido ya fue entregado.");
+  assert(done.reply!.text.endsWith("Su pedido ya fue entregado."), done.reply!.text);
+  assertEquals(done.handoff, null);
+  const mrw = await officeTurn("cubitt", officeDispatch({ agency: "MRW", category: "Nacional" }), {}, "Todavía no se ha cargado la guía.");
+  assert(!mrw.toolCalls[0].summary.includes("retiro en oficina"), mrw.toolCalls[0].summary);
+  assert(!mrw.reply!.text.includes("Le saluda el Team Cubitt"), mrw.reply!.text);
+  assertEquals(mrw.handoff, null);
+});

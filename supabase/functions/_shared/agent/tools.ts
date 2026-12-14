@@ -227,6 +227,36 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   },
 ].map((t) => ({ ...t, strict: true })) as Anthropic.Tool[];
 
+/** Odoo saved the order as pickup at the office («Entrega en Oficina», tipo «Oficina»): there is no guide to give
+ *  (PEN-15743, 9 conversations 10–14 dic). Nova sent «todavía no tiene número de guía»; the team asks instead. */
+const OFFICE_PICKUP_RE = /\b(?:entrega|retiro)\s+en\s+(?:la\s+)?oficina\b/i;
+export const isOfficePickup = (x: { agency?: string | null; category?: string | null }) =>
+  OFFICE_PICKUP_RE.test(x.agency ?? "") || /^\s*oficina\s*$/i.test(x.category ?? "");
+/** The team's message for those orders, sent as is (Elillis, Cubitt, 14-dic-2026). Brands without one: Nova says it in a line. */
+export const OFFICE_PICKUP_MESSAGES: Record<string, string> = {
+  "VE:cubitt": `¡Hola! ✨ Esperamos que se encuentre excelente. Le saluda el Team Cubitt 🎧⚡
+
+Vemos que su pedido quedó registrado como retiro en oficina, pero queremos confirmarlo para brindarle la mejor atención. ¿Prefiere Delivery en Caracas o Envío Nacional?
+
+🚚 Si se encuentra en Caracas (¡Delivery GRATIS!):
+
+Agendamos envíos de lunes a viernes hasta las 4:00 p.m., con un tiempo estimado de 24 a 48 horas hábiles.
+
+📌 Dirección exacta por escrito
+
+📍 Ubicación GPS
+
+📞 Número de contacto
+
+📦 Si prefiere Envío Nacional (¡Envío GRATIS por MRW!):
+
+Los pedidos tienen un tiempo estimado de salida de 3 a 5 días hábiles (no se cuentan fines de semana). Solo necesitamos el código de la agencia MRW de su preferencia para procesar la guía de inmediato. (Si no conoce el código, nos puede indicar la zona o nombre de la agencia y con gusto le ayudamos).
+
+Quedamos muy atentos a su respuesta para poner en marcha su paquete. ¡Muchas gracias por elegir Cubitt! 🙌`,
+};
+/** Text that marks the message as already sent in the conversation. */
+export const OFFICE_PICKUP_MARK = "quedó registrado como retiro en oficina";
+
 // ── per-turn state ─────────────────────────────────────────────────────────
 
 export class TurnState {
@@ -243,6 +273,8 @@ export class TurnState {
   evidence: string[] = []; // JSON of every tool result this turn (verifiers read it)
   handoff: { reason: HandoffReason; summary: string } | null = null;
   ignoredHandoff = false;
+  /** An order of this turn is saved as office pickup (PEN-15743): the engine sends the team's message and hands off. */
+  officePickup: { orderRef: string | null } | null = null;
   stage: { vertical: Vertical; key: string } | null = null;
   logs: ToolCallLog[] = [];
   guardNotes: string[] = []; // vigilante events from tools (copied to guardFlags)
@@ -1165,6 +1197,8 @@ export class ToolExecutor {
         }
         const { agency, fromLabel } = agencyFromLabel(x.agency, labelCarrier);
         const casheaMrw = !fromLabel && /\bmrw\s+cashea\b/i.test(x.agency ?? "");
+        const office = isOfficePickup(x) && pending && !x.labelAt;
+        if (office) this.state.officePickup = { orderRef: order?.ref ?? null };
         if (x.labelAtUtc) {
           this.state.labelCandidates.push({
             dispatchId: x.id,
@@ -1199,7 +1233,10 @@ export class ToolExecutor {
             casheaMrw
               ? "MRW CASHEA es el envío nacional por MRW de las compras con Cashea, que el cliente retira en la oficina de MRW que eligió: «retiro en agencia MRW» y «envío nacional MRW Cashea» son lo mismo, no una contradicción."
               : null,
-            late && pending && !x.labelAt ? LATE_NOTE : null,
+            office
+              ? "La entrega quedó registrada como retiro en oficina: no es un envío por agencia y no lleva guía. No digas que no tiene guía ni des plazos de envío: di que su pedido quedó registrado como retiro en oficina y que una persona del equipo confirmará con él si prefiere delivery en Caracas o envío nacional, y traspasa con handoff_to_human (cambio_entrega) con el número del pedido."
+              : null,
+            late && pending && !x.labelAt && !office ? LATE_NOTE : null,
             x.labelAt ? "La fecha en que salió es fecha_salida (cuando se cargó la guía); fecha_registro es solo cuando se registró el despacho." : null,
             // a live probe (7-dic) told the customer to track with the CS code: say what it is not, every time
             cashea

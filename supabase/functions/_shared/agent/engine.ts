@@ -17,7 +17,7 @@ import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } f
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
 import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, priorTeamTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
-import { pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
+import { OFFICE_PICKUP_MARK, OFFICE_PICKUP_MESSAGES, pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
 import { stripTeamMentions, verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
@@ -396,6 +396,28 @@ export class HaikuAgentEngine implements AgentEngine {
     if (handoff && ["cambio_o_cancelacion", "cambio_entrega", "pago_no_reflejado", "pedido_no_encontrado", "pedido_atrasado"].includes(handoff.reason)) vertical = "pedidos";
     // Parts and repairs (PEN-15676) are handled by the service team, which lives in the «Garantías» queue.
     if (handoff?.reason === "repuesto_o_servicio") vertical = "garantias";
+    // An order saved as office pickup (PEN-15743): the team's own message, once per conversation, and a person confirms
+    // delivery in Caracas or national shipping. Sent as is (not polished): it is the team's approved text.
+    let fixedReply = false;
+    // Another reason for a person (a claim, asking for someone) keeps its own handoff and reply.
+    if (state.officePickup && output.mode === "reply" && (!handoff || ["cambio_entrega", "pedido_atrasado"].includes(handoff.reason))) {
+      const message = OFFICE_PICKUP_MESSAGES[`${input.country}:${input.brand}`];
+      const sent = input.history.some((h) => h.author !== "customer" && h.text.includes(OFFICE_PICKUP_MARK));
+      if (message && !sent) {
+        replyText = message;
+        fixedReply = true;
+        guardFlags.push("office_pickup_message");
+      }
+      if (handoff?.reason !== "cambio_entrega") {
+        const ref = state.officePickup.orderRef;
+        handoff = {
+          reason: "cambio_entrega",
+          summary: `${ref ? `Pedido ${ref}` : "El pedido"} quedó registrado como retiro en oficina: confirmar con el cliente si prefiere delivery en Caracas o envío nacional por MRW.${handoff ? ` ${handoff.summary}` : ""}`,
+        };
+        guardFlags.push("forced_handoff_office_pickup");
+      }
+      vertical = "pedidos";
+    }
     if (!handoff && output.mode === "reply" && warrantyClaim) {
       handoff = { reason: "garantia_reclamo", summary: `El cliente pide garantía, cambio o reporta un defecto. Último mensaje: ${lastCustomer}` };
       guardFlags.push("forced_handoff_warranty");
@@ -457,7 +479,7 @@ export class HaikuAgentEngine implements AgentEngine {
       outcome: output.mode === "no_reply" ? (handoff ? "handoff" : "silent") : handoff ? "handoff" : "answered",
       reply: output.mode === "reply"
         ? {
-          text: polishReply(replyText, input, profile.personaName?.trim() || "Nova"),
+          text: fixedReply ? replyText : polishReply(replyText, input, profile.personaName?.trim() || "Nova"),
           cards,
           assets: state.assets,
           cartCheckout: state.cartCheckout,
