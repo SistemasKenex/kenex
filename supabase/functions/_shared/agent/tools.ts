@@ -1234,7 +1234,7 @@ export class ToolExecutor {
               ? "MRW CASHEA es el envío nacional por MRW de las compras con Cashea, que el cliente retira en la oficina de MRW que eligió: «retiro en agencia MRW» y «envío nacional MRW Cashea» son lo mismo, no una contradicción."
               : null,
             office
-              ? "La entrega quedó registrada como retiro en oficina: no es un envío por agencia y no lleva guía. No digas que no tiene guía ni des plazos de envío: di que su pedido quedó registrado como retiro en oficina y que una persona del equipo confirmará con él si prefiere delivery en Caracas o envío nacional, y traspasa con handoff_to_human (cambio_entrega) con el número del pedido."
+              ? "La entrega quedó registrada como retiro en oficina: no es un envío por agencia y no lleva guía. No hables de la guía (no digas que no tiene o que todavía no tiene guía) ni des plazos de envío, de salida o de la app de Cashea: di solo que su pedido quedó registrado como retiro en oficina y que una persona del equipo confirmará con él si prefiere delivery en Caracas o envío nacional, y traspasa con handoff_to_human (cambio_entrega) con el número del pedido."
               : null,
             late && pending && !x.labelAt && !office ? LATE_NOTE : null,
             x.labelAt ? "La fecha en que salió es fecha_salida (cuando se cargó la guía); fecha_registro es solo cuando se registró el despacho." : null,
