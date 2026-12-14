@@ -5,7 +5,7 @@
 // last follow-up it comes back to its advisor.
 import { useState } from 'react';
 import { Icon } from '../Icon';
-import { Modal, useToast } from '../ui';
+import { FooterNote, Modal, useToast } from '../ui';
 import { sendVars } from '../admin/PlantillasView';
 import { TemplateChooser, useTemplateChoice } from './SendTemplate';
 import { useAsync } from '@/lib/hooks';
@@ -20,9 +20,10 @@ export function SnoozeModal({ conv, onClose, onDone }: { conv: ConversationListI
   const [every, setEvery] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const o = opts.data;
+  const blocker = !c.t ? 'Elige una plantilla' : !every ? 'Elige cada cuánto' : c.missing.length ? `Falta: ${c.missing.join(', ')}` : null;
 
   const save = async () => {
-    if (!c.t || !every) return;
+    if (!c.t || !every || blocker) return;
     setBusy(true);
     try {
       await snoozeConversation(conv.id, c.t.id, every, sendVars(c.vars));
@@ -56,15 +57,14 @@ export function SnoozeModal({ conv, onClose, onDone }: { conv: ConversationListI
       ) : null}
       <TemplateChooser c={c} />
       <div className="modal-f">
-        {c.t?.category === 'marketing' ? <span className="hint" style={{ marginRight: 'auto' }}>Meta cobra cada envío como marketing.</span> : null}
+        <FooterNote blocker={c.t ? blocker : null}>{c.t?.category === 'marketing' ? 'Meta cobra cada envío como marketing.' : null}</FooterNote>
         <button className="btn" onClick={onClose}>
           Cancelar
         </button>
         <button
           className="btn pri"
           onClick={save}
-          disabled={!c.t || !every || c.missing.length > 0 || busy}
-          title={!every ? 'Elige cada cuánto' : c.missing.length ? `Falta: ${c.missing.join(', ')}` : undefined}
+          disabled={!!blocker || busy}
         >
           <Icon name="snooze" size="sm" />
           {busy ? 'Guardando…' : 'Posponer'}

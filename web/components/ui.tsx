@@ -207,6 +207,17 @@ export function Modal({ title, onClose, children, width }: { title: string; onCl
   );
 }
 
+/** Left side of a modal footer: why the main button is blocked, written out (a long form can hide the empty field above
+ *  the fold and a tooltip never shows on touch), or else an optional note. */
+export function FooterNote({ blocker, children }: { blocker?: string | null; children?: ReactNode }) {
+  if (!blocker && !children) return null;
+  return (
+    <span className={blocker ? 'hint blocker' : 'hint'} role={blocker ? 'status' : undefined} style={{ marginRight: 'auto' }}>
+      {blocker || children}
+    </span>
+  );
+}
+
 /** «12 / 50»: a count against its limit. */
 export function Ratio({ n, of }: { n: number; of: number }) {
   return (

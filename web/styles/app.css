@@ -1674,6 +1674,7 @@ a.cv{color:inherit;text-decoration:none}
 
 /* ── Plantillas y campañas de WhatsApp (0487) ── */
 .modal-f{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap}
+.modal-f .hint.blocker{color:var(--warn);font-weight:500}
 .tpl-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
 @media (max-width:767px){.tpl-grid{grid-template-columns:1fr}}
 .wa-prev{background:#efeae2;border-radius:var(--r-lg);padding:16px 14px;min-height:160px;display:flex;flex-direction:column;gap:4px}

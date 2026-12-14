@@ -195,7 +195,7 @@ export async function saveContactTemplateVars(contactId: string, templateId: str
 /** First values for a template with nothing saved: the customer's first name in a greeting {{1}}. */
 export function defaultVars(t: WaTemplate, contactName: string | null | undefined): Record<string, string> {
   const first = (contactName ?? '').trim().split(/\s+/)[0] ?? '';
-  return Object.fromEntries(placeholders(t.body_text).map((k, i) => [k, i === 0 && /^\s*(hola|buen[oa]s?|estimad|saludos|hey)\b[^{]{0,12}\{\{1\}\}/i.test(t.body_text) ? first : '']));
+  return Object.fromEntries(placeholders(t.body_text).map((k, i) => [k, i === 0 && /^\s*¡?(hola|buen[oa]s?|estimad|saludos|hey)\b[^{]{0,12}\{\{1\}\}/i.test(t.body_text) ? first : '']));
 }
 
 /** Placeholders in order: {{1}}, {{2}}… (or the names of a named template). */

@@ -6,7 +6,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon } from '../Icon';
-import { Modal, useToast } from '../ui';
+import { FooterNote, Modal, useToast } from '../ui';
 import { VarsForm, WaPreview, previewOf, sendVars } from '../admin/PlantillasView';
 import { useAsync } from '@/lib/hooks';
 import { CATEGORY_LABEL, defaultVars, fetchContactTemplateVars, fetchTemplates, missingVars, sendTemplateInConversation, type WaTemplate } from '@/lib/data/campaigns';
@@ -101,9 +101,10 @@ export function SendTemplateModal({
   const digits = phone.replace(/\D/g, '');
   const phoneOk = digits.length >= 10 && digits.length <= 15;
   const sameChat = conv.channel_kind === 'whatsapp' && digits === (conv.contact?.phone_e164 ?? '').replace(/\D/g, '');
+  const blocker = !t ? 'Elige una plantilla' : missing.length ? `Falta: ${missing.join(', ')}` : !phoneOk ? 'Falta el número de WhatsApp con código de país' : null;
 
   const send = async () => {
-    if (!t) return;
+    if (!t || blocker) return;
     setBusy(true);
     try {
       const r = await sendTemplateInConversation(conv.id, t.id, sendVars(vars), sameChat ? null : phone);
@@ -140,15 +141,15 @@ export function SendTemplateModal({
         </div>
       </TemplateChooser>
       <div className="modal-f">
-        {t?.category === 'marketing' ? (
-          <span className="hint" style={{ marginRight: 'auto' }}>
-            Es de marketing: Meta la cobra aparte y puede no entregarla si el cliente ya recibió varias. Para retomar un caso, mejor una de utilidad.
-          </span>
-        ) : null}
+        <FooterNote blocker={t ? blocker : null}>
+          {t?.category === 'marketing'
+            ? 'Es de marketing: Meta la cobra aparte y puede no entregarla si el cliente ya recibió varias. Para retomar un caso, mejor una de utilidad.'
+            : null}
+        </FooterNote>
         <button className="btn" onClick={onClose}>
           Cancelar
         </button>
-        <button className="btn pri" onClick={send} disabled={!t || missing.length > 0 || !phoneOk || busy} title={missing.length ? `Falta: ${missing.join(', ')}` : undefined}>
+        <button className="btn pri" onClick={send} disabled={!!blocker || busy}>
           <Icon name="send" size="sm" />
           {busy ? 'Enviando…' : 'Enviar'}
         </button>

@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon } from '../Icon';
-import { Modal, useToast } from '../ui';
+import { FooterNote, Modal, useToast } from '../ui';
 import { VarsForm, WaPreview, previewOf, sendVars } from '../admin/PlantillasView';
 import { useBrandTemplates } from './SendTemplate';
 import { useSession } from '@/lib/session';
@@ -52,7 +52,20 @@ export function NewLeadModal({ preset, onClose }: { preset?: NewLeadPreset; onCl
   const missing = t ? missingVars(t, vars) : [];
   const digits = phone.replace(/\D/g, '');
   const phoneOk = digits.length >= 10 && digits.length <= 15;
-  const ready = !!brand && name.trim().length > 1 && phoneOk && !!t && !missing.length;
+  const blocker = !brand
+    ? 'Elige la marca'
+    : name.trim().length < 2
+      ? 'Falta el nombre'
+      : !digits
+        ? 'Falta el teléfono'
+        : !phoneOk
+          ? 'El teléfono no es válido: escríbelo con código de país'
+          : !t
+            ? 'Elige una plantilla'
+            : missing.length
+              ? `Falta: ${missing.join(', ')}`
+              : null;
+  const ready = !blocker;
 
   const send = async () => {
     if (!t || !ready) return;
@@ -140,16 +153,11 @@ export function NewLeadModal({ preset, onClose }: { preset?: NewLeadPreset; onCl
         {t ? <WaPreview t={previewOf(t)} vars={vars} /> : <div className="wa-prev empty">Elige una plantilla.</div>}
       </div>
       <div className="modal-f">
-        {t?.category === 'marketing' ? <span className="hint" style={{ marginRight: 'auto' }}>Meta la cobra como marketing.</span> : null}
+        <FooterNote blocker={blocker}>{t?.category === 'marketing' ? 'Meta la cobra como marketing.' : null}</FooterNote>
         <button className="btn" onClick={onClose}>
           Cancelar
         </button>
-        <button
-          className="btn pri"
-          onClick={send}
-          disabled={!ready || busy}
-          title={!name.trim() ? 'Falta el nombre' : !phoneOk ? 'Falta el teléfono' : !t ? 'Elige una plantilla' : missing.length ? `Falta: ${missing.join(', ')}` : undefined}
-        >
+        <button className="btn pri" onClick={send} disabled={!ready || busy}>
           <Icon name="send" size="sm" />
           {busy ? 'Enviando…' : 'Crear y enviar'}
         </button>
