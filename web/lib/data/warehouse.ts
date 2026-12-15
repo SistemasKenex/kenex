@@ -167,9 +167,9 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     short: 'Cancelación',
     tone: 'red',
     priority: 1,
-    hint: 'Solo pedidos que ya estaban confirmados y pasaron a cancelado (o despachos anulados). Acción: detener empaque o salida.',
-    shows: 'Pedidos que ya estaban confirmados (sale) y pasaron a Cancelado en Odoo, despachos anulados/archivados y cancelaciones manuales creadas por asesores.',
-    excludes: 'Cotizaciones en borrador canceladas antes de confirmarse.',
+    hint: 'Cancelaciones de pedidos confirmados desde Odoo, Cashea o Shopify (o despachos anulados). Acción: detener empaque o salida.',
+    shows: 'Pedidos que ya estaban confirmados y se cancelaron en Odoo, en Cashea (CANCELLED) o en Shopify (cancelado/anulado/reembolsado) mientras aún no han salido despachados, despachos anulados y cancelaciones manuales de asesores.',
+    excludes: 'Cotizaciones en borrador canceladas antes de confirmarse y pedidos que ya salieron despachados.',
   },
   {
     key: 'cambio_producto',
@@ -234,6 +234,7 @@ export function warehouseOpsCategory(r: Pick<WarehouseRequest, 'source' | 'kind'
   }
   const real = warehouseRealChanges(r);
   if (
+    r.kind === 'cancelacion' ||
     real.some(
       (c) =>
         (c.field === 'state' && /cancel/i.test(c.after) && /confirmad|sale|bloquead|done/i.test(String(c.before ?? ''))) ||

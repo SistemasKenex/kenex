@@ -62,6 +62,23 @@ export interface TvAlmacenCounts {
   print_pending: number;
 }
 
+export interface TvPendingDispatchOrder {
+  key: string;
+  order_ref: string;
+  brand: string | null;
+  stage: 'preparing' | 'confirmed';
+  stage_since: string;
+  agency: string | null;
+  urgent: boolean;
+}
+
+export interface TvPendingDispatch {
+  total: number;
+  preparing: number;
+  confirmed: number;
+  orders: TvPendingDispatchOrder[];
+}
+
 export interface TvAlmacenFeed {
   generated_at: string;
   country: string;
@@ -71,6 +88,7 @@ export interface TvAlmacenFeed {
   to_ventas: TvWarehouseRequest[];
   local_pickups: TvLocalPickup[];
   print_jobs: TvPrintJob[];
+  pending_dispatch?: TvPendingDispatch;
 }
 
 export interface TvOrderRow {

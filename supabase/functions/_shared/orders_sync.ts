@@ -29,7 +29,7 @@ interface SyncCursor {
 const SHOP_ORDERS_QUERY = `query QueueOrders($q: String!, $after: String) {
   orders(first: 50, sortKey: UPDATED_AT, query: $q, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { name note createdAt updatedAt displayFinancialStatus paymentGatewayNames }
+    nodes { name note createdAt updatedAt cancelledAt displayFinancialStatus paymentGatewayNames }
   }
 }`;
 
@@ -339,6 +339,7 @@ async function run(
           gateways: n.paymentGatewayNames ?? [],
           created_at: n.createdAt,
           updated_at: n.updatedAt,
+          cancelled_at: n.cancelledAt ?? null,
         }));
         const { error: es } = await db.rpc("order_queue_apply_shopify", { p_rows: rows });
         if (es) throw new Error(es.message);

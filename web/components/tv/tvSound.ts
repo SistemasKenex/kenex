@@ -2,7 +2,7 @@
 // Broadcast chimes for /tv/almacen using Web Audio API (no external audio assets required).
 // Two unmistakably distinct patterns so warehouse staff can tell Producto vs Envío/Agencia by ear.
 
-export type TvAlertKind = 'cambio_producto' | 'cambio_envio';
+export type TvAlertKind = 'cambio_producto' | 'cambio_envio' | 'cancelacion';
 
 let sharedCtx: AudioContext | null = null;
 
@@ -53,8 +53,9 @@ function playTone(
 
 /**
  * Plays a distinct alert chime for the given category:
- * - cambio_producto: crisp double ascending bell (E5 -> B5, E5 -> B5)
- * - cambio_envio: warm 3-note courier/dispatch chime (G4 -> C5 -> E5 -> G5)
+ * - cambio_producto: crisp double ascending bell (E5 -> B5, E5 -> C6)
+ * - cambio_envio: warm 4-note courier/dispatch chime (G4 -> C5 -> A4 -> D5)
+ * - cancelacion: urgent descending stop-alert klaxon (A5 -> E5, A5 -> D5)
  */
 export async function playTvAlertSound(kind: TvAlertKind): Promise<boolean> {
   const ctx = getAudioContext();
@@ -64,7 +65,19 @@ export async function playTvAlertSound(kind: TvAlertKind): Promise<boolean> {
     if (ctx.state !== 'running') return false;
     const t0 = ctx.currentTime + 0.02;
 
-    if (kind === 'cambio_producto') {
+    if (kind === 'cancelacion') {
+      // Urgent descending two-pulse STOP alert — unmistakably distinct from product & shipping chimes
+      const notes = [
+        { freq: 880.0, at: 0.0, dur: 0.16 }, // A5
+        { freq: 622.25, at: 0.17, dur: 0.2 }, // Eb5 (dissonant urgent drop)
+        { freq: 880.0, at: 0.44, dur: 0.16 }, // A5
+        { freq: 587.33, at: 0.61, dur: 0.34 }, // D5
+      ];
+      for (const n of notes) {
+        playTone(ctx, { freq: n.freq, start: t0 + n.at, dur: n.dur, type: 'sawtooth', gain: 0.16 });
+        playTone(ctx, { freq: n.freq, start: t0 + n.at, dur: n.dur, type: 'triangle', gain: 0.24 });
+      }
+    } else if (kind === 'cambio_producto') {
       // High, energetic double bell — unmistakable for product swap / addition
       const notes = [
         { freq: 659.25, at: 0.0, dur: 0.16 }, // E5

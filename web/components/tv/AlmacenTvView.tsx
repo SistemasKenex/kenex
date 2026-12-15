@@ -17,6 +17,8 @@ import { playTvAlertSound, playTvUnlockBlip, unlockTvAudio, type TvAlertKind } f
 type SecondaryView = 'bodega' | 'local' | 'print' | 'ventas';
 
 const CARDS_PER_PAGE = 12; // 3 columns × 4 compact rows
+const DISPATCH_ROWS_COMPACT = 12;
+const DISPATCH_ROWS_LARGE = 16;
 const ALERT_DURATION_MS = 7000;
 
 interface TvPopupAlert {
@@ -79,9 +81,14 @@ export function AlmacenTvView() {
           : 'bodega';
   const rawCat = sp.get('cat');
   const validCats: WarehouseOpsCat[] = ['cancelacion', 'cambio_producto', 'cambio_envio', 'asesor'];
-  const normalizedCat = rawCat === 'embalaje_urgente' ? 'cambio_envio' : rawCat;
-  const initialCat = normalizedCat && validCats.includes(normalizedCat as WarehouseOpsCat) ? (normalizedCat as WarehouseOpsCat) : null;
   const demoParam = sp.get('demo');
+  const normalizedCat = rawCat === 'embalaje_urgente' ? 'cambio_envio' : rawCat;
+  const initialCat =
+    normalizedCat && validCats.includes(normalizedCat as WarehouseOpsCat)
+      ? (normalizedCat as WarehouseOpsCat)
+      : demoParam === 'cancelacion'
+        ? 'cancelacion'
+        : null;
 
   const [brand, setBrand] = useState<string>(initialBrand);
   const [light, setLight] = useState<boolean>(initialLight);
@@ -145,10 +152,11 @@ export function AlmacenTvView() {
         const incomingReqs = data.requests ?? [];
         if (seenIdsRef.current === null) {
           seenIdsRef.current = new Set(incomingReqs.map((r) => r.id));
-          // Optional ?demo=producto or ?demo=envio preview trigger
-          if (!demoFiredRef.current && (demoParam === 'producto' || demoParam === 'envio')) {
+          // Optional ?demo=producto, ?demo=envio or ?demo=cancelacion preview trigger
+          if (!demoFiredRef.current && (demoParam === 'producto' || demoParam === 'envio' || demoParam === 'cancelacion')) {
             demoFiredRef.current = true;
-            const targetKind: TvAlertKind = demoParam === 'envio' ? 'cambio_envio' : 'cambio_producto';
+            const targetKind: TvAlertKind =
+              demoParam === 'cancelacion' ? 'cancelacion' : demoParam === 'envio' ? 'cambio_envio' : 'cambio_producto';
             const match = incomingReqs.find((r) => warehouseOpsCategory(r) === targetKind);
             if (match) {
               setTimeout(() => {
@@ -168,12 +176,14 @@ export function AlmacenTvView() {
             const cat = warehouseOpsCategory(r);
             const allowed =
               viewRef.current === 'bodega' &&
-              (cat === 'cambio_producto' || cat === 'cambio_envio') &&
-              (catFilterRef.current === null || catFilterRef.current === cat);
+              (cat === 'cancelacion'
+                ? catFilterRef.current === 'cancelacion'
+                : (cat === 'cambio_producto' || cat === 'cambio_envio') &&
+                  (catFilterRef.current === null || catFilterRef.current === cat));
             if (allowed) {
               freshAlerts.push({
                 key: `${r.id}-${Date.now()}`,
-                kind: cat,
+                kind: cat as TvAlertKind,
                 req: r,
                 opsChanges: warehouseOpsChanges(r),
               });
@@ -205,7 +215,11 @@ export function AlmacenTvView() {
 
   const activeAlert = useMemo(() => {
     if (view !== 'bodega') return null;
-    return alertQueue.find((a) => catFilter === null || catFilter === a.kind) ?? null;
+    return (
+      alertQueue.find((a) =>
+        a.kind === 'cancelacion' ? catFilter === 'cancelacion' : catFilter === null || catFilter === a.kind,
+      ) ?? null
+    );
   }, [alertQueue, view, catFilter]);
 
   useEffect(() => {
@@ -270,6 +284,19 @@ export function AlmacenTvView() {
   const prints = feed?.print_jobs ?? [];
   const ventas = feed?.to_ventas ?? [];
   const counts = feed?.counts;
+  const pendingDispatch = feed?.pending_dispatch;
+  const pendingOrders = pendingDispatch?.orders ?? [];
+
+  const [dispatchRowsPerPage, setDispatchRowsPerPage] = useState<number>(DISPATCH_ROWS_COMPACT);
+  useEffect(() => {
+    const update = () => setDispatchRowsPerPage(window.innerHeight <= 680 ? DISPATCH_ROWS_COMPACT : DISPATCH_ROWS_LARGE);
+    const raf = requestAnimationFrame(update);
+    window.addEventListener('resize', update);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
 
   const activeCount =
     view === 'local'
@@ -281,11 +308,16 @@ export function AlmacenTvView() {
           : filteredRequests.length;
 
   const pager = useAutoPage(Math.ceil(activeCount / CARDS_PER_PAGE), initialSec, paused);
+  const dispatchPager = useAutoPage(Math.max(1, Math.ceil(pendingOrders.length / dispatchRowsPerPage)), 8, paused);
 
   const pageRequests = filteredRequests.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
   const pageLocals = locals.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
   const pagePrints = prints.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
   const pageVentas = ventas.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
+  const pageDispatch = pendingOrders.slice(
+    dispatchPager.page * dispatchRowsPerPage,
+    (dispatchPager.page + 1) * dispatchRowsPerPage,
+  );
 
   const syncAge = feed?.generated_at ? minutesSince(feed.generated_at, clock.now) : null;
   const refreshRemain = Math.max(0, 20 - Math.floor((secNow - lastRefreshAt) / 1000));
@@ -432,8 +464,10 @@ export function AlmacenTvView() {
         </div>
       </nav>
 
-      {/* Main 3-Column Dense Grid */}
+      {/* Main 3-Column Dense Grid + Slim Right Dispatch Rail (~16.5% width) */}
       <main className="tv-main">
+        <div className="tv-almacen-stage">
+          <div className="tv-almacen-left">
         {view === 'bodega' && (
           pageRequests.length ? (
             <div className="tv-cards-3">
@@ -599,9 +633,49 @@ export function AlmacenTvView() {
             </div>
           ) : <div className="tv-empty"><strong>✓ Sin consultas abiertas para ventas</strong></div>
         )}
+          </div>
+
+          {/* Slim right sidebar (~16.5%) with pending warehouse dispatches total + live rotating list */}
+          <aside className="tv-dispatch-rail" aria-label="Pedidos pendientes de despacho en almacén">
+            <div className="tv-rail-hdr">
+              <div className="tv-rail-title">Por despachar</div>
+              <div className="tv-rail-total tv-tnum">{fmt(pendingDispatch?.total ?? 0)}</div>
+              <div className="tv-rail-split tv-tnum">
+                <span className="tv-rail-tag blue">Prep {fmt(pendingDispatch?.preparing ?? 0)}</span>
+                <span className="tv-rail-tag orange">Desp {fmt(pendingDispatch?.confirmed ?? 0)}</span>
+              </div>
+            </div>
+
+            <div className="tv-rail-list">
+              {pageDispatch.length ? (
+                pageDispatch.map((po) => {
+                  const ageMin = minutesSince(po.stage_since, clock.now);
+                  return (
+                    <div key={po.key} className={`tv-rail-row ${po.urgent ? 'urg' : ''}`}>
+                      <span className={`tv-rail-dot ${po.urgent ? 'red' : po.stage === 'preparing' ? 'blue' : 'orange'}`} />
+                      <span className="tv-rail-ref" title={po.agency || undefined}>
+                        {po.order_ref}
+                      </span>
+                      <span className={`tv-rail-age tv-tnum ${ageMin >= 2880 ? 'bad' : ageMin >= 1440 ? 'warn' : ''}`}>
+                        {waitTxt(ageMin)}
+                      </span>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="tv-rail-empty">✓ Al día</div>
+              )}
+            </div>
+
+            <div className="tv-rail-foot tv-tnum">
+              <span>Almacén · 7 d</span>
+              <span>{dispatchPager.page + 1}/{dispatchPager.totalPages}</span>
+            </div>
+          </aside>
+        </div>
       </main>
 
-      {/* Fast broadcast popup when a new Product or Shipping/Agency change arrives */}
+      {/* Fast broadcast popup when a new Product, Shipping/Agency, or Cancellation alert arrives */}
       {activeAlert ? (
         <div
           className="tv-alert-overlay"
@@ -609,10 +683,30 @@ export function AlmacenTvView() {
           aria-live="assertive"
           onClick={() => setAlertQueue((prev) => prev.filter((a) => a.key !== activeAlert.key))}
         >
-          <div className={`tv-alert-card ${activeAlert.kind === 'cambio_producto' ? 'tone-orange' : 'tone-blue'}`}>
+          <div
+            className={`tv-alert-card ${
+              activeAlert.kind === 'cancelacion'
+                ? 'tone-red'
+                : activeAlert.kind === 'cambio_producto'
+                  ? 'tone-orange'
+                  : 'tone-blue'
+            }`}
+          >
             <div className="tv-alert-hdr">
-              <span className={`tv-pill ${activeAlert.kind === 'cambio_producto' ? 'tone-orange' : 'tone-blue'}`}>
-                {activeAlert.kind === 'cambio_producto' ? '⚠ NUEVO CAMBIO DE PRODUCTO' : '🚚 NUEVO CAMBIO DE DIRECCIÓN / AGENCIA'}
+              <span
+                className={`tv-pill ${
+                  activeAlert.kind === 'cancelacion'
+                    ? 'tone-red'
+                    : activeAlert.kind === 'cambio_producto'
+                      ? 'tone-orange'
+                      : 'tone-blue'
+                }`}
+              >
+                {activeAlert.kind === 'cancelacion'
+                  ? '🛑 PEDIDO CANCELADO — PARAR DESPACHO'
+                  : activeAlert.kind === 'cambio_producto'
+                    ? '⚠ NUEVO CAMBIO DE PRODUCTO'
+                    : '🚚 NUEVO CAMBIO DE DIRECCIÓN / AGENCIA'}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {alertQueue.length > 1 ? (
