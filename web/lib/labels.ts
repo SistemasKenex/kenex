@@ -97,6 +97,8 @@ export const HANDOFF_REASON_LABEL: Record<string, string> = {
   cambio_entrega: 'cambio de entrega',
   identidad_no_verificada: 'identidad no verificada',
   venta_especial: 'venta especial o al mayor',
+  disponibilidad_tienda: 'pregunta disponibilidad en tienda',
+  quiere_comprar: 'quiere comprar',
   pago_asistido: 'pago asistido',
   kb_sin_respuesta: 'sin respuesta en la base de conocimiento',
   fuera_de_alcance_repetido: 'fuera de alcance',

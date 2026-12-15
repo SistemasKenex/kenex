@@ -63,6 +63,8 @@ export const HANDOFF_REASONS = [
   "cambio_entrega", // change of delivery mode or destination of an order (7-dic review: 7 waiting, mixed into cambio_o_cancelacion)
   "identidad_no_verificada",
   "venta_especial", // corporate / wholesale / special discount / unpublished payment method
+  "disponibilidad_tienda", // PEN-15739: asks whether a product is in a physical store → the sales advisor of the flow
+  "quiere_comprar", // PEN-15739: clear intent to buy → the sales advisor of the flow (only asking about a product is not)
   "pago_asistido", // Pago Móvil, transferencia, Cashea or cash in USD: an advisor closes the payment (Gabriel, 6-dic)
   "kb_sin_respuesta",
   "fuera_de_alcance_repetido",
@@ -73,6 +75,12 @@ export const HANDOFF_REASONS = [
   "otro",
 ] as const;
 export type HandoffReason = typeof HANDOFF_REASONS[number];
+
+/** PEN-15739: sales-interest handoffs, with the motive the advisor reads first in the handoff summary. */
+export const SALES_INTEREST_MOTIVE: Partial<Record<HandoffReason, string>> = {
+  disponibilidad_tienda: "Pregunta disponibilidad en tienda",
+  quiere_comprar: "Quiere comprar",
+};
 
 export interface IdentityState {
   /** 0 = unknown · 1 = WhatsApp number matches exactly one Odoo contact · 2 = order + last 4 of the ID verified. */

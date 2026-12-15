@@ -19,6 +19,7 @@ import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTe
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { OFFICE_PICKUP_MARK, OFFICE_PICKUP_MESSAGES, pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
+import { SALES_INTEREST_MOTIVE } from "./types.ts";
 import { stripTeamMentions, verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
 
@@ -457,6 +458,18 @@ export class HaikuAgentEngine implements AgentEngine {
       replyText += closed
         ? `\n\nTe paso con una persona del equipo, que te responderá por aquí ${input.humanNextOpen ?? "en el próximo horario de atención"}. Mientras tanto, también puedes escribirme.`
         : "\n\nTe paso con una persona del equipo, que te escribirá por aquí. Mientras tanto, también puedes escribirme.";
+    }
+
+    // Store availability and clear purchase intent (PEN-15739) go to the sales advisor of the flow, like special sales:
+    // the «Ventas» queue, with the motive first in the summary and the customer told an advisor takes it.
+    const salesMotive = handoff ? SALES_INTEREST_MOTIVE[handoff.reason] : undefined;
+    if (handoff && salesMotive && output.mode === "reply") {
+      vertical = "ventas";
+      if (!handoff.summary.startsWith(`${salesMotive}:`)) handoff = { ...handoff, summary: `${salesMotive}: ${handoff.summary}`.slice(0, 1200) };
+      if (!mentionsHandoff(replyText)) {
+        replyText += "\n\nTe paso con un asesor de ventas, que te escribirá por aquí para ayudarte.";
+        guardFlags.push("appended_sales_advisor");
+      }
     }
 
     // Any handoff out of service hours: the customer must hear when a person answers (seen 5-dic when the handoff came

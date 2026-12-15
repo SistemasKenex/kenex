@@ -1245,3 +1245,70 @@ Deno.test("PEN-15743: an office pickup already delivered, or a normal MRW dispat
   assert(!mrw.reply!.text.includes("Le saluda el Team Cubitt"), mrw.reply!.text);
   assertEquals(mrw.handoff, null);
 });
+
+// ── PEN-15739: store availability and clear purchase intent go to the sales advisor ──
+
+Deno.test("PEN-15739: store availability → sales queue, visible motive, the customer hears an advisor takes it", async () => {
+  const { HANDOFF_REASONS } = await import("./types.ts");
+  assert((HANDOFF_REASONS as readonly string[]).includes("disponibilidad_tienda"));
+  const bodies: any[] = [];
+  const c = fakeClient([
+    toolUse("handoff_to_human", { reason: "disponibilidad_tienda", summary: "Pregunta si el AURA negro está en la tienda del Sambil Caracas." }),
+    // the model forgets to tell the customer: the line is added
+    final({ text: "El AURA negro está disponible en nuestra tienda en línea.", vertical: "info", intent: "ventas.disponibilidad", stage: "info.inquiry", handoff: { needed: true, reason: "disponibilidad_tienda", summary: "x" } }),
+  ], bodies);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("¿tienen el AURA negro en la tienda del Sambil?", { humanAvailableNow: true }), ports(), PROFILE);
+  assertEquals(r.outcome, "handoff", `${r.error} ${JSON.stringify(r.guardFlags)}`);
+  assertEquals(r.handoff?.reason, "disponibilidad_tienda");
+  assertEquals(r.vertical, "ventas");
+  assert(r.handoff!.summary.startsWith("Pregunta disponibilidad en tienda:"), r.handoff!.summary);
+  assert(r.handoff!.summary.includes("Sambil Caracas"), r.handoff!.summary);
+  assert(/asesor de ventas/.test(r.reply!.text), r.reply!.text);
+  // the model is offered the new reasons and told when to use them
+  const tool = bodies[0].tools.find((t: any) => t.name === "handoff_to_human");
+  assert(tool.input_schema.properties.reason.enum.includes("disponibilidad_tienda"));
+  assert(tool.input_schema.properties.reason.enum.includes("quiere_comprar"));
+});
+
+Deno.test("PEN-15739: clear purchase intent → sales queue with «Quiere comprar»; an existing advisor line is not repeated", async () => {
+  const { HANDOFF_REASONS } = await import("./types.ts");
+  assert((HANDOFF_REASONS as readonly string[]).includes("quiere_comprar"));
+  const text = "¡Excelente elección! Te paso con un asesor de ventas, que te escribirá por aquí para ayudarte con tu compra.";
+  const c = fakeClient([
+    toolUse("handoff_to_human", { reason: "quiere_comprar", summary: "Quiere comprar el AURA negro, 1 unidad." }),
+    final({ text, intent: "ventas.disponibilidad", handoff: { needed: true, reason: "quiere_comprar", summary: "x" } }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("lo quiero, ¿cómo lo compro?", { humanAvailableNow: true }), ports(), PROFILE);
+  assertEquals(r.outcome, "handoff");
+  assertEquals(r.handoff?.reason, "quiere_comprar");
+  assertEquals(r.vertical, "ventas");
+  assert(r.handoff!.summary.startsWith("Quiere comprar:"), r.handoff!.summary);
+  assert(r.reply!.text.endsWith(text), r.reply!.text);
+  assertEquals(r.reply!.text.match(/asesor de ventas/g)?.length, 1, r.reply!.text);
+});
+
+Deno.test("PEN-15739: only asking about a product (no purchase intent) is not handed over", async () => {
+  const c = fakeClient([
+    toolUse("catalog_search", { query: "aura" }),
+    final({ text: "El AURA negro cuesta 59 USD y resiste el agua hasta 50 m (5 ATM).", intent: "ventas.precio", stage: "ventas.proposal_sent" }),
+  ]);
+  const r = await new HaikuAgentEngine({ client: c }).runTurn(input("¿qué precio tiene el AURA y es resistente al agua?", { humanAvailableNow: true }), ports(), PROFILE);
+  assertEquals(r.handoff, null);
+  assert(r.outcome !== "handoff", r.outcome);
+  assertFalse(/asesor/.test(r.reply!.text), r.reply!.text);
+});
+
+Deno.test("PEN-15739: a manual payment keeps its own handoff (pago_asistido) over the purchase-intent one", async () => {
+  const { MemoryCartPort } = await import("./ports_memory.ts");
+  const p = { ...ports(), cart: new MemoryCartPort(STORES["VE:cubitt"], [ITEM], "conv-test") };
+  await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
+  for (const order of [["quiere_comprar", "pago"], ["pago", "quiere_comprar"]]) {
+    const steps = order.map((s, i) => s === "pago"
+      ? toolUse("cart_checkout", { metodo: "pago_movil" }, `tu_${i}`)
+      : toolUse("handoff_to_human", { reason: "quiere_comprar", summary: "Quiere comprar el AURA negro." }, `tu_${i}`));
+    const c = fakeClient([...steps, final({ text: "¡Perfecto! Un asesor te escribirá por aquí para completar el pago con Pago Móvil.", stage: "ventas.link_sent" })]);
+    const r = await new HaikuAgentEngine({ client: c }).runTurn(input("lo quiero, pago móvil", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+    assertEquals(r.handoff?.reason, "pago_asistido", order.join(">"));
+    assert(r.handoff!.summary.includes("Pago Móvil"), r.handoff!.summary);
+  }
+});

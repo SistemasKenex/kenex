@@ -24,6 +24,7 @@ import {
   type CasheaMirrorInfo,
   type CartView,
   HANDOFF_REASONS,
+  SALES_INTEREST_MOTIVE,
   type HandoffReason,
   type IdentityState,
   type KbAssetRef,
@@ -208,7 +209,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     name: "handoff_to_human",
     description:
       "Pasa la conversación a una persona del equipo. Úsala cuando el cliente lo pide, está molesto o reclama, abre un reclamo de garantía, reporta un pago no reflejado, pide cambio o cancelación, " +
-      "los datos de un pedido contradicen lo que un asesor le dijo en un caso reciente (difiere_de_asesor: pon las dos versiones en el resumen), busca un repuesto o servicio técnico (correa, pila, carcasa, reparación, ajuste), pide compra al mayor o descuentos especiales, la identidad no se pudo verificar tras 2 intentos, o no tienes la respuesta en la base de conocimiento. " +
+      "los datos de un pedido contradicen lo que un asesor le dijo en un caso reciente (difiere_de_asesor: pon las dos versiones en el resumen), busca un repuesto o servicio técnico (correa, pila, carcasa, reparación, ajuste), pide compra al mayor o descuentos especiales, pregunta si un producto está en una tienda física (disponibilidad_tienda), muestra intención clara de comprar (quiere_comprar; solo pedir información, precio o fotos de un producto no lo es), la identidad no se pudo verificar tras 2 intentos, o no tienes la respuesta en la base de conocimiento. " +
       "Llamarla traspasa de verdad la conversación (una persona la toma; tú sigues cubriendo hasta que responda): nunca la llames si no hace falta traspasar.",
     input_schema: obj({
       reason: { type: "string", enum: MODEL_HANDOFF_REASONS },
@@ -1344,7 +1345,10 @@ export class ToolExecutor {
           "llama handoff_to_human con ese motivo; si no, sigue atendiendo tú y no menciones a personas del equipo.",
       };
     }
-    this.state.handoff = { reason: r, summary: summary.slice(0, 1200) };
+    // A manual payment already handed over with the cart (pago_asistido) keeps its richer summary (PEN-15739).
+    if (!(this.state.handoff?.reason === "pago_asistido" && SALES_INTEREST_MOTIVE[r])) {
+      this.state.handoff = { reason: r, summary: summary.slice(0, 1200) };
+    }
     const closed = this.input.humanAvailableNow === false && !!this.input.humanHours;
     return {
       ok: true,
