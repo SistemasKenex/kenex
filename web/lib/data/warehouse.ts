@@ -143,9 +143,23 @@ export interface WarehouseCatMeta {
   tone: 'red' | 'orange' | 'blue' | 'purple' | 'teal' | 'slate';
   priority: number;
   hint: string;
+  shows: string;
+  excludes: string;
 }
 
-/** 0535 (Gabriel, 10-dic): tipologías operativas inherentes al despacho para que bodega vea primero lo que afecta empaque y envío. */
+export const WH_ALL_SCOPE = {
+  label: 'Acción en bodega',
+  shows: 'Todos los cambios operativos abiertos que afectan el empaque o despacho: Cancelación + Productos + Envío / Agencia + Urgente / Embalaje + Solicitudes de asesores.',
+  excludes: 'Cotizaciones sin confirmar, pedidos sin Estado en WMS, pedidos ya despachados (en Productos/Envío/Embalaje), bolsas Cubitt solas (CTBAG / BOLSAGS) y ruido administrativo (solo monto, guía, pago o vendedor).',
+};
+
+export const WH_VENTAS_SCOPE = {
+  label: 'Para ventas',
+  shows: 'Consultas creadas por almacén desde el detalle de un pedido hacia los asesores (producto agotado, ofrecer reemplazo, confirmar datos, dirección o pago).',
+  excludes: 'Cambios automáticos de Odoo y solicitudes dirigidas hacia bodega.',
+};
+
+/** 0535 / 0577 (Gabriel, 15-dic): tipologías operativas inherentes al despacho con alcance explícito (qué muestra / qué no muestra). */
 export const WH_OPS_CATS: WarehouseCatMeta[] = [
   {
     key: 'cancelacion',
@@ -153,7 +167,9 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     short: 'Cancelación',
     tone: 'red',
     priority: 1,
-    hint: 'Solo pedidos que ya estaban confirmados y pasaron a cancelado (o despachos anulados). No incluye cotizaciones canceladas antes de confirmar. Acción: detener empaque o salida.',
+    hint: 'Solo pedidos que ya estaban confirmados y pasaron a cancelado (o despachos anulados). Acción: detener empaque o salida.',
+    shows: 'Pedidos que ya estaban confirmados (sale) y pasaron a Cancelado en Odoo, despachos anulados/archivados y cancelaciones manuales creadas por asesores.',
+    excludes: 'Cotizaciones en borrador canceladas antes de confirmarse.',
   },
   {
     key: 'cambio_producto',
@@ -161,7 +177,9 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     short: 'Productos',
     tone: 'orange',
     priority: 2,
-    hint: 'Solo pedidos confirmados que ya estaban en Preparación o Listo para Despachar en el WMS y cambiaron producto, color o cantidad (no cotizaciones). Acción: revisar o reempacar.',
+    hint: 'Pedidos confirmados en WMS (Preparación o Listo para Despachar) aún sin salir despachados donde cambió producto, color o cantidad.',
+    shows: 'Pedidos confirmados en Odoo con Estado en WMS activo (Recibido por bodega, Preparación, Revisión, Lista de empaque o Listo para Despachar) que aún NO han salido despachados y cambiaron un producto real, color o cantidad (más cambios manuales de asesores).',
+    excludes: 'Cotizaciones sin confirmar, pedidos sin Estado en WMS, pedidos ya enviados/entregados (se cierran automáticamente al despacharse) y cambios donde solo se agregó o quitó una bolsa (CTBAG / BOLSAGS) o línea de delivery.',
   },
   {
     key: 'cambio_envio',
@@ -169,7 +187,9 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     short: 'Envío / Agencia',
     tone: 'blue',
     priority: 3,
-    hint: 'Cambios de agencia (ej. MRW a Tealca), tipo de envío (Oficina/Delivery), dirección, entrega local o destinatario en pedidos confirmados / listos para despachar que aún no han salido.',
+    hint: 'Cambios de agencia, tipo de envío, dirección, entrega local o destinatario en pedidos confirmados / en WMS que aún no salen.',
+    shows: 'Pedidos confirmados en WMS cuyo despacho aún NO ha salido donde cambió agencia (ej. MRW a Tealca), tipo de envío (Oficina/Delivery), dirección, entrega local, destinatario, cédula o teléfono (más solicitudes manuales).',
+    excludes: 'Despachos que ya salieron enviados, carga normal de guía/tracking, cotizaciones sin confirmar y cambios de solo monto o pago.',
   },
   {
     key: 'embalaje_urgente',
@@ -177,7 +197,9 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     short: 'Urgente / Emb.',
     tone: 'purple',
     priority: 4,
-    hint: 'Pedidos confirmados / listos para despachar que aún no salen donde marcaron prioridad urgente, instrucciones de embalaje, observaciones o vuelto.',
+    hint: 'Pedidos confirmados / en WMS que aún no salen donde marcaron prioridad urgente, embalaje, observaciones o vuelto.',
+    shows: 'Pedidos confirmados en WMS cuyo despacho aún NO ha salido donde marcaron Urgente, nota de prioridad, instrucciones de embalaje, observaciones o vuelto (más urgentes manuales).',
+    excludes: 'Despachos ya enviados, cotizaciones sin confirmar y cambios administrativos (monto, guía, pago, vendedor).',
   },
   {
     key: 'asesor',
@@ -185,7 +207,9 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     short: 'Asesores',
     tone: 'teal',
     priority: 5,
-    hint: 'Solicitudes creadas manualmente por los asesores desde el chat del cliente (verificación de inventario, devoluciones o casos especiales).',
+    hint: 'Solicitudes creadas manualmente por los asesores desde el chat del cliente.',
+    shows: 'Solicitudes manuales enviadas por asesores desde el chat del cliente (verificar inventario, devoluciones, garantías u otras gestiones especiales).',
+    excludes: 'Cambios automáticos detectados desde Odoo (esos aparecen en Cancelación, Productos, Envío/Agencia o Urgente/Emb.).',
   },
   {
     key: 'administrativo',
@@ -194,6 +218,8 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     tone: 'slate',
     priority: 6,
     hint: 'Registros históricos sin cambio operativo de despacho.',
+    shows: 'Registros históricos o administrativos antiguos sin impacto directo en empaque o despacho.',
+    excludes: 'Ocultos por defecto en la vista abierta «Acción en bodega» para no tapar los cambios operativos.',
   },
 ];
 export const WH_CAT_MAP: Record<WarehouseOpsCat, WarehouseCatMeta> = Object.fromEntries(WH_OPS_CATS.map((c) => [c.key, c])) as Record<WarehouseOpsCat, WarehouseCatMeta>;

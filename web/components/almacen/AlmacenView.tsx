@@ -26,11 +26,13 @@ import {
   setWarehouseStatus,
   warehouseOpsCategory,
   warehouseOpsChanges,
+  WH_ALL_SCOPE,
   WH_CAT_MAP,
   WH_KIND_LABEL,
   WH_OPS_CATS,
   WH_STATUS_LABEL,
   WH_STATUS_PILL,
+  WH_VENTAS_SCOPE,
   type WarehouseFilters,
   type WarehouseOpsCat,
   type WarehouseRequest,
@@ -58,6 +60,7 @@ export function AlmacenView() {
   }, [urlTab]);
 
   const [cat, setCat] = useState<WarehouseOpsCat | null>(null);
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -306,50 +309,98 @@ export function AlmacenView() {
         </label>
       </div>
 
-      {/* Chips coloridos por tipología inherente al despacho + leyenda explicativa del filtro activo */}
+      {/* Chips coloridos por tipología inherente al despacho + leyenda explicativa (Muestra / No muestra) + popover de alcance */}
       {dir === 'to_almacen' ? (
         <>
-          <div className="wh-cats" role="group" aria-label="Tipología de cambio">
-            <button
-              type="button"
-              className={`wh-chip tone-neutral ${cat === null ? 'on' : ''}`}
-              onClick={() => setCat(null)}
-            >
-              Acción en bodega <span className="tnum">{fmt(opsCount)}</span>
-            </button>
-            {WH_OPS_CATS.filter((c) => c.key !== 'administrativo').map((c) => {
-              const n = catCounts.get(c.key) ?? 0;
-              if (!n && cat !== c.key) return null;
-              return (
-                <button
-                  key={c.key}
-                  type="button"
-                  className={`wh-chip tone-${c.tone} ${cat === c.key ? 'on' : ''}`}
-                  title={c.hint}
-                  onClick={() => setCat(cat === c.key ? null : c.key)}
-                >
-                  <span className="wh-dot" />
-                  {c.short} <span className="tnum">{fmt(n)}</span>
-                </button>
-              );
-            })}
+          <div className="wh-cats-row">
+            <div className="wh-cats" role="group" aria-label="Tipología de cambio">
+              <button
+                type="button"
+                className={`wh-chip tone-neutral ${cat === null ? 'on' : ''}`}
+                title={`Muestra: ${WH_ALL_SCOPE.shows} | No muestra: ${WH_ALL_SCOPE.excludes}`}
+                onClick={() => setCat(null)}
+              >
+                Acción en bodega <span className="tnum">{fmt(opsCount)}</span>
+              </button>
+              {WH_OPS_CATS.filter((c) => c.key !== 'administrativo').map((c) => {
+                const n = catCounts.get(c.key) ?? 0;
+                if (!n && cat !== c.key) return null;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    className={`wh-chip tone-${c.tone} ${cat === c.key ? 'on' : ''}`}
+                    title={`Muestra: ${c.shows} | No muestra: ${c.excludes}`}
+                    onClick={() => setCat(cat === c.key ? null : c.key)}
+                  >
+                    <span className="wh-dot" />
+                    {c.short} <span className="tnum">{fmt(n)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="wh-scope-wrap">
+              <button
+                type="button"
+                className={`wh-scope-btn ${scopeOpen ? 'on' : ''}`}
+                aria-expanded={scopeOpen}
+                onClick={() => setScopeOpen((v) => !v)}
+                title="Ver qué muestra y qué no muestra cada filtro"
+              >
+                <Icon name="info" size="xs" />
+                <span>Qué filtra cada vista</span>
+              </button>
+              {scopeOpen ? (
+                <div className="wh-scope-pop" role="dialog" aria-label="Alcance de los filtros de almacén">
+                  <div className="wh-scope-pop-h">
+                    <strong>Qué muestra y qué NO muestra cada filtro</strong>
+                    <button type="button" className="iconbtn sm" onClick={() => setScopeOpen(false)} aria-label="Cerrar">
+                      <Icon name="x" size="xs" />
+                    </button>
+                  </div>
+                  <div className="wh-scope-list">
+                    <div className="wh-scope-item">
+                      <span className="wh-scope-name">{WH_ALL_SCOPE.label}</span>
+                      <p><b>Muestra:</b> {WH_ALL_SCOPE.shows}</p>
+                      <p className="exc"><b>No muestra:</b> {WH_ALL_SCOPE.excludes}</p>
+                    </div>
+                    {WH_OPS_CATS.filter((c) => c.key !== 'administrativo').map((c) => (
+                      <div key={c.key} className={`wh-scope-item tone-${c.tone}`}>
+                        <span className="wh-scope-name"><span className="wh-dot" />{c.short}</span>
+                        <p><b>Muestra:</b> {c.shows}</p>
+                        <p className="exc"><b>No muestra:</b> {c.excludes}</p>
+                      </div>
+                    ))}
+                    <div className="wh-scope-item tone-teal">
+                      <span className="wh-scope-name"><span className="wh-dot" />{WH_VENTAS_SCOPE.label}</span>
+                      <p><b>Muestra:</b> {WH_VENTAS_SCOPE.shows}</p>
+                      <p className="exc"><b>No muestra:</b> {WH_VENTAS_SCOPE.excludes}</p>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
           <div className={`wh-legend tone-${cat ? WH_CAT_MAP[cat].tone : 'neutral'}`} role="note">
             <Icon name="info" size="xs" />
-            <span>
-              <b>{cat ? WH_CAT_MAP[cat].short : 'Acción en bodega'}:</b>{' '}
-              {cat
-                ? WH_CAT_MAP[cat].hint
-                : 'Solo cambios que afectan el despacho en pedidos confirmados / en WMS (cancelaciones de pedidos ya confirmados, cambios de producto en Preparación o Listo para Despachar, cambios de agencia/envío/dirección, urgentes/embalaje y solicitudes de asesores). No incluye cotizaciones ni cambios de solo monto o guía.'}
-            </span>
+            <div className="wh-legend-lines">
+              <div>
+                <b>{cat ? WH_CAT_MAP[cat].short : WH_ALL_SCOPE.label} · Muestra:</b>{' '}
+                {cat ? WH_CAT_MAP[cat].shows : WH_ALL_SCOPE.shows}
+              </div>
+              <div className="wh-legend-exc">
+                <b>No muestra:</b> {cat ? WH_CAT_MAP[cat].excludes : WH_ALL_SCOPE.excludes}
+              </div>
+            </div>
           </div>
         </>
       ) : (
         <div className="wh-legend tone-teal" role="note">
           <Icon name="info" size="xs" />
-          <span>
-            <b>Para ventas:</b> Solicitudes creadas por almacén desde el detalle de un pedido hacia los asesores (producto agotado, ofrecer reemplazo, confirmar datos o pago).
-          </span>
+          <div className="wh-legend-lines">
+            <div><b>{WH_VENTAS_SCOPE.label} · Muestra:</b> {WH_VENTAS_SCOPE.shows}</div>
+            <div className="wh-legend-exc"><b>No muestra:</b> {WH_VENTAS_SCOPE.excludes}</div>
+          </div>
         </div>
       )}
 

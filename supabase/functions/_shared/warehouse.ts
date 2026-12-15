@@ -123,13 +123,27 @@ const DISPATCH_OPS_FIELDS = new Set([
 const DISPATCH_SHIP_FIELDS = new Set(["agency", "category", "address", "maps", "location", "local", "trip", "followup", "phone", "customer", "vat"]);
 const DISPATCH_PACK_FIELDS = new Set(["urgent", "priority", "packaging", "note", "change"]);
 const WMS_ACTIVE_RE = /recibido|preparaci|revisi|lista de empaque|listo para despachar/i;
+const BAG_OR_SHIP_LINE_RE = /(?:^|\s|\]|\b)(?:ctbag[0-9a-z-]*|bolsags)\b|^\[?delivery|env[ií]o|flete/i;
+
+function normalizeNonBagLines(raw: string | null | undefined): string {
+  return String(raw ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !BAG_OR_SHIP_LINE_RE.test(l))
+    .sort()
+    .join("\n");
+}
+
+function hasRealProductDiff(before: string | null | undefined, after: string | null | undefined): boolean {
+  return normalizeNonBagLines(before) !== normalizeNonBagLines(after);
+}
 
 function classifyOdooChanges(
   model: string,
   all: { field: string; label: string; before: string | null; after: string }[],
   before: Snap,
   snap: Snap,
-  orderCtx?: { odooState: string | null; wmsState: string | null },
+  orderCtx?: { odooState: string | null; wmsState: string | null; stage?: string | null; shipped?: boolean | null },
 ): { kind: string; what: string; shown: { field: string; label: string; before: string | null; after: string }[] } | null {
   if (model === "sale.order") {
     const stateCh = all.find((c) => c.field === "state");
@@ -140,11 +154,13 @@ function classifyOdooChanges(
     if (cancelledFromConfirmed) {
       return { kind: "cancelacion", what: "pedido confirmado cancelado — parar despacho", shown: [stateCh!] };
     }
-    // Cambio de productos: SOLO si el pedido está confirmado y en preparación o listo para despachar en WMS
+    // Cambio de productos (0577): SOLO si el pedido está confirmado, en WMS activo, NO ha salido despachado,
+    // y el cambio afecta un producto real (ignora cambios donde solo se agrega/quita bolsa CTBAG/BOLSAGS o delivery).
     const linesCh = all.find((c) => c.field === "lines");
     const wms = snap.wms_state || before.wms_state || orderCtx?.wmsState || "";
     const isConfirmed = /confirmad|sale|bloquead|done/i.test(String(snap.state || orderCtx?.odooState || ""));
-    if (linesCh && isConfirmed && WMS_ACTIVE_RE.test(wms)) {
+    const alreadyLeft = Boolean(orderCtx?.shipped) || /^(shipped|delivered|returned|cancelled)$/i.test(String(orderCtx?.stage ?? ""));
+    if (linesCh && isConfirmed && WMS_ACTIVE_RE.test(wms) && !alreadyLeft && hasRealProductDiff(linesCh.before, linesCh.after)) {
       return { kind: "cambio_producto", what: "cambió productos en bodega", shown: [linesCh] };
     }
     return null;
@@ -248,11 +264,11 @@ export async function runWarehouseOdoo(odoo: OdooReadOnlyClient, opts: { country
       if (!d) continue;
       snap = d.snap; labels = DISPATCH_LABELS; docLabel = `Despacho ${d.ref}${d.orderRef ? ` (${d.orderRef})` : ""}`; orderRef = d.orderRef; orderId = d.orderId; brand = d.brand;
     } else continue;
-    let orderCtx: { odooState: string | null; wmsState: string | null } | undefined;
+    let orderCtx: { odooState: string | null; wmsState: string | null; stage: string | null; shipped: boolean | null } | undefined;
     if (orderId) {
-      const { data: q } = await db.from("order_queue").select("brand, odoo_state, wms_state").eq("odoo_id", orderId).limit(1).maybeSingle();
+      const { data: q } = await db.from("order_queue").select("brand, odoo_state, wms_state, stage, shipped").eq("odoo_id", orderId).limit(1).maybeSingle();
       if (!brand) brand = q?.brand ?? null;
-      if (q) orderCtx = { odooState: q.odoo_state ?? null, wmsState: q.wms_state ?? null };
+      if (q) orderCtx = { odooState: q.odoo_state ?? null, wmsState: q.wms_state ?? null, stage: q.stage ?? null, shipped: q.shipped ?? null };
     }
     // 0535 / 0536 (Gabriel, 10-dic): solo cambios inherentes al despacho en pedidos confirmados / en WMS (preparación o listo para despachar).
     const all = diff(before, snap, labels);
