@@ -177,9 +177,9 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
     short: 'Productos',
     tone: 'orange',
     priority: 2,
-    hint: 'Pedidos confirmados en WMS (Preparación o Listo para Despachar) aún sin salir despachados donde cambió producto, color o cantidad.',
-    shows: 'Pedidos confirmados en Odoo con Estado en WMS activo (Recibido por bodega, Preparación, Revisión, Lista de empaque o Listo para Despachar) que aún NO han salido despachados y cambiaron un producto real, color o cantidad (más cambios manuales de asesores).',
-    excludes: 'Cotizaciones sin confirmar, pedidos sin Estado en WMS, pedidos ya enviados/entregados (se cierran automáticamente al despacharse) y cambios donde solo se agregó o quitó una bolsa (CTBAG / BOLSAGS) o línea de delivery.',
+    hint: 'Solo modificaciones de producto/color/cantidad ocurridas DESPUÉS de que el pedido ya estaba confirmado y en WMS (sin haber salido despachado).',
+    shows: 'Pedidos que YA estaban confirmados en Odoo y con Estado en WMS activo (Recibido por bodega, Preparación, Revisión, Lista de empaque o Listo para Despachar) ANTES de la edición, aún NO han salido despachados y modificaron un producto real, color o cantidad (más cambios manuales de asesores).',
+    excludes: 'Creación inicial o primera carga de productos al confirmar/entrar a Preparación, cotizaciones sin confirmar, pedidos sin Estado en WMS, pedidos ya enviados/entregados (se cierran automáticamente al despacharse) y cambios donde solo se agregó o quitó una bolsa (CTBAG / BOLSAGS) o línea de delivery.',
   },
   {
     key: 'cambio_envio',

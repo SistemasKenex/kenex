@@ -152,13 +152,26 @@ function classifyOdooChanges(
     if (cancelledFromConfirmed) {
       return { kind: "cancelacion", what: "pedido confirmado cancelado — parar despacho", shown: [stateCh!] };
     }
-    // Cambio de productos (0577): SOLO si el pedido está confirmado, en WMS activo, NO ha salido despachado,
+    // Cambio de productos (0577 + 0578): SOLO si el pedido YA estaba confirmado y en WMS activo ANTES de esta edición,
+    // tenía productos antes (no creación/carga inicial al confirmar), NO ha salido despachado,
     // y el cambio afecta un producto real (ignora cambios donde solo se agrega/quita bolsa CTBAG/BOLSAGS o delivery).
     const linesCh = all.find((c) => c.field === "lines");
-    const wms = snap.wms_state || before.wms_state || orderCtx?.wmsState || "";
-    const isConfirmed = /confirmad|sale|bloquead|done/i.test(String(snap.state || orderCtx?.odooState || ""));
+    const wasConfirmedBefore = /confirmad|sale|bloquead|done/i.test(String(before.state ?? ""));
+    const wasInWmsBefore = WMS_ACTIVE_RE.test(String(before.wms_state ?? ""));
+    const isConfirmedNow = /confirmad|sale|bloquead|done/i.test(String(snap.state || orderCtx?.odooState || ""));
+    const inWmsNow = WMS_ACTIVE_RE.test(String(snap.wms_state || orderCtx?.wmsState || ""));
+    const hadLinesBefore = normalizeNonBagLines(linesCh?.before) !== "";
     const alreadyLeft = Boolean(orderCtx?.shipped) || /^(shipped|delivered|returned|cancelled)$/i.test(String(orderCtx?.stage ?? ""));
-    if (linesCh && isConfirmed && WMS_ACTIVE_RE.test(wms) && !alreadyLeft && hasRealProductDiff(linesCh.before, linesCh.after)) {
+    if (
+      linesCh &&
+      wasConfirmedBefore &&
+      wasInWmsBefore &&
+      isConfirmedNow &&
+      inWmsNow &&
+      hadLinesBefore &&
+      !alreadyLeft &&
+      hasRealProductDiff(linesCh.before, linesCh.after)
+    ) {
       return { kind: "cambio_producto", what: "cambió productos en bodega", shown: [linesCh] };
     }
     return null;
