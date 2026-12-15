@@ -10,6 +10,11 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 15-dic: disponibilidad en tienda e intención de compra → asesor de ventas (PEN-15739, sin migración)
+
+- Pedido de Jesmir acotado por Pedro: SOLO dos motivos nuevos de traspaso, no todo chat donde se comparte un producto. `disponibilidad_tienda` (pregunta si un producto está en una tienda física) y `quiere_comprar` (intención clara: «lo quiero», cómo comprarlo o pagarlo, pide el link). Pedir info, precio, fotos o funciones no traspasa.
+- Mismo mecanismo que `venta_especial`/`pago_asistido`: `handoff_to_human` → `motor_save_turn` elige la cola por vertical (forzada a `ventas` en `engine.ts`) y el reparto por rol/flujo existente asigna. El resumen empieza con el motivo («Pregunta disponibilidad en tienda: …», «Quiere comprar: …», `SALES_INTEREST_MOTIVE` en `types.ts`); si Nova no lo dice, se agrega «Te paso con un asesor de ventas…» (`appended_sales_advisor`). `pago_asistido` gana si coinciden en el turno. Etiquetas en `web/lib/labels.ts`. Prompt `2026-12-15.1`.
+
 ### 14-dic: plantilla bloqueada (PEN-15711) y «Falta en Odoo» a mano (0571, PEN-15712)
 
 1. **PEN-15711 (publicado, `597d94a`)**: las ventanas de enviar plantilla (Nuevo lead/pedido, Enviar plantilla, Posponer) decían qué faltaba solo en un tooltip; ahora `FooterNote` (`ui.tsx`) lo escribe en el pie. `defaultVars` llena el nombre también con «¡Hola, {{1}}».
