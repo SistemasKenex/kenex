@@ -243,7 +243,7 @@ export function AlmacenTvView() {
             className={`tv-chip ${view === 'bodega' && catFilter === null ? 'on' : ''}`}
             onClick={() => { setView('bodega'); setCatFilter(null); pager.reset(); }}
           >
-            Todo bodega <span className="n tv-tnum">{fmt(classified.length)}</span>
+            Todo <span className="n tv-tnum">{fmt(classified.length)}</span>
           </button>
           {validCats.map((k) => {
             const n = catCounts.get(k) ?? 0;
@@ -286,7 +286,7 @@ export function AlmacenTvView() {
             className={`tv-chip tone-teal ${view === 'ventas' ? 'on' : ''}`}
             onClick={() => { setView(view === 'ventas' ? 'bodega' : 'ventas'); pager.reset(); }}
           >
-            Para ventas <span className="n tv-tnum">{fmt((counts?.to_ventas_pending ?? 0) + (counts?.to_ventas_verified ?? 0))}</span>
+            Ventas <span className="n tv-tnum">{fmt((counts?.to_ventas_pending ?? 0) + (counts?.to_ventas_verified ?? 0))}</span>
           </button>
         </div>
       </nav>

@@ -26,7 +26,12 @@ const STAGE_TONE: Record<OrderStage, string> = {
   cancelled: 'tone-slate',
 };
 
-const ROWS_PER_SLIDE = 14;
+function computeRowsPerSlide(vh: number): number {
+  if (vh <= 600) return 11;
+  if (vh <= 760) return 13;
+  if (vh <= 960) return 15;
+  return 18;
+}
 
 interface TvSlide {
   bucket: SalesBucket;
@@ -63,9 +68,20 @@ export function PedidosTvView() {
   const [loading, setLoading] = useState<boolean>(true);
   const [secNow, setSecNow] = useState<number>(() => Date.now());
   const [syncing, setSyncing] = useState<boolean>(false);
+  const [rowsPerSlide, setRowsPerSlide] = useState<number>(11);
 
   const clock = useTvClock();
   const idle = useIdleControls(6000);
+
+  useEffect(() => {
+    const update = () => setRowsPerSlide(computeRowsPerSlide(window.innerHeight));
+    const raf = requestAnimationFrame(update);
+    window.addEventListener('resize', update);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
 
   useEffect(() => {
     const t = setInterval(() => setSecNow(Date.now()), 1000);
@@ -118,18 +134,18 @@ export function PedidosTvView() {
     const out: TvSlide[] = [];
     for (const key of activeKeys) {
       const list = byBucket[key];
-      const pages = Math.max(1, Math.ceil(list.length / ROWS_PER_SLIDE));
+      const pages = Math.max(1, Math.ceil(list.length / rowsPerSlide));
       for (let i = 0; i < pages; i++) {
         out.push({
           bucket: key,
           pageInBucket: i + 1,
           pagesInBucket: pages,
-          rows: list.slice(i * ROWS_PER_SLIDE, (i + 1) * ROWS_PER_SLIDE),
+          rows: list.slice(i * rowsPerSlide, (i + 1) * rowsPerSlide),
         });
       }
     }
     return out.length ? out : [{ bucket: lockedBucket ?? 'missing', pageInBucket: 1, pagesInBucket: 1, rows: [] }];
-  }, [feed, lockedBucket]);
+  }, [feed, lockedBucket, rowsPerSlide]);
 
   const pager = useAutoPage(slides.length, initialSec, paused);
   const currentSlide = slides[pager.page] ?? slides[0];

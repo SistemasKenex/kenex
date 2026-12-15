@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Icon } from '../Icon';
 import { Lightbox } from '../Lightbox';
 import { Avatar } from '../ui';
@@ -241,7 +241,7 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
             ) : null}
           </div>
         )}
-        {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{m.body}</div> : null}
+        {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}><LinkifiedText text={m.body} /></div> : null}
         {zoom && url ? <Lightbox url={url} alt={m.body ?? 'Imagen del cliente'} onClose={closeZoom} /> : null}
       </div>
     );
@@ -261,7 +261,7 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
             Abrir en otra pestaña
           </a>
         ) : null}
-        {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{m.body}</div> : null}
+        {m.body ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}><LinkifiedText text={m.body} /></div> : null}
       </div>
     );
   const fileName = typeof p.filename === 'string' ? p.filename : null;
@@ -273,7 +273,7 @@ function MediaBlock({ m, media }: { m: Message; media: Media | undefined }) {
         <Icon name="file" size="sm" />
         {path ? (fileName ? `Abrir ${fileName.length > 40 ? `${fileName.slice(0, 37)}…` : fileName}` : 'Abrir documento') : recent ? 'Cargando documento…' : 'Documento no disponible'}
       </button>
-      {caption ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{caption}</div> : null}
+      {caption ? <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}><LinkifiedText text={caption} /></div> : null}
     </div>
   );
 }
@@ -360,6 +360,46 @@ function ReplyAction({ onReply }: { onReply?: () => void }) {
   ) : null;
 }
 
+// Linkify URLs inside chat messages (Gabriel, 15-dic-2026): detects https://, http://, www., and bare domains
+// (avoiding email addresses), trims trailing punctuation, and opens safely in a new tab.
+const URL_RE = /(?<![A-Za-z0-9@._-])((?:https?:\/\/|www\.)[^\s<>()"']+|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com(?:\.[a-z]{2})?|ve|net|org|io|app|gl|ly|me|co|shop|store|link|digital|gov|edu)(?:\/[^\s<>()"']*)?)/gi;
+
+function LinkifiedText({ text }: { text: string | null | undefined }) {
+  if (!text) return null;
+  const re = new RegExp(URL_RE.source, 'gi');
+  const parts: ReactNode[] = [];
+  let last = 0;
+  let k = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const start = m.index;
+    let raw = m[0];
+    // Trim trailing sentence punctuation not belonging to the URL (keep balanced parens)
+    while (/[.,;:!?'"»\]}>]$/.test(raw) || (raw.endsWith(')') && (raw.match(/\(/g)?.length ?? 0) < (raw.match(/\)/g)?.length ?? 0))) {
+      raw = raw.slice(0, -1);
+    }
+    if (!raw) continue;
+    const href = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    if (start > last) parts.push(text.slice(last, start));
+    parts.push(
+      <a
+        key={k++}
+        className="msg-link"
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {raw}
+      </a>,
+    );
+    last = start + raw.length;
+    re.lastIndex = last;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return <>{parts}</>;
+}
+
 export function MessageItem({ m, media, authorName, onReply }: { m: Message; media?: Media; authorName?: string | null; onReply?: (m: Message) => void }) {
   const time = clockTime(m.created_at);
   const checkout = checkoutOf(m.payload);
@@ -392,7 +432,7 @@ export function MessageItem({ m, media, authorName, onReply }: { m: Message; med
           <Icon name="note" size="xs" />
           Nota interna · {authorName ?? 'Equipo'} · {time} · solo visible para el equipo
         </div>
-        <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>
+        <span style={{ whiteSpace: 'pre-wrap' }}><LinkifiedText text={m.body} /></span>
       </div>
     );
   }
@@ -406,7 +446,7 @@ export function MessageItem({ m, media, authorName, onReply }: { m: Message; med
   const bubble = (
     <>
       {quote ? <ReplyQuote r={quote} /> : null}
-      {isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}>{m.body}</span>}
+      {isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}><LinkifiedText text={m.body} /></span>}
     </>
   );
   if (inbound)
