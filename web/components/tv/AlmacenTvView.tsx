@@ -12,10 +12,45 @@ import {
 import { fmt, minutesSince, waitTxt } from '@/lib/format';
 import { brandLabel, toggleFullscreen, useAutoPage, useIdleControls, useTvClock } from './TvShell';
 
-type FocusView = 'all' | 'bodega' | 'local' | 'print' | 'ventas';
+type SecondaryView = 'bodega' | 'local' | 'print' | 'ventas';
 
-const CARDS_PER_PAGE_SPLIT = 6;
-const CARDS_PER_PAGE_FULL = 8;
+const CARDS_PER_PAGE = 12; // 3 columns × 4 compact rows
+
+interface ProductDiffItem {
+  kind: 'add' | 'rem' | 'chg';
+  text: string;
+}
+
+/** Extracts ONLY what was added, removed, or changed in quantity between before/after Odoo product lines. */
+function diffProductLines(before: string | null | undefined, after: string | null | undefined): ProductDiffItem[] {
+  const parse = (raw: string | null | undefined) => {
+    const map = new Map<string, number>();
+    for (const line of String(raw ?? '').split('\n')) {
+      const t = line.trim();
+      if (!t) continue;
+      const m = t.match(/^(.*?)\s*[×x]\s*(\d+(?:\.\d+)?)\s*$/);
+      if (m) {
+        const sku = m[1].trim();
+        map.set(sku, (map.get(sku) ?? 0) + Number(m[2]));
+      } else {
+        map.set(t, (map.get(t) ?? 0) + 1);
+      }
+    }
+    return map;
+  };
+  const bMap = parse(before);
+  const aMap = parse(after);
+  const out: ProductDiffItem[] = [];
+  for (const [sku, aq] of aMap) {
+    const bq = bMap.get(sku);
+    if (bq == null) out.push({ kind: 'add', text: `+ ${sku} ×${aq}` });
+    else if (bq !== aq) out.push({ kind: 'chg', text: `${sku}: ×${bq} → ×${aq}` });
+  }
+  for (const [sku, bq] of bMap) {
+    if (!aMap.has(sku)) out.push({ kind: 'rem', text: `− ${sku} ×${bq}` });
+  }
+  return out;
+}
 
 export function AlmacenTvView() {
   const sp = useSearchParams();
@@ -23,13 +58,24 @@ export function AlmacenTvView() {
   const initialBrand = sp.get('marca') || '';
   const initialLight = sp.get('tema') === 'claro';
   const initialSec = Number(sp.get('segundos')) || 12;
-  const initialFocus = (sp.get('vista') as FocusView) || 'all';
+  const rawVista = sp.get('vista');
+  const initialView: SecondaryView =
+    rawVista === 'local' || rawVista === 'retiros'
+      ? 'local'
+      : rawVista === 'print' || rawVista === 'impresion'
+        ? 'print'
+        : rawVista === 'ventas'
+          ? 'ventas'
+          : 'bodega';
+  const rawCat = sp.get('cat') as WarehouseOpsCat | null;
+  const validCats: WarehouseOpsCat[] = ['cancelacion', 'cambio_producto', 'cambio_envio', 'embalaje_urgente', 'asesor'];
+  const initialCat = rawCat && validCats.includes(rawCat) ? rawCat : null;
 
   const [brand, setBrand] = useState<string>(initialBrand);
   const [light, setLight] = useState<boolean>(initialLight);
   const [paused, setPaused] = useState<boolean>(false);
-  const [focus, setFocus] = useState<FocusView>(['all', 'bodega', 'local', 'print', 'ventas'].includes(initialFocus) ? initialFocus : 'all');
-  const [catFilter, setCatFilter] = useState<WarehouseOpsCat | null>(null);
+  const [view, setView] = useState<SecondaryView>(initialView);
+  const [catFilter, setCatFilter] = useState<WarehouseOpsCat | null>(initialCat);
   const [feed, setFeed] = useState<TvAlmacenFeed | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -68,52 +114,54 @@ export function AlmacenTvView() {
         cat: warehouseOpsCategory(r),
         opsChanges: warehouseOpsChanges(r),
       }))
-      .filter((x) => x.cat !== 'administrativo')
-      .sort((a, b) => {
+      .filter((x) => x.cat !== 'administrativo');
+  }, [feed]);
+
+  const filteredRequests = useMemo(() => {
+    const base = catFilter ? classified.filter((x) => x.cat === catFilter) : classified;
+    return [...base].sort((a, b) => {
+      // When viewing a specific category (e.g. Envío/Agencia or Productos), show newest arrivals first so bodega spots what just entered
+      if (!catFilter) {
         const pa = WH_CAT_MAP[a.cat].priority;
         const pb = WH_CAT_MAP[b.cat].priority;
         if (pa !== pb) return pa - pb;
-        return Date.parse(b.r.created_at) - Date.parse(a.r.created_at);
-      });
-  }, [feed]);
+      }
+      return Date.parse(b.r.created_at) - Date.parse(a.r.created_at);
+    });
+  }, [classified, catFilter]);
 
-  const urgentCount = useMemo(
-    () => classified.filter((x) => x.cat === 'cancelacion' || x.cat === 'cambio_producto').length,
-    [classified],
-  );
-
-  const filteredRequests = useMemo(
-    () => (catFilter ? classified.filter((x) => x.cat === catFilter) : classified),
-    [classified, catFilter],
-  );
+  const catCounts = useMemo(() => {
+    const m = new Map<WarehouseOpsCat, number>();
+    for (const x of classified) m.set(x.cat, (m.get(x.cat) ?? 0) + 1);
+    return m;
+  }, [classified]);
 
   const locals = feed?.local_pickups ?? [];
   const prints = feed?.print_jobs ?? [];
   const ventas = feed?.to_ventas ?? [];
   const counts = feed?.counts;
 
-  const perPage = focus === 'all' ? CARDS_PER_PAGE_SPLIT : CARDS_PER_PAGE_FULL;
   const activeCount =
-    focus === 'local'
+    view === 'local'
       ? locals.length
-      : focus === 'print'
+      : view === 'print'
         ? prints.length
-        : focus === 'ventas'
+        : view === 'ventas'
           ? ventas.length
           : filteredRequests.length;
 
-  const pager = useAutoPage(Math.ceil(activeCount / perPage), initialSec, paused);
+  const pager = useAutoPage(Math.ceil(activeCount / CARDS_PER_PAGE), initialSec, paused);
 
-  const pageRequests = filteredRequests.slice(pager.page * perPage, (pager.page + 1) * perPage);
-  const pageLocals = locals.slice(pager.page * perPage, (pager.page + 1) * perPage);
-  const pagePrints = prints.slice(pager.page * perPage, (pager.page + 1) * perPage);
-  const pageVentas = ventas.slice(pager.page * perPage, (pager.page + 1) * perPage);
+  const pageRequests = filteredRequests.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
+  const pageLocals = locals.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
+  const pagePrints = prints.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
+  const pageVentas = ventas.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
 
   const syncAge = feed?.generated_at ? minutesSince(feed.generated_at, clock.now) : null;
 
   return (
-    <div className={`tv-root ${light ? 'tv-light' : ''}`}>
-      {/* Header */}
+    <div className={`tv-root tv-compact ${light ? 'tv-light' : ''}`}>
+      {/* Slim Header (no top KPI cards) */}
       <header className="tv-hdr">
         <div className="tv-hdr-left">
           <div className="tv-brand-mark">K</div>
@@ -124,7 +172,17 @@ export function AlmacenTvView() {
               {brand ? <span className={`tv-brand-chip ${brand}`}>{brandLabel(brand)}</span> : null}
             </h1>
             <div className="tv-title-sub">
-              <span>Modo presentación · Actualización automática cada 20 s</span>
+              <span>
+                {view === 'bodega'
+                  ? catFilter
+                    ? `${WH_CAT_MAP[catFilter].label} · Más recientes primero`
+                    : 'Cambios de despacho · 3 columnas · Actualización cada 20 s'
+                  : view === 'local'
+                    ? 'Entregas locales (retiro en oficina)'
+                    : view === 'print'
+                      ? 'Pedidos con impresión / personalización pendiente'
+                      : 'Consultas enviadas a ventas'}
+              </span>
               {err ? <span style={{ color: 'var(--tv-red)', fontWeight: 700 }}>· {err}</span> : null}
             </div>
           </div>
@@ -132,25 +190,13 @@ export function AlmacenTvView() {
 
         <div className="tv-hdr-right">
           <div className={`tv-controls ${idle ? 'idle' : ''}`}>
-            <button
-              type="button"
-              className={`tv-btn ${brand === '' ? 'on' : ''}`}
-              onClick={() => { setBrand(''); pager.reset(); }}
-            >
+            <button type="button" className={`tv-btn ${brand === '' ? 'on' : ''}`} onClick={() => { setBrand(''); pager.reset(); }}>
               Todas
             </button>
-            <button
-              type="button"
-              className={`tv-btn ${brand === 'cubitt' ? 'on' : ''}`}
-              onClick={() => { setBrand('cubitt'); pager.reset(); }}
-            >
+            <button type="button" className={`tv-btn ${brand === 'cubitt' ? 'on' : ''}`} onClick={() => { setBrand('cubitt'); pager.reset(); }}>
               Cubitt
             </button>
-            <button
-              type="button"
-              className={`tv-btn ${brand === 'casio' ? 'on' : ''}`}
-              onClick={() => { setBrand('casio'); pager.reset(); }}
-            >
+            <button type="button" className={`tv-btn ${brand === 'casio' ? 'on' : ''}`} onClick={() => { setBrand('casio'); pager.reset(); }}>
               Casio
             </button>
             <button type="button" className="tv-btn" onClick={() => setPaused((p) => !p)}>
@@ -176,375 +222,247 @@ export function AlmacenTvView() {
         </div>
       </header>
 
-      {/* 4 KPI Cards */}
-      <section className="tv-kpis tv-kpis-4" aria-label="Indicadores de almacén">
-        <button
-          type="button"
-          className={`tv-kpi tone-orange ${focus === 'all' || focus === 'bodega' ? 'on' : ''}`}
-          onClick={() => {
-            setFocus(focus === 'all' ? 'bodega' : 'all');
-            setCatFilter(null);
-            pager.reset();
-          }}
-        >
-          <div className="tv-kpi-top">
-            <span className="tv-kpi-label">Acción en bodega</span>
-            <span className="tv-kpi-area">{focus === 'bodega' ? 'Solo bodega' : 'Vista TV'}</span>
-          </div>
-          <div className="tv-kpi-val tv-tnum">{fmt(classified.length)}</div>
-          <div className={`tv-kpi-sub ${urgentCount ? 'bad' : ''}`}>
-            {urgentCount ? `${fmt(urgentCount)} urgentes (cancelar / producto)` : 'Sin cancelaciones ni cambios de producto'}
-          </div>
-        </button>
+      {/* Single compact filter bar replacing the 4 large KPI cards */}
+      <nav className="tv-filter-bar" aria-label="Filtros de almacén">
+        <div className="tv-filter-group">
+          <button
+            type="button"
+            className={`tv-chip ${view === 'bodega' && catFilter === null ? 'on' : ''}`}
+            onClick={() => { setView('bodega'); setCatFilter(null); pager.reset(); }}
+          >
+            Todo bodega <span className="n tv-tnum">{fmt(classified.length)}</span>
+          </button>
+          {validCats.map((k) => {
+            const n = catCounts.get(k) ?? 0;
+            const m = WH_CAT_MAP[k];
+            return (
+              <button
+                key={k}
+                type="button"
+                className={`tv-chip tone-${m.tone} ${view === 'bodega' && catFilter === k ? 'on' : ''}`}
+                onClick={() => {
+                  setView('bodega');
+                  setCatFilter(catFilter === k ? null : k);
+                  pager.reset();
+                }}
+              >
+                <span className="tv-chip-dot" />
+                {m.short} <span className="n tv-tnum">{fmt(n)}</span>
+              </button>
+            );
+          })}
+        </div>
 
-        <button
-          type="button"
-          className={`tv-kpi tone-blue ${focus === 'local' ? 'on' : ''}`}
-          onClick={() => { setFocus(focus === 'local' ? 'all' : 'local'); pager.reset(); }}
-        >
-          <div className="tv-kpi-top">
-            <span className="tv-kpi-label">Entregas locales</span>
-            <span className="tv-kpi-area">Retiro</span>
-          </div>
-          <div className="tv-kpi-val tv-tnum">{fmt(counts?.local_pending ?? 0)}</div>
-          <div className={`tv-kpi-sub ${counts?.local_pending_odoo ? 'warn' : ''}`}>
-            {counts?.local_pending_odoo ? `${fmt(counts.local_pending_odoo)} por cargar en Odoo` : 'Retiros pendientes en oficina'}
-          </div>
-        </button>
+        <div className="tv-filter-group">
+          <button
+            type="button"
+            className={`tv-chip tone-blue ${view === 'local' ? 'on' : ''}`}
+            onClick={() => { setView(view === 'local' ? 'bodega' : 'local'); pager.reset(); }}
+          >
+            Retiros <span className="n tv-tnum">{fmt(counts?.local_pending ?? 0)}</span>
+          </button>
+          <button
+            type="button"
+            className={`tv-chip tone-purple ${view === 'print' ? 'on' : ''}`}
+            onClick={() => { setView(view === 'print' ? 'bodega' : 'print'); pager.reset(); }}
+          >
+            Impresión <span className="n tv-tnum">{fmt(counts?.print_pending ?? 0)}</span>
+          </button>
+          <button
+            type="button"
+            className={`tv-chip tone-teal ${view === 'ventas' ? 'on' : ''}`}
+            onClick={() => { setView(view === 'ventas' ? 'bodega' : 'ventas'); pager.reset(); }}
+          >
+            Para ventas <span className="n tv-tnum">{fmt((counts?.to_ventas_pending ?? 0) + (counts?.to_ventas_verified ?? 0))}</span>
+          </button>
+        </div>
+      </nav>
 
-        <button
-          type="button"
-          className={`tv-kpi tone-purple ${focus === 'print' ? 'on' : ''}`}
-          onClick={() => { setFocus(focus === 'print' ? 'all' : 'print'); pager.reset(); }}
-        >
-          <div className="tv-kpi-top">
-            <span className="tv-kpi-label">Impresión</span>
-            <span className="tv-kpi-area">Sublimación</span>
-          </div>
-          <div className="tv-kpi-val tv-tnum">{fmt(counts?.print_pending ?? 0)}</div>
-          <div className="tv-kpi-sub">Pedidos con personalización pendiente</div>
-        </button>
-
-        <button
-          type="button"
-          className={`tv-kpi tone-teal ${focus === 'ventas' ? 'on' : ''}`}
-          onClick={() => { setFocus(focus === 'ventas' ? 'all' : 'ventas'); pager.reset(); }}
-        >
-          <div className="tv-kpi-top">
-            <span className="tv-kpi-label">Para ventas</span>
-            <span className="tv-kpi-area">Consultas</span>
-          </div>
-          <div className="tv-kpi-val tv-tnum">{fmt((counts?.to_ventas_pending ?? 0) + (counts?.to_ventas_verified ?? 0))}</div>
-          <div className="tv-kpi-sub">
-            {counts?.to_almacen_executed_today ? `${fmt(counts.to_almacen_executed_today)} solicitudes listas hoy` : 'Consultas enviadas a asesores'}
-          </div>
-        </button>
-      </section>
-
-      {/* Main Content */}
+      {/* Main 3-Column Dense Grid */}
       <main className="tv-main">
-        {focus === 'all' ? (
-          <div className="tv-almacen-split">
-            {/* Left: Main warehouse requests */}
-            <section className="tv-panel">
-              <div className="tv-panel-hdr">
-                <div className="tv-panel-title">
-                  <span>Cambios y solicitudes de despacho</span>
-                  <span className="tv-count-badge tv-tnum">{fmt(filteredRequests.length)}</span>
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {(['cancelacion', 'cambio_producto', 'cambio_envio', 'embalaje_urgente', 'asesor'] as WarehouseOpsCat[]).map((k) => {
-                    const n = classified.filter((x) => x.cat === k).length;
-                    if (!n) return null;
-                    const m = WH_CAT_MAP[k];
-                    return (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => { setCatFilter(catFilter === k ? null : k); pager.reset(); }}
-                        className={`tv-pill tone-${m.tone}`}
-                        style={{ cursor: 'pointer', opacity: catFilter && catFilter !== k ? 0.45 : 1 }}
-                      >
-                        {m.short} · {fmt(n)}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+        {view === 'bodega' && (
+          pageRequests.length ? (
+            <div className="tv-cards-3">
+              {pageRequests.map(({ r, cat, opsChanges }) => {
+                const m = WH_CAT_MAP[cat];
+                const ageMin = minutesSince(r.created_at, clock.now);
+                return (
+                  <article key={r.id} className={`tv-card-sm tone-${m.tone}`}>
+                    <div className="tv-card-sm-top">
+                      <span className={`tv-pill tone-${m.tone}`}>{m.short}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className={`tv-pill ${r.status === 'verified' ? 'tone-blue' : 'tone-amber'}`}>
+                          {WH_STATUS_LABEL[r.status]}
+                        </span>
+                        <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 700, fontSize: 11.5 }}>
+                          #{r.number}
+                        </span>
+                      </div>
+                    </div>
 
-              {pageRequests.length ? (
-                <div className="tv-cards-grid">
-                  {pageRequests.map(({ r, cat, opsChanges }) => {
-                    const m = WH_CAT_MAP[cat];
-                    const ageMin = minutesSince(r.created_at, clock.now);
-                    return (
-                      <article key={r.id} className={`tv-req-card tone-${m.tone}`}>
-                        <div className="tv-req-top">
-                          <span className={`tv-pill tone-${m.tone}`}>{m.label}</span>
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                            <span className={`tv-pill ${r.status === 'verified' ? 'tone-blue' : 'tone-amber'}`}>
-                              {WH_STATUS_LABEL[r.status]}
-                            </span>
-                            <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 700, fontSize: '0.85em' }}>
-                              #{r.number}
-                            </span>
-                          </div>
-                        </div>
+                    <div className="tv-card-sm-ref">
+                      <strong>{r.order_ref || r.title}</strong>
+                      {r.brand ? <span className={`tv-brand-chip ${r.brand}`}>{brandLabel(r.brand)}</span> : null}
+                    </div>
 
-                        <div className="tv-req-order">
-                          <span className="tv-order-ref">{r.order_ref || r.title}</span>
-                          {r.brand ? <span className={`tv-brand-chip ${r.brand}`}>{brandLabel(r.brand)}</span> : null}
-                        </div>
+                    <div className="tv-card-sm-body">
+                      {r.source === 'odoo' && opsChanges.length ? (
+                        opsChanges.slice(0, 2).map((ch, idx) => {
+                          if (ch.field === 'lines') {
+                            const pdiffs = diffProductLines(ch.before, ch.after);
+                            if (pdiffs.length) {
+                              return (
+                                <div key={`${ch.field}-${idx}`} className="tv-pdiff-list">
+                                  {pdiffs.slice(0, 3).map((d, di) => (
+                                    <div key={di} className={`tv-pdiff-item ${d.kind}`}>{d.text}</div>
+                                  ))}
+                                  {pdiffs.length > 3 ? (
+                                    <span style={{ fontSize: 11, color: 'var(--tv-muted)' }}>+{pdiffs.length - 3} productos más</span>
+                                  ) : null}
+                                </div>
+                              );
+                            }
+                          }
+                          return (
+                            <div key={`${ch.field}-${idx}`} className="tv-diff-sm">
+                              <span className="lbl">{ch.label}:</span>
+                              {ch.before ? <span className="tv-before">{ch.before}</span> : null}
+                              {ch.before ? <span className="tv-arrow"> → </span> : null}
+                              <span className="tv-after">{ch.after || '—'}</span>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="tv-diff-sm">{r.detail || r.title}</div>
+                      )}
+                    </div>
 
-                        {r.source === 'odoo' && opsChanges.length ? (
-                          <div className="tv-diff-list">
-                            {opsChanges.slice(0, 2).map((ch, idx) => (
-                              <div key={`${ch.field}-${idx}`} className="tv-diff-row">
-                                <span className="tv-diff-lbl">{ch.label}:</span>
-                                {ch.before ? <span className="tv-before">{ch.before}</span> : null}
-                                {ch.before ? <span className="tv-arrow">→</span> : null}
-                                <span className="tv-after">{ch.after || '—'}</span>
-                              </div>
-                            ))}
-                            {opsChanges.length > 2 ? (
-                              <span style={{ fontSize: 12, color: 'var(--tv-muted)' }}>+{opsChanges.length - 2} cambios más</span>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <p className="tv-req-detail">{r.detail || r.title}</p>
-                        )}
+                    <div className="tv-card-sm-foot">
+                      <span>{r.source === 'odoo' ? (r.odoo_author || 'Odoo') : (r.creator_name || 'Asesor')}</span>
+                      <span className="tv-tnum" style={{ fontWeight: 700, color: ageMin > 240 ? 'var(--tv-amber)' : 'var(--tv-muted)' }}>
+                        Hace {waitTxt(ageMin)}
+                      </span>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="tv-empty">
+              <strong>✓ Todo al día en esta vista</strong>
+              <span>No hay solicitudes pendientes en el filtro seleccionado.</span>
+            </div>
+          )
+        )}
 
-                        <div className="tv-req-foot">
-                          <span>{r.source === 'odoo' ? (r.odoo_author || 'Odoo') : (r.creator_name || 'Asesor')}</span>
-                          <span className="tv-tnum" style={{ fontWeight: 700, color: ageMin > 240 ? 'var(--tv-amber)' : 'var(--tv-muted)' }}>
-                            Hace {waitTxt(ageMin)}
-                          </span>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="tv-empty">
-                  <strong>✓ Todo al día en bodega</strong>
-                  <span>No hay solicitudes operativas pendientes en este momento.</span>
-                </div>
-              )}
-            </section>
-
-            {/* Right sidebar: Local pickups + Print jobs */}
-            <aside className="tv-side-stack">
-              <section className="tv-panel" style={{ flex: locals.length ? 1.1 : 0.7 }}>
-                <div className="tv-panel-hdr">
-                  <div className="tv-panel-title">
-                    <span>Entregas locales</span>
-                    <span className="tv-count-badge tv-tnum">{fmt(locals.length)}</span>
+        {view === 'local' && (
+          pageLocals.length ? (
+            <div className="tv-cards-3">
+              {pageLocals.map((lp) => (
+                <article key={lp.id} className="tv-card-sm tone-blue">
+                  <div className="tv-card-sm-top">
+                    <span className="tv-pill tone-blue">Retiro en oficina</span>
+                    <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 700, fontSize: 11.5 }}>#{lp.number}</span>
                   </div>
-                </div>
-                {locals.length ? (
-                  <div className="tv-side-list">
-                    {locals.slice(0, 4).map((lp) => (
-                      <div key={lp.id} className="tv-mini-item">
-                        <div className="tv-mini-top">
-                          <span>{lp.client_ref || lp.odoo_name || lp.order_ref}</span>
-                          {lp.brand ? <span className={`tv-brand-chip ${lp.brand}`}>{brandLabel(lp.brand)}</span> : null}
-                        </div>
-                        <div className="tv-mini-sub">
-                          Retira: <b>{lp.pickup_by_name}</b> · Hace {waitTxt(minutesSince(lp.created_at, clock.now))}
-                        </div>
+                  <div className="tv-card-sm-ref">
+                    <strong>{lp.client_ref || lp.odoo_name || lp.order_ref}</strong>
+                    {lp.brand ? <span className={`tv-brand-chip ${lp.brand}`}>{brandLabel(lp.brand)}</span> : null}
+                  </div>
+                  <div className="tv-card-sm-body">
+                    <div className="tv-diff-sm">
+                      <span className="lbl">Retira:</span>
+                      <span className="tv-after">{lp.pickup_by_name}</span>
+                      {lp.notes ? ` · ${lp.notes}` : ''}
+                    </div>
+                  </div>
+                  <div className="tv-card-sm-foot">
+                    <span>Pedido {lp.order_ref}</span>
+                    <span className="tv-tnum">Hace {waitTxt(minutesSince(lp.created_at, clock.now))}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : <div className="tv-empty"><strong>✓ Sin retiros locales pendientes</strong></div>
+        )}
+
+        {view === 'print' && (
+          pagePrints.length ? (
+            <div className="tv-cards-3">
+              {pagePrints.map((pj) => (
+                <article key={pj.odoo_id} className="tv-card-sm tone-purple">
+                  <div className="tv-card-sm-top">
+                    <span className="tv-pill tone-purple">Impresión</span>
+                    <span style={{ color: 'var(--tv-muted)', fontWeight: 700, fontSize: 11.5 }}>{pj.wms_state || pj.stage || ''}</span>
+                  </div>
+                  <div className="tv-card-sm-ref">
+                    <strong>{pj.client_ref || pj.order_name || `#${pj.odoo_id}`}</strong>
+                    {pj.brand ? <span className={`tv-brand-chip ${pj.brand}`}>{brandLabel(pj.brand)}</span> : null}
+                  </div>
+                  <div className="tv-card-sm-body">
+                    {(pj.items ?? []).slice(0, 2).map((it, idx) => (
+                      <div key={idx} className="tv-diff-sm">
+                        <span className="tv-after">{it.product} ×{it.qty}</span>
+                        {it.attrs?.length ? (
+                          <span style={{ color: 'var(--tv-muted)' }}>
+                            {' '}({it.attrs.slice(0, 2).map((a) => `${a.key}: ${a.value}`).join(' · ')})
+                          </span>
+                        ) : null}
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <div className="tv-empty" style={{ padding: 10 }}>
-                    <span style={{ color: 'var(--tv-green)', fontWeight: 700 }}>Sin retiros pendientes</span>
+                  <div className="tv-card-sm-foot">
+                    <span>{pj.order_name || ''}</span>
+                    <span>{pj.dispatch_name || ''}</span>
                   </div>
-                )}
-              </section>
-
-              <section className="tv-panel" style={{ flex: 1.3 }}>
-                <div className="tv-panel-hdr">
-                  <div className="tv-panel-title">
-                    <span>Impresión pendiente</span>
-                    <span className="tv-count-badge tv-tnum">{fmt(prints.length)}</span>
-                  </div>
-                </div>
-                {prints.length ? (
-                  <div className="tv-side-list">
-                    {prints.slice(0, 5).map((pj) => {
-                      const firstItem = pj.items?.[0];
-                      const summary = firstItem
-                        ? `${firstItem.product}${firstItem.qty > 1 ? ` ×${firstItem.qty}` : ''}${pj.items.length > 1 ? ` (+${pj.items.length - 1})` : ''}`
-                        : (pj.note || 'Personalización');
-                      return (
-                        <div key={pj.odoo_id} className="tv-mini-item purple">
-                          <div className="tv-mini-top">
-                            <span>{pj.client_ref || pj.order_name || `#${pj.odoo_id}`}</span>
-                            {pj.brand ? <span className={`tv-brand-chip ${pj.brand}`}>{brandLabel(pj.brand)}</span> : null}
-                          </div>
-                          <div className="tv-mini-sub">{summary}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="tv-empty" style={{ padding: 10 }}>
-                    <span style={{ color: 'var(--tv-green)', fontWeight: 700 }}>Sin impresiones pendientes</span>
-                  </div>
-                )}
-              </section>
-            </aside>
-          </div>
-        ) : (
-          /* Single-focus full screen panel when user clicks a KPI card or sets ?vista=... */
-          <section className="tv-panel" style={{ flex: 1 }}>
-            <div className="tv-panel-hdr">
-              <div className="tv-panel-title">
-                <span>
-                  {focus === 'bodega'
-                    ? 'Solicitudes de bodega'
-                    : focus === 'local'
-                      ? 'Entregas locales pendientes'
-                      : focus === 'print'
-                        ? 'Impresión / Personalización pendiente'
-                        : 'Consultas de almacén para ventas'}
-                </span>
-                <span className="tv-count-badge tv-tnum">{fmt(activeCount)}</span>
-              </div>
-              <button type="button" className="tv-btn" onClick={() => { setFocus('all'); pager.reset(); }}>
-                ← Volver a vista general
-              </button>
+                </article>
+              ))}
             </div>
+          ) : <div className="tv-empty"><strong>✓ Sin impresiones pendientes</strong></div>
+        )}
 
-            {focus === 'bodega' && (
-              pageRequests.length ? (
-                <div className="tv-cards-grid">
-                  {pageRequests.map(({ r, cat, opsChanges }) => {
-                    const m = WH_CAT_MAP[cat];
-                    return (
-                      <article key={r.id} className={`tv-req-card tone-${m.tone}`}>
-                        <div className="tv-req-top">
-                          <span className={`tv-pill tone-${m.tone}`}>{m.label}</span>
-                          <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 700 }}>#{r.number}</span>
-                        </div>
-                        <div className="tv-req-order">
-                          <span className="tv-order-ref">{r.order_ref || r.title}</span>
-                          {r.brand ? <span className={`tv-brand-chip ${r.brand}`}>{brandLabel(r.brand)}</span> : null}
-                        </div>
-                        {r.source === 'odoo' && opsChanges.length ? (
-                          <div className="tv-diff-list">
-                            {opsChanges.slice(0, 2).map((ch, idx) => (
-                              <div key={`${ch.field}-${idx}`} className="tv-diff-row">
-                                <span className="tv-diff-lbl">{ch.label}:</span>
-                                {ch.before ? <span className="tv-before">{ch.before}</span> : null}
-                                {ch.before ? <span className="tv-arrow">→</span> : null}
-                                <span className="tv-after">{ch.after || '—'}</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="tv-req-detail">{r.detail || r.title}</p>
-                        )}
-                        <div className="tv-req-foot">
-                          <span>{r.source === 'odoo' ? (r.odoo_author || 'Odoo') : (r.creator_name || 'Asesor')}</span>
-                          <span className="tv-tnum">Hace {waitTxt(minutesSince(r.created_at, clock.now))}</span>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : <div className="tv-empty"><strong>✓ Sin solicitudes pendientes</strong></div>
-            )}
-
-            {focus === 'local' && (
-              pageLocals.length ? (
-                <div className="tv-cards-grid">
-                  {pageLocals.map((lp) => (
-                    <article key={lp.id} className="tv-req-card tone-blue">
-                      <div className="tv-req-top">
-                        <span className="tv-pill tone-blue">Retiro en oficina</span>
-                        <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 700 }}>#{lp.number}</span>
-                      </div>
-                      <div className="tv-req-order">
-                        <span className="tv-order-ref">{lp.client_ref || lp.odoo_name || lp.order_ref}</span>
-                        {lp.brand ? <span className={`tv-brand-chip ${lp.brand}`}>{brandLabel(lp.brand)}</span> : null}
-                      </div>
-                      <p className="tv-req-detail">Retira: <b>{lp.pickup_by_name}</b>{lp.notes ? ` · ${lp.notes}` : ''}</p>
-                      <div className="tv-req-foot">
-                        <span>Pedido {lp.order_ref}</span>
-                        <span className="tv-tnum">Hace {waitTxt(minutesSince(lp.created_at, clock.now))}</span>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              ) : <div className="tv-empty"><strong>✓ Sin entregas locales pendientes</strong></div>
-            )}
-
-            {focus === 'print' && (
-              pagePrints.length ? (
-                <div className="tv-cards-grid">
-                  {pagePrints.map((pj) => (
-                    <article key={pj.odoo_id} className="tv-req-card tone-purple">
-                      <div className="tv-req-top">
-                        <span className="tv-pill tone-purple">Impresión</span>
-                        <span style={{ color: 'var(--tv-muted)', fontWeight: 700 }}>{pj.wms_state || pj.stage || ''}</span>
-                      </div>
-                      <div className="tv-req-order">
-                        <span className="tv-order-ref">{pj.client_ref || pj.order_name || `#${pj.odoo_id}`}</span>
-                        {pj.brand ? <span className={`tv-brand-chip ${pj.brand}`}>{brandLabel(pj.brand)}</span> : null}
-                      </div>
-                      <div className="tv-diff-list">
-                        {(pj.items ?? []).slice(0, 2).map((it, idx) => (
-                          <div key={idx} className="tv-diff-row">
-                            <span className="tv-after">{it.product} ×{it.qty}</span>
-                            {it.attrs?.length ? (
-                              <span style={{ color: 'var(--tv-muted)' }}>
-                                ({it.attrs.slice(0, 2).map((a) => `${a.key}: ${a.value}`).join(' · ')})
-                              </span>
-                            ) : null}
-                          </div>
-                        ))}
-                      </div>
-                      <div className="tv-req-foot">
-                        <span>{pj.order_name || ''}</span>
-                        <span>{pj.dispatch_name || ''}</span>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              ) : <div className="tv-empty"><strong>✓ Sin trabajos de impresión pendientes</strong></div>
-            )}
-
-            {focus === 'ventas' && (
-              pageVentas.length ? (
-                <div className="tv-cards-grid">
-                  {pageVentas.map((r) => (
-                    <article key={r.id} className="tv-req-card tone-teal">
-                      <div className="tv-req-top">
-                        <span className="tv-pill tone-teal">Para ventas</span>
-                        <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 700 }}>#{r.number}</span>
-                      </div>
-                      <div className="tv-req-order">
-                        <span className="tv-order-ref">{r.order_ref || r.title}</span>
-                        {r.brand ? <span className={`tv-brand-chip ${r.brand}`}>{brandLabel(r.brand)}</span> : null}
-                      </div>
-                      <p className="tv-req-detail">{r.detail || r.title}</p>
-                      <div className="tv-req-foot">
-                        <span>{r.creator_name || 'Almacén'}</span>
-                        <span className="tv-tnum">Hace {waitTxt(minutesSince(r.created_at, clock.now))}</span>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              ) : <div className="tv-empty"><strong>✓ Sin consultas abiertas para ventas</strong></div>
-            )}
-          </section>
+        {view === 'ventas' && (
+          pageVentas.length ? (
+            <div className="tv-cards-3">
+              {pageVentas.map((r) => (
+                <article key={r.id} className="tv-card-sm tone-teal">
+                  <div className="tv-card-sm-top">
+                    <span className="tv-pill tone-teal">Para ventas</span>
+                    <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 700, fontSize: 11.5 }}>#{r.number}</span>
+                  </div>
+                  <div className="tv-card-sm-ref">
+                    <strong>{r.order_ref || r.title}</strong>
+                    {r.brand ? <span className={`tv-brand-chip ${r.brand}`}>{brandLabel(r.brand)}</span> : null}
+                  </div>
+                  <div className="tv-card-sm-body">
+                    <div className="tv-diff-sm">{r.detail || r.title}</div>
+                  </div>
+                  <div className="tv-card-sm-foot">
+                    <span>{r.creator_name || 'Almacén'}</span>
+                    <span className="tv-tnum">Hace {waitTxt(minutesSince(r.created_at, clock.now))}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : <div className="tv-empty"><strong>✓ Sin consultas abiertas para ventas</strong></div>
         )}
       </main>
 
-      {/* Footer with auto-pagination progress */}
+      {/* Compact Footer with auto-pagination */}
       <footer className="tv-footer">
-        <div>Kenex Service · Pantalla pública de almacén (solo lectura · sin datos personales sensibles)</div>
+        <div>
+          Kenex Service · Pantalla pública de Almacén · {fmt(activeCount)} casos en vista{' '}
+          <b>
+            {view === 'bodega'
+              ? catFilter
+                ? WH_CAT_MAP[catFilter].label
+                : 'Todo bodega'
+              : view === 'local'
+                ? 'Retiros'
+                : view === 'print'
+                  ? 'Impresión'
+                  : 'Para ventas'}
+          </b>
+        </div>
         <div className="tv-progress-wrap">
           <button type="button" className="tv-btn" onClick={pager.prev} aria-label="Anterior">◀</button>
           <span className="tv-tnum" style={{ fontWeight: 700 }}>
