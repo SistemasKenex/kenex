@@ -79,9 +79,17 @@ export function AlmacenTvView() {
   const [feed, setFeed] = useState<TvAlmacenFeed | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [secNow, setSecNow] = useState<number>(() => Date.now());
+  const [lastRefreshAt, setLastRefreshAt] = useState<number>(() => Date.now());
+  const [refreshCount, setRefreshCount] = useState<number>(0);
 
   const clock = useTvClock();
   const idle = useIdleControls(6000);
+
+  useEffect(() => {
+    const t = setInterval(() => setSecNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -90,6 +98,8 @@ export function AlmacenTvView() {
         const data = await fetchTvAlmacen(country, brand || null);
         if (!alive) return;
         setFeed(data);
+        setLastRefreshAt(Date.now());
+        setRefreshCount((c) => c + 1);
         setErr(null);
       } catch (e) {
         if (!alive) return;
@@ -158,6 +168,7 @@ export function AlmacenTvView() {
   const pageVentas = ventas.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
 
   const syncAge = feed?.generated_at ? minutesSince(feed.generated_at, clock.now) : null;
+  const refreshRemain = Math.max(0, 20 - Math.floor((secNow - lastRefreshAt) / 1000));
 
   return (
     <div className={`tv-root tv-compact ${light ? 'tv-light' : ''}`}>
@@ -210,9 +221,11 @@ export function AlmacenTvView() {
             </button>
           </div>
 
-          <span className={`tv-live-pill ${syncAge != null && syncAge > 3 ? 'warn' : ''}`}>
+          <span className={`tv-live-pill tv-tnum ${syncAge != null && syncAge > 3 ? 'warn' : ''}`}>
             <span className="tv-live-dot" />
-            {loading && !feed ? 'Cargando…' : syncAge != null && syncAge <= 1 ? 'EN VIVO' : `Hace ${waitTxt(syncAge ?? 0)}`}
+            {loading && !feed
+              ? 'Cargando…'
+              : `EN VIVO${refreshCount ? ` #${refreshCount}` : ''} · 0:${String(refreshRemain).padStart(2, '0')}`}
           </span>
 
           <div className="tv-clock">

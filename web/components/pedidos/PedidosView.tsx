@@ -269,7 +269,23 @@ export function PedidosView() {
       setExporting(null);
     }
   };
+  const [syncTick, setSyncTick] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setSyncTick(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      meta.reload();
+    }, 20_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable reload handle
+  }, []);
   const syncAge = meta.data?.synced_at ? minutesSince(meta.data.synced_at, now) : null;
+  const syncSecAgo = meta.data?.synced_at ? Math.max(0, Math.floor((syncTick - Date.parse(meta.data.synced_at)) / 1000)) : null;
+  const syncRemain = syncSecAgo == null ? null : Math.max(0, 60 - (syncSecAgo % 60));
+  const syncRuns = meta.data?.sync_runs ?? null;
 
   return (
     <div className="page oq">
@@ -278,7 +294,7 @@ export function PedidosView() {
           <h2>Pedidos</h2>
           <p>
             Todos los pedidos en línea (Cashea, tienda web, WhatsApp y MercadoLibre) en una sola cola, con los datos de Odoo, Cashea y Shopify. Un pedido está listo cuando sale del
-            almacén con guía. Se actualiza solo cada minuto.
+            almacén con guía. Odoo, Cashea y Shopify se actualizan cada minuto.
           </p>
         </div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -286,9 +302,20 @@ export function PedidosView() {
             <Icon name="eye" size="sm" />
             Modo TV
           </a>
-          <span className={`oq-live ${live === 'live' ? 'on' : ''}`} title={meta.data?.synced_at ? `Última sincronización: ${dateTime(meta.data.synced_at)}` : undefined}>
+          <span
+            className={`oq-live tnum ${live === 'live' ? 'on' : ''}`}
+            title={
+              meta.data?.synced_at
+                ? `Última sincronización (Odoo · Cashea · Shopify): ${dateTime(meta.data.synced_at)}${syncRuns ? ` · Ciclo #${fmt(syncRuns)}` : ''}`
+                : undefined
+            }
+          >
             <span className="dot" />
-            {syncAge == null ? 'Sin sincronizar' : syncAge <= 1 ? 'Al día' : `Hace ${waitTxt(syncAge)}`}
+            {syncAge == null
+              ? 'Sin sincronizar'
+              : syncSecAgo != null && syncSecAgo < 65
+                ? `Al día${syncRuns ? ` #${fmt(syncRuns)}` : ''} · 0:${String(syncRemain ?? 0).padStart(2, '0')}`
+                : `Hace ${waitTxt(syncAge)}${syncRuns ? ` · #${fmt(syncRuns)}` : ''}`}
           </span>
           <button
             className="iconbtn"

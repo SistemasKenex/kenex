@@ -102,7 +102,13 @@ export interface TvPedidosFeed {
   country: string;
   brand: string | null;
   stage: string;
-  meta: { synced_at?: string | null; last_error?: string | null };
+  meta: {
+    synced_at?: string | null;
+    last_error?: string | null;
+    sync_runs?: number | null;
+    cashea_synced_at?: string | null;
+    stock_synced_at?: string | null;
+  };
   summary: OrderStageCount[];
   orders: TvOrderRow[];
 }

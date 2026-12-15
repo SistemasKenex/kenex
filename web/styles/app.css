@@ -833,9 +833,25 @@
 .fxbtn.bad{border-color:var(--bad);background:var(--bad-bg);color:var(--bad)}
 .fxbtn.bad .k,.fxbtn.bad .v,.fxbtn.bad .d{color:var(--bad)}
 .fxbtn.warn .v{color:var(--warn)}
-.fxpop{width:280px;padding:0 2px 2px}
+.fxpop{width:304px;padding:0 2px 2px}
 .fxpop .fxbig{font-size:20px;font-weight:700;letter-spacing:-.01em;padding:2px 8px 8px;font-variant-numeric:tabular-nums}
 .fxpop .fxbig small{font-size:12px;font-weight:500;color:var(--text-3)}
+.fxcalc{margin:2px 6px 8px;padding:8px 9px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.fxcalc-h{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)}
+.fxcalc-clr{border:0;background:none;padding:0;font-size:11px;font-weight:600;color:var(--p600, #2563eb);cursor:pointer;font-family:inherit}
+.fxcalc-clr:hover{text-decoration:underline}
+.fxcalc-rates{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.fxcalc-rates button{border:1px solid var(--line);background:var(--surface);color:var(--text-2);border-radius:6px;padding:4px 6px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;font-variant-numeric:tabular-nums}
+.fxcalc-rates button.on{border-color:var(--p400, #3b82f6);background:var(--p50, rgba(59,130,246,.08));color:var(--p700, #1d4ed8)}
+.fxcalc-row{display:flex;flex-direction:column;gap:6px}
+.fxcalc-field{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--text-2);font-weight:600}
+.fxcalc-in{display:flex;align-items:center;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:0 6px 0 9px}
+.fxcalc-in:focus-within{border-color:var(--p400, #3b82f6);box-shadow:0 0 0 2px rgba(59,130,246,.14)}
+.fxcalc-in input{border:0;outline:0;background:transparent;width:100%;height:32px;font-size:14px;font-weight:700;color:var(--text);font-family:inherit;font-variant-numeric:tabular-nums}
+.fxcalc-cp{border:0;background:transparent;color:var(--text-3);width:24px;height:24px;border-radius:5px;display:grid;place-items:center;cursor:pointer;flex:none;font-size:12px}
+.fxcalc-cp:hover{background:var(--bg);color:var(--text)}
+.fxcalc-res{font-size:12px;color:var(--text-2);background:var(--surface);border:1px dashed var(--line);border-radius:6px;padding:5px 8px;text-align:center}
+.fxcalc-res b{color:var(--text)}
 .fxpop dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;padding:8px;border-top:1px solid var(--line);font-size:12.5px}
 .fxpop dt{color:var(--text-3)}
 .fxpop dd{margin:0;color:var(--text);min-width:0}

@@ -122,10 +122,11 @@ export async function fetchOrderSummary(country: string, brand: string | null, c
 export interface OrderQueueMeta {
   synced_at: string | null;
   last_error: string | null;
+  sync_runs?: number | null;
 }
 export async function fetchOrderQueueMeta(country: string): Promise<OrderQueueMeta | null> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { data, error } = await (supabase() as any).from('order_queue_meta').select('synced_at,last_error').eq('country', country).maybeSingle();
+  const { data, error } = await (supabase() as any).from('order_queue_meta').select('synced_at,last_error,sync_runs').eq('country', country).maybeSingle();
   if (error) throw error;
   return (data ?? null) as OrderQueueMeta | null;
 }

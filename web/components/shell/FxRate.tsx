@@ -21,6 +21,138 @@ const bs = (n: number) => `Bs ${fmt(n, 2)}`;
 const isFallback = (src: string) => src !== 'bcv';
 const sourceLabel = (src: string) => (src === 'bcv' ? 'BCV oficial (bcv.org.ve)' : `Respaldo (${src.replace(/^fallback:/, '')})`);
 
+/** Parses Venezuelan/standard numbers ("1.250,50", "1250.50", "45,5") into a positive finite number or null. */
+function parseAmount(raw: string): number | null {
+  const s = raw.trim().replace(/\s+/g, '');
+  if (!s) return null;
+  // If both "." and "," appear, the rightmost one is the decimal separator
+  const lastDot = s.lastIndexOf('.');
+  const lastComma = s.lastIndexOf(',');
+  let norm = s;
+  if (lastDot !== -1 && lastComma !== -1) {
+    norm = lastComma > lastDot ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  } else if (lastComma !== -1) {
+    norm = s.replace(',', '.');
+  }
+  const n = Number(norm);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function FxCalculator({ fx }: { fx: FxRate }) {
+  const [useNext, setUseNext] = useState(false);
+  const activeRate = useNext && fx.next ? fx.next.rate : fx.rate;
+  const [usd, setUsd] = useState('');
+  const [ves, setVes] = useState('');
+  const [copied, setCopied] = useState<'usd' | 'ves' | null>(null);
+
+  const onUsd = (v: string) => {
+    setUsd(v);
+    const n = parseAmount(v);
+    setVes(n == null ? '' : (n * activeRate).toFixed(2));
+  };
+
+  const onVes = (v: string) => {
+    setVes(v);
+    const n = parseAmount(v);
+    setUsd(n == null || !activeRate ? '' : (n / activeRate).toFixed(2));
+  };
+
+  const switchRate = (nextFlag: boolean) => {
+    setUseNext(nextFlag);
+    const r = nextFlag && fx.next ? fx.next.rate : fx.rate;
+    const u = parseAmount(usd);
+    if (u != null) setVes((u * r).toFixed(2));
+    else {
+      const b = parseAmount(ves);
+      if (b != null && r) setUsd((b / r).toFixed(2));
+    }
+  };
+
+  const copyVal = (which: 'usd' | 'ves') => {
+    const n = parseAmount(which === 'usd' ? usd : ves);
+    if (n == null) return;
+    const text = which === 'usd' ? `US$ ${fmt(n, 2)}` : `Bs ${fmt(n, 2)}`;
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(which);
+      setTimeout(() => setCopied((c) => (c === which ? null : c)), 1400);
+    }).catch(() => {});
+  };
+
+  const usdNum = parseAmount(usd);
+  const vesNum = parseAmount(ves);
+
+  return (
+    <div className="fxcalc" onClick={(e) => e.stopPropagation()}>
+      <div className="fxcalc-h">
+        <span>Calculadora rápida</span>
+        {usd || ves ? (
+          <button type="button" className="fxcalc-clr" onClick={() => { setUsd(''); setVes(''); }}>
+            Limpiar
+          </button>
+        ) : null}
+      </div>
+
+      {fx.next ? (
+        <div className="fxcalc-rates">
+          <button type="button" className={!useNext ? 'on' : ''} onClick={() => switchRate(false)}>
+            Hoy · {fmt(fx.rate, 2)}
+          </button>
+          <button type="button" className={useNext ? 'on' : ''} onClick={() => switchRate(true)}>
+            Próxima · {fmt(fx.next.rate, 2)}
+          </button>
+        </div>
+      ) : null}
+
+      <div className="fxcalc-row">
+        <label className="fxcalc-field">
+          <span>Dólares (US$)</span>
+          <div className="fxcalc-in">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={usd}
+              onChange={(e) => onUsd(e.target.value)}
+              placeholder="0,00"
+              aria-label="Monto en dólares"
+              autoFocus
+            />
+            {usdNum != null ? (
+              <button type="button" className="fxcalc-cp" onClick={() => copyVal('usd')} title="Copiar monto en USD">
+                {copied === 'usd' ? '✓' : <Icon name="copy" size="xs" />}
+              </button>
+            ) : null}
+          </div>
+        </label>
+
+        <label className="fxcalc-field">
+          <span>Bolívares (Bs.)</span>
+          <div className="fxcalc-in">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={ves}
+              onChange={(e) => onVes(e.target.value)}
+              placeholder="0,00"
+              aria-label="Monto en bolívares"
+            />
+            {vesNum != null ? (
+              <button type="button" className="fxcalc-cp" onClick={() => copyVal('ves')} title="Copiar monto en Bs">
+                {copied === 'ves' ? '✓' : <Icon name="copy" size="xs" />}
+              </button>
+            ) : null}
+          </div>
+        </label>
+      </div>
+
+      {usdNum != null && vesNum != null ? (
+        <div className="fxcalc-res tnum">
+          <b>US$ {fmt(usdNum, 2)}</b> = <b>Bs {fmt(vesNum, 2)}</b>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Official BCV USD rate for the selected country, at the foot of the menu (9-dic; was in the top bar). Visible to every role. */
 export function FxRateBadge({ drop = 'down' }: { drop?: 'down' | 'up' } = {}) {
   const s = useSession();
@@ -59,11 +191,11 @@ export function FxRateBadge({ drop = 'down' }: { drop?: 'down' | 'up' } = {}) {
 
   return (
     <Menu
-      label="Tasa BCV"
+      label="Tasa BCV y calculadora"
       align={drop === 'up' ? 'left' : 'right'}
       drop={drop}
       button={
-        <button className={`fxbtn ${warn ? 'warn' : ''}`} data-testid="fx-rate" title={warn ? 'Revisa la tasa: ver detalle' : 'Tasa oficial del dólar · ver detalle'}>
+        <button className={`fxbtn ${warn ? 'warn' : ''}`} data-testid="fx-rate" title={warn ? 'Revisa la tasa · abrir calculadora' : 'Tasa oficial del dólar · abrir calculadora USD / Bs'}>
           {warn ? <Icon name="alert" size="xs" /> : null}
           <span className="k">BCV</span>
           <span className="v">{bs(fx.rate)}</span>
@@ -77,6 +209,7 @@ export function FxRateBadge({ drop = 'down' }: { drop?: 'down' | 'up' } = {}) {
           <div className="fxbig">
             {bs(fx.rate)} <small>por US$ 1</small>
           </div>
+          <FxCalculator fx={fx} />
           <dl>
             <dt>Fuente</dt>
             <dd>{sourceLabel(fx.source)}</dd>

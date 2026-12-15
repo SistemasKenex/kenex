@@ -7,7 +7,13 @@ import type { OrderStage } from '@/lib/data/orders';
 import { fmt, minutesSince, waitTxt } from '@/lib/format';
 import { brandLabel, toggleFullscreen, useAutoPage, useIdleControls, useTvClock } from './TvShell';
 
-type TvSalesStage = 'pending' | 'missing' | 'draft' | 'yucas';
+type SalesBucket = 'missing' | 'draft' | 'yucas';
+
+const BUCKETS: { key: SalesBucket; label: string; tone: 'red' | 'amber' | 'purple' }[] = [
+  { key: 'missing', label: 'Falta en Odoo', tone: 'red' },
+  { key: 'draft', label: 'Por confirmar', tone: 'amber' },
+  { key: 'yucas', label: 'Yucas (sin stock)', tone: 'purple' },
+];
 
 const STAGE_TONE: Record<OrderStage, string> = {
   missing: 'tone-red',
@@ -20,8 +26,14 @@ const STAGE_TONE: Record<OrderStage, string> = {
   cancelled: 'tone-slate',
 };
 
-const SALES_KEYS = ['missing', 'draft', 'yucas'] as const;
-const ROWS_PER_PAGE = 14;
+const ROWS_PER_SLIDE = 14;
+
+interface TvSlide {
+  bucket: SalesBucket;
+  pageInBucket: number;
+  pagesInBucket: number;
+  rows: TvOrderRow[];
+}
 
 function orderCode(r: Pick<TvOrderRow, 'odoo_name' | 'client_ref' | 'cashea_order_id'>) {
   return r.client_ref || r.odoo_name || (r.cashea_order_id ? `Cashea ${r.cashea_order_id}` : '—');
@@ -38,26 +50,35 @@ export function PedidosTvView() {
   const country = (sp.get('pais') || 'VE').toUpperCase();
   const initialBrand = sp.get('marca') || '';
   const initialLight = sp.get('tema') === 'claro';
-  const initialSec = Number(sp.get('segundos')) || 12;
-  const rawStage = (sp.get('etapa') || 'pending') as TvSalesStage;
-  const initialStage: TvSalesStage = ['pending', 'missing', 'draft', 'yucas'].includes(rawStage) ? rawStage : 'pending';
+  const initialSec = Number(sp.get('segundos')) || 10;
+  const rawStage = sp.get('etapa') as SalesBucket | null;
+  const initialLock: SalesBucket | null = rawStage && ['missing', 'draft', 'yucas'].includes(rawStage) ? rawStage : null;
 
   const [brand, setBrand] = useState<string>(initialBrand);
-  const [stage, setStage] = useState<TvSalesStage>(initialStage);
+  const [lockedBucket, setLockedBucket] = useState<SalesBucket | null>(initialLock);
   const [light, setLight] = useState<boolean>(initialLight);
   const [paused, setPaused] = useState<boolean>(false);
   const [feed, setFeed] = useState<TvPedidosFeed | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [secNow, setSecNow] = useState<number>(() => Date.now());
+  const [syncing, setSyncing] = useState<boolean>(false);
 
   const clock = useTvClock();
   const idle = useIdleControls(6000);
 
   useEffect(() => {
+    const t = setInterval(() => setSecNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
     let alive = true;
     const run = async () => {
+      setSyncing(true);
       try {
-        const data = await fetchTvPedidos(country, brand || null, stage, 220);
+        // Always fetch all 3 sales buckets in one call so slide transitions across filters are instant
+        const data = await fetchTvPedidos(country, brand || null, null, 250);
         if (!alive) return;
         setFeed(data);
         setErr(null);
@@ -65,7 +86,10 @@ export function PedidosTvView() {
         if (!alive) return;
         setErr(e instanceof Error ? e.message : 'Error al actualizar');
       } finally {
-        if (alive) setLoading(false);
+        if (alive) {
+          setLoading(false);
+          setSyncing(false);
+        }
       }
     };
     void run();
@@ -74,29 +98,57 @@ export function PedidosTvView() {
       alive = false;
       clearInterval(t);
     };
-  }, [country, brand, stage]);
+  }, [country, brand]);
 
   const counts = useMemo(() => new Map((feed?.summary ?? []).map((c) => [c.stage, c])), [feed]);
-  const salesTotal = SALES_KEYS.reduce((a, k) => a + (counts.get(k)?.n ?? 0), 0);
-  const salesOver48h = SALES_KEYS.reduce((a, k) => a + (counts.get(k)?.over_48h ?? 0), 0);
   const missing = counts.get('missing');
   const draft = counts.get('draft');
   const yucas = counts.get('yucas');
+  const salesTotal = (missing?.n ?? 0) + (draft?.n ?? 0) + (yucas?.n ?? 0);
 
-  const orders = feed?.orders ?? [];
-  const pager = useAutoPage(Math.ceil(orders.length / ROWS_PER_PAGE), initialSec, paused);
-  const pageRows = orders.slice(pager.page * ROWS_PER_PAGE, (pager.page + 1) * ROWS_PER_PAGE);
+  // Partition orders into the 3 buckets and build continuous slides across them
+  const slides = useMemo<TvSlide[]>(() => {
+    const all = feed?.orders ?? [];
+    const byBucket: Record<SalesBucket, TvOrderRow[]> = {
+      missing: all.filter((o) => o.stage === 'missing'),
+      draft: all.filter((o) => o.stage === 'draft' && !o.stock_blocked),
+      yucas: all.filter((o) => o.stock_blocked),
+    };
+    const activeKeys: SalesBucket[] = lockedBucket ? [lockedBucket] : ['missing', 'draft', 'yucas'];
+    const out: TvSlide[] = [];
+    for (const key of activeKeys) {
+      const list = byBucket[key];
+      const pages = Math.max(1, Math.ceil(list.length / ROWS_PER_SLIDE));
+      for (let i = 0; i < pages; i++) {
+        out.push({
+          bucket: key,
+          pageInBucket: i + 1,
+          pagesInBucket: pages,
+          rows: list.slice(i * ROWS_PER_SLIDE, (i + 1) * ROWS_PER_SLIDE),
+        });
+      }
+    }
+    return out.length ? out : [{ bucket: lockedBucket ?? 'missing', pageInBucket: 1, pagesInBucket: 1, rows: [] }];
+  }, [feed, lockedBucket]);
+
+  const pager = useAutoPage(slides.length, initialSec, paused);
+  const currentSlide = slides[pager.page] ?? slides[0];
+  const activeBucket = currentSlide.bucket;
+  const pageRows = currentSlide.rows;
 
   const syncAge = feed?.meta?.synced_at ? minutesSince(feed.meta.synced_at, clock.now) : null;
+  const syncSecAgo = feed?.meta?.synced_at ? Math.max(0, Math.floor((secNow - Date.parse(feed.meta.synced_at)) / 1000)) : null;
+  const syncRemain = syncSecAgo == null ? null : Math.max(0, 60 - (syncSecAgo % 60));
+  const syncRuns = feed?.meta?.sync_runs ?? null;
 
-  const selectStage = (next: TvSalesStage) => {
-    setStage(next);
+  const toggleBucketLock = (b: SalesBucket) => {
+    setLockedBucket((prev) => (prev === b ? null : b));
     pager.reset();
   };
 
   return (
     <div className={`tv-root tv-compact ${light ? 'tv-light' : ''}`}>
-      {/* Compact Header */}
+      {/* Slim Header with compact Total Pendientes pill (no card) */}
       <header className="tv-hdr">
         <div className="tv-hdr-left">
           <div className="tv-brand-mark">K</div>
@@ -104,10 +156,17 @@ export function PedidosTvView() {
             <h1>
               Pedidos · Ventas
               <span className="tv-tag-country">{country}</span>
+              <span className="tv-total-pill tv-tnum" title="Total pendientes Ventas (Falta en Odoo + Por confirmar + Yucas)">
+                Total: {fmt(salesTotal)}
+              </span>
               {brand ? <span className={`tv-brand-chip ${brand}`}>{brandLabel(brand)}</span> : null}
             </h1>
             <div className="tv-title-sub">
-              <span>Falta en Odoo · Por confirmar · Yucas (sin stock) · Actualización cada 20 s</span>
+              <span>
+                {lockedBucket
+                  ? `Fijado en ${BUCKETS.find((b) => b.key === lockedBucket)?.label} (clic de nuevo para rotar los 3 filtros)`
+                  : 'Rotación automática: Falta en Odoo → Por confirmar → Yucas · Odoo, Cashea y Shopify cada 1 min'}
+              </span>
               {err ? <span style={{ color: 'var(--tv-red)', fontWeight: 700 }}>· {err}</span> : null}
             </div>
           </div>
@@ -124,6 +183,11 @@ export function PedidosTvView() {
             <button type="button" className={`tv-btn ${brand === 'casio' ? 'on' : ''}`} onClick={() => { setBrand('casio'); pager.reset(); }}>
               Casio
             </button>
+            {lockedBucket ? (
+              <button type="button" className="tv-btn on" onClick={() => { setLockedBucket(null); pager.reset(); }}>
+                ↻ Rotar los 3
+              </button>
+            ) : null}
             <button type="button" className="tv-btn" onClick={() => setPaused((p) => !p)}>
               {paused ? '▶ Reanudar' : '⏸ Pausar'}
             </button>
@@ -135,9 +199,17 @@ export function PedidosTvView() {
             </button>
           </div>
 
-          <span className={`tv-live-pill ${syncAge != null && syncAge > 5 ? 'warn' : ''}`}>
+          <span className={`tv-live-pill tv-tnum ${syncAge != null && syncAge > 5 ? 'warn' : ''}`}>
             <span className="tv-live-dot" />
-            {loading && !feed ? 'Cargando…' : syncAge == null ? 'EN VIVO' : syncAge <= 2 ? 'AL DÍA' : `Sync hace ${waitTxt(syncAge)}`}
+            {loading && !feed
+              ? 'Cargando…'
+              : syncing
+                ? `SYNC${syncRuns ? ` #${fmt(syncRuns)}` : ''}…`
+                : syncSecAgo != null && syncSecAgo < 70
+                  ? `AL DÍA${syncRuns ? ` #${fmt(syncRuns)}` : ''} · 0:${String(syncRemain ?? 0).padStart(2, '0')}`
+                  : syncAge == null
+                    ? 'EN VIVO'
+                    : `Hace ${waitTxt(syncAge)}`}
           </span>
 
           <div className="tv-clock">
@@ -147,19 +219,13 @@ export function PedidosTvView() {
         </div>
       </header>
 
-      {/* Compact 4-card Ventas KPI bar */}
-      <section className="tv-kpis-compact" aria-label="Indicadores de pedidos para ventas">
-        <button type="button" className={`tv-kpi-sm tone-blue ${stage === 'pending' ? 'on' : ''}`} onClick={() => selectStage('pending')}>
-          <div className="tv-kpi-sm-left">
-            <span className="tv-kpi-sm-label">Pendientes Ventas</span>
-            <span className={`tv-kpi-sm-sub ${salesOver48h ? 'bad' : ''}`}>
-              {salesOver48h ? `${fmt(salesOver48h)} con más de 48 h` : 'Últimos 7 días'}
-            </span>
-          </div>
-          <span className="tv-kpi-sm-val tv-tnum">{fmt(salesTotal)}</span>
-        </button>
-
-        <button type="button" className={`tv-kpi-sm tone-red ${stage === 'missing' ? 'on' : ''}`} onClick={() => selectStage('missing')}>
+      {/* Single compact row of ONLY 3 filter cards — active highlight follows the current slide automatically */}
+      <section className="tv-kpis-compact" aria-label="Filtros de pedidos para ventas">
+        <button
+          type="button"
+          className={`tv-kpi-sm tone-red ${activeBucket === 'missing' ? 'on' : ''}`}
+          onClick={() => toggleBucketLock('missing')}
+        >
           <div className="tv-kpi-sm-left">
             <span className="tv-kpi-sm-label">Falta en Odoo</span>
             <span className={`tv-kpi-sm-sub ${missing?.over_48h ? 'bad' : ''}`}>
@@ -169,7 +235,11 @@ export function PedidosTvView() {
           <span className="tv-kpi-sm-val tv-tnum">{fmt(missing?.n ?? 0)}</span>
         </button>
 
-        <button type="button" className={`tv-kpi-sm tone-amber ${stage === 'draft' ? 'on' : ''}`} onClick={() => selectStage('draft')}>
+        <button
+          type="button"
+          className={`tv-kpi-sm tone-amber ${activeBucket === 'draft' ? 'on' : ''}`}
+          onClick={() => toggleBucketLock('draft')}
+        >
           <div className="tv-kpi-sm-left">
             <span className="tv-kpi-sm-label">Por confirmar</span>
             <span className={`tv-kpi-sm-sub ${draft?.over_48h ? 'warn' : ''}`}>
@@ -179,7 +249,11 @@ export function PedidosTvView() {
           <span className="tv-kpi-sm-val tv-tnum">{fmt(draft?.n ?? 0)}</span>
         </button>
 
-        <button type="button" className={`tv-kpi-sm tone-purple ${stage === 'yucas' ? 'on' : ''}`} onClick={() => selectStage('yucas')}>
+        <button
+          type="button"
+          className={`tv-kpi-sm tone-purple ${activeBucket === 'yucas' ? 'on' : ''}`}
+          onClick={() => toggleBucketLock('yucas')}
+        >
           <div className="tv-kpi-sm-left">
             <span className="tv-kpi-sm-label">Yucas (sin stock)</span>
             <span className={`tv-kpi-sm-sub ${yucas?.over_48h ? 'bad' : ''}`}>
@@ -190,97 +264,113 @@ export function PedidosTvView() {
         </button>
       </section>
 
-      {/* Priority Orders Table */}
+      {/* Framed Table fixed inside 100vh with internal scroll so footer slides are ALWAYS visible */}
       <main className="tv-main">
         <div className="tv-table-wrap">
-          {pageRows.length ? (
-            <table className="tv-table">
-              <thead>
-                <tr>
-                  <th style={{ width: '21%' }}>Pedido</th>
-                  <th style={{ width: '16%' }}>Cliente</th>
-                  <th style={{ width: '15%' }}>Marca · Canal</th>
-                  <th style={{ width: '18%' }}>Etapa</th>
-                  <th style={{ width: '10%' }}>Tiempo</th>
-                  <th style={{ width: '10%' }}>Despacho</th>
-                  <th style={{ width: '10%' }}>Asesor / Caso</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.map((r) => {
-                  const ageMin = minutesSince(r.stage_since, clock.now);
-                  const aTone = ageTone(ageMin);
-                  return (
-                    <tr key={r.key} className={r.urgent ? 'urgent-row' : r.stock_blocked ? 'yuca-row' : ''}>
-                      <td>
-                        <div className="tv-order-cell">
-                          <span>{orderCode(r)}</span>
-                          {r.urgent ? <span className="tv-pill tone-red" style={{ fontSize: 9.5, padding: '1px 6px' }}>URGENTE</span> : null}
-                          {r.stock_blocked ? <span className="tv-pill tone-purple" style={{ fontSize: 9.5, padding: '1px 6px' }}>YUCA</span> : null}
-                          {r.client_ref && r.odoo_name && r.client_ref !== r.odoo_name ? (
-                            <span style={{ fontSize: '0.78em', fontWeight: 500, color: 'var(--tv-muted)' }}>{r.odoo_name}</span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td style={{ fontWeight: 600 }}>{r.customer_name || <span style={{ color: 'var(--tv-faint)' }}>Sin datos</span>}</td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          {r.brand ? <span className={`tv-brand-chip ${r.brand}`}>{brandLabel(r.brand)}</span> : null}
-                          <span style={{ color: 'var(--tv-muted)', fontSize: '0.9em' }}>{CHANNEL_LABEL[r.channel] ?? r.channel}</span>
-                        </div>
-                      </td>
-                      <td>
-                        <span className={`tv-pill ${r.stock_blocked ? 'tone-purple' : STAGE_TONE[r.stage]}`}>
-                          {r.stock_blocked ? `Yuca · ${STAGE_LABEL[r.stage]}` : STAGE_LABEL[r.stage]}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`tv-age tv-tnum ${aTone}`}>{waitTxt(ageMin)}</span>
-                      </td>
-                      <td style={{ color: 'var(--tv-muted)' }}>
-                        <span style={{ fontWeight: 600, color: r.agency ? 'var(--tv-ink)' : 'var(--tv-faint)' }}>{r.agency || '—'}</span>
-                      </td>
-                      <td>
-                        {r.assignee_name ? (
-                          <span>
-                            <b>{r.assignee_name}</b>
-                            {r.conversation_number ? <span style={{ color: 'var(--tv-muted)' }}> #{r.conversation_number}</span> : null}
+          <div className="tv-table-scroll">
+            {pageRows.length ? (
+              <table className="tv-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '21%' }}>Pedido</th>
+                    <th style={{ width: '16%' }}>Cliente</th>
+                    <th style={{ width: '15%' }}>Marca · Canal</th>
+                    <th style={{ width: '18%' }}>Etapa</th>
+                    <th style={{ width: '10%' }}>Tiempo</th>
+                    <th style={{ width: '10%' }}>Despacho</th>
+                    <th style={{ width: '10%' }}>Asesor / Caso</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((r) => {
+                    const ageMin = minutesSince(r.stage_since, clock.now);
+                    const aTone = ageTone(ageMin);
+                    return (
+                      <tr key={r.key} className={r.urgent ? 'urgent-row' : r.stock_blocked ? 'yuca-row' : ''}>
+                        <td>
+                          <div className="tv-order-cell">
+                            <span>{orderCode(r)}</span>
+                            {r.urgent ? <span className="tv-pill tone-red" style={{ fontSize: 9.5, padding: '1px 6px' }}>URGENTE</span> : null}
+                            {r.stock_blocked ? <span className="tv-pill tone-purple" style={{ fontSize: 9.5, padding: '1px 6px' }}>YUCA</span> : null}
+                            {r.client_ref && r.odoo_name && r.client_ref !== r.odoo_name ? (
+                              <span style={{ fontSize: '0.78em', fontWeight: 500, color: 'var(--tv-muted)' }}>{r.odoo_name}</span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{r.customer_name || <span style={{ color: 'var(--tv-faint)' }}>Sin datos</span>}</td>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            {r.brand ? <span className={`tv-brand-chip ${r.brand}`}>{brandLabel(r.brand)}</span> : null}
+                            <span style={{ color: 'var(--tv-muted)', fontSize: '0.9em' }}>{CHANNEL_LABEL[r.channel] ?? r.channel}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`tv-pill ${r.stock_blocked ? 'tone-purple' : STAGE_TONE[r.stage]}`}>
+                            {r.stock_blocked ? `Yuca · ${STAGE_LABEL[r.stage]}` : STAGE_LABEL[r.stage]}
                           </span>
-                        ) : r.conversation_number ? (
-                          <span style={{ color: 'var(--tv-muted)' }}>#{r.conversation_number}</span>
-                        ) : (
-                          <span style={{ color: 'var(--tv-faint)' }}>—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          ) : (
-            <div className="tv-empty">
-              <strong>✓ Sin pedidos pendientes en esta vista</strong>
-              <span>No hay registros en el filtro seleccionado.</span>
-            </div>
-          )}
+                        </td>
+                        <td>
+                          <span className={`tv-age tv-tnum ${aTone}`}>{waitTxt(ageMin)}</span>
+                        </td>
+                        <td style={{ color: 'var(--tv-muted)' }}>
+                          <span style={{ fontWeight: 600, color: r.agency ? 'var(--tv-ink)' : 'var(--tv-faint)' }}>{r.agency || '—'}</span>
+                        </td>
+                        <td>
+                          {r.assignee_name ? (
+                            <span>
+                              <b>{r.assignee_name}</b>
+                              {r.conversation_number ? <span style={{ color: 'var(--tv-muted)' }}> #{r.conversation_number}</span> : null}
+                            </span>
+                          ) : r.conversation_number ? (
+                            <span style={{ color: 'var(--tv-muted)' }}>#{r.conversation_number}</span>
+                          ) : (
+                            <span style={{ color: 'var(--tv-faint)' }}>—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <div className="tv-empty">
+                <strong>✓ Sin pedidos en {BUCKETS.find((b) => b.key === activeBucket)?.label}</strong>
+                <span>Todo al día en este filtro.</span>
+              </div>
+            )}
+          </div>
         </div>
       </main>
 
-      {/* Compact Footer with auto-pagination */}
+      {/* Always-visible Footer showing live slide rotation across the 3 filters */}
       <footer className="tv-footer">
-        <div>
-          Kenex Service · Pantalla pública de Ventas · {fmt(orders.length)} pedidos en vista{' '}
-          <b>{stage === 'pending' ? 'Pendientes Ventas (Falta en Odoo + Por confirmar + Yucas)' : stage === 'yucas' ? 'Yucas' : STAGE_LABEL[stage]}</b>
+        <div className="tv-slide-dots">
+          {BUCKETS.map((b) => {
+            const on = activeBucket === b.key;
+            return (
+              <button
+                key={b.key}
+                type="button"
+                className={`tv-slide-dot tone-${b.tone} ${on ? 'on' : ''}`}
+                onClick={() => toggleBucketLock(b.key)}
+              >
+                <i />
+                {b.label}
+                {on ? ` (${currentSlide.pageInBucket}/${currentSlide.pagesInBucket})` : ''}
+              </button>
+            );
+          })}
         </div>
+
         <div className="tv-progress-wrap">
-          <button type="button" className="tv-btn" onClick={pager.prev} aria-label="Anterior">◀</button>
+          <button type="button" className="tv-btn" onClick={pager.prev} aria-label="Slide anterior">◀</button>
           <span className="tv-tnum" style={{ fontWeight: 700 }}>
-            Página {pager.page + 1} / {pager.totalPages}
+            Slide {pager.page + 1} / {pager.totalPages}
           </span>
           <div className="tv-progress-track">
             <div className="tv-progress-fill" style={{ width: `${paused || pager.totalPages <= 1 ? 0 : pager.pct}%` }} />
           </div>
-          <button type="button" className="tv-btn" onClick={pager.next} aria-label="Siguiente">▶</button>
+          <button type="button" className="tv-btn" onClick={pager.next} aria-label="Slide siguiente">▶</button>
         </div>
       </footer>
     </div>
