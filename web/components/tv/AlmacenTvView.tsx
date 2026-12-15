@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { fetchTvAlmacen, type TvAlmacenFeed } from '@/lib/data/tv';
 import {
@@ -7,14 +7,24 @@ import {
   warehouseOpsChanges,
   WH_CAT_MAP,
   WH_STATUS_LABEL,
+  type WarehouseChange,
   type WarehouseOpsCat,
 } from '@/lib/data/warehouse';
 import { fmt, minutesSince, waitTxt } from '@/lib/format';
 import { brandLabel, toggleFullscreen, useAutoPage, useIdleControls, useTvClock } from './TvShell';
+import { playTvAlertSound, playTvUnlockBlip, unlockTvAudio, type TvAlertKind } from './tvSound';
 
 type SecondaryView = 'bodega' | 'local' | 'print' | 'ventas';
 
 const CARDS_PER_PAGE = 12; // 3 columns × 4 compact rows
+const ALERT_DURATION_MS = 7000;
+
+interface TvPopupAlert {
+  key: string;
+  kind: TvAlertKind;
+  req: TvAlmacenFeed['requests'][number];
+  opsChanges: WarehouseChange[];
+}
 
 interface ProductDiffItem {
   kind: 'add' | 'rem' | 'chg';
@@ -70,10 +80,13 @@ export function AlmacenTvView() {
   const rawCat = sp.get('cat') as WarehouseOpsCat | null;
   const validCats: WarehouseOpsCat[] = ['cancelacion', 'cambio_producto', 'cambio_envio', 'embalaje_urgente', 'asesor'];
   const initialCat = rawCat && validCats.includes(rawCat) ? rawCat : null;
+  const demoParam = sp.get('demo');
 
   const [brand, setBrand] = useState<string>(initialBrand);
   const [light, setLight] = useState<boolean>(initialLight);
   const [paused, setPaused] = useState<boolean>(false);
+  const [soundOn, setSoundOn] = useState<boolean>(sp.get('sonido') !== '0');
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
   const [view, setView] = useState<SecondaryView>(initialView);
   const [catFilter, setCatFilter] = useState<WarehouseOpsCat | null>(initialCat);
   const [feed, setFeed] = useState<TvAlmacenFeed | null>(null);
@@ -82,9 +95,32 @@ export function AlmacenTvView() {
   const [secNow, setSecNow] = useState<number>(() => Date.now());
   const [lastRefreshAt, setLastRefreshAt] = useState<number>(() => Date.now());
   const [refreshCount, setRefreshCount] = useState<number>(0);
+  const [alertQueue, setAlertQueue] = useState<TvPopupAlert[]>([]);
+
+  const seenIdsRef = useRef<Set<string> | null>(null);
+  const soundOnRef = useRef<boolean>(soundOn);
+  const demoFiredRef = useRef<boolean>(false);
 
   const clock = useTvClock();
   const idle = useIdleControls(6000);
+
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
+
+  // Unlock Web Audio automatically on the first click/tap/key (e.g. clicking Pantalla completa on the TV)
+  useEffect(() => {
+    const tryUnlock = async () => {
+      const ok = await unlockTvAudio();
+      if (ok) setAudioUnlocked(true);
+    };
+    window.addEventListener('pointerdown', tryUnlock, { passive: true });
+    window.addEventListener('keydown', tryUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', tryUnlock);
+      window.removeEventListener('keydown', tryUnlock);
+    };
+  }, []);
 
   useEffect(() => {
     const t = setInterval(() => setSecNow(Date.now()), 1000);
@@ -93,10 +129,49 @@ export function AlmacenTvView() {
 
   useEffect(() => {
     let alive = true;
+    seenIdsRef.current = null;
     const run = async () => {
       try {
         const data = await fetchTvAlmacen(country, brand || null);
         if (!alive) return;
+        const incomingReqs = data.requests ?? [];
+        if (seenIdsRef.current === null) {
+          seenIdsRef.current = new Set(incomingReqs.map((r) => r.id));
+          // Optional ?demo=producto or ?demo=envio preview trigger
+          if (!demoFiredRef.current && (demoParam === 'producto' || demoParam === 'envio')) {
+            demoFiredRef.current = true;
+            const targetKind: TvAlertKind = demoParam === 'envio' ? 'cambio_envio' : 'cambio_producto';
+            const match = incomingReqs.find((r) => warehouseOpsCategory(r) === targetKind);
+            if (match) {
+              setTimeout(() => {
+                if (!alive) return;
+                setAlertQueue((prev) => [
+                  ...prev,
+                  { key: `demo-${match.id}-${Date.now()}`, kind: targetKind, req: match, opsChanges: warehouseOpsChanges(match) },
+                ]);
+              }, 800);
+            }
+          }
+        } else {
+          const freshAlerts: TvPopupAlert[] = [];
+          for (const r of incomingReqs) {
+            if (seenIdsRef.current.has(r.id)) continue;
+            seenIdsRef.current.add(r.id);
+            const cat = warehouseOpsCategory(r);
+            if (cat === 'cambio_producto' || cat === 'cambio_envio') {
+              freshAlerts.push({
+                key: `${r.id}-${Date.now()}`,
+                kind: cat,
+                req: r,
+                opsChanges: warehouseOpsChanges(r),
+              });
+            }
+          }
+          if (freshAlerts.length) {
+            // Show up to 5 newest arrivals in sequence so a batch doesn't block the TV forever
+            setAlertQueue((prev) => [...prev, ...freshAlerts.slice(0, 5)]);
+          }
+        }
         setFeed(data);
         setLastRefreshAt(Date.now());
         setRefreshCount((c) => c + 1);
@@ -114,7 +189,37 @@ export function AlmacenTvView() {
       alive = false;
       clearInterval(t);
     };
-  }, [country, brand]);
+  }, [country, brand, demoParam]);
+
+  const activeAlert = alertQueue[0] ?? null;
+
+  useEffect(() => {
+    if (!activeAlert) return;
+    if (soundOnRef.current) {
+      void playTvAlertSound(activeAlert.kind).then((ok) => {
+        if (ok) setAudioUnlocked(true);
+      });
+    }
+    const timer = setTimeout(() => {
+      setAlertQueue((prev) => prev.slice(1));
+    }, ALERT_DURATION_MS);
+    return () => clearTimeout(timer);
+  }, [activeAlert]);
+
+  const handleToggleSound = async () => {
+    if (!soundOn) {
+      setSoundOn(true);
+      const ok = await playTvUnlockBlip();
+      if (ok) setAudioUnlocked(true);
+      return;
+    }
+    if (!audioUnlocked) {
+      const ok = await playTvUnlockBlip();
+      if (ok) setAudioUnlocked(true);
+      return;
+    }
+    setSoundOn(false);
+  };
 
   const classified = useMemo(() => {
     const raw = feed?.requests ?? [];
@@ -213,10 +318,31 @@ export function AlmacenTvView() {
             <button type="button" className="tv-btn" onClick={() => setPaused((p) => !p)}>
               {paused ? '▶ Reanudar' : '⏸ Pausar'}
             </button>
+            <button
+              type="button"
+              className={`tv-btn ${soundOn ? (audioUnlocked ? 'on' : 'warn-btn') : ''}`}
+              onClick={() => void handleToggleSound()}
+              title={
+                !soundOn
+                  ? 'Sonido silenciado (clic para activar alertas sonoras)'
+                  : audioUnlocked
+                    ? 'Alertas sonoras activas (clic para silenciar)'
+                    : 'Clic aquí o en Pantalla completa para activar el audio del televisor'
+              }
+            >
+              {soundOn ? (audioUnlocked ? '🔊' : '🔔') : '🔇'}
+            </button>
             <button type="button" className="tv-btn" onClick={() => setLight((v) => !v)}>
               {light ? '☾ Oscuro' : '☀ Claro'}
             </button>
-            <button type="button" className="tv-btn" onClick={toggleFullscreen}>
+            <button
+              type="button"
+              className="tv-btn"
+              onClick={() => {
+                void unlockTvAudio().then((ok) => { if (ok) setAudioUnlocked(true); });
+                toggleFullscreen();
+              }}
+            >
               ⛶ Pantalla completa
             </button>
           </div>
@@ -459,6 +585,81 @@ export function AlmacenTvView() {
           ) : <div className="tv-empty"><strong>✓ Sin consultas abiertas para ventas</strong></div>
         )}
       </main>
+
+      {/* Fast broadcast popup when a new Product or Shipping/Agency change arrives */}
+      {activeAlert ? (
+        <div
+          className="tv-alert-overlay"
+          role="alert"
+          aria-live="assertive"
+          onClick={() => setAlertQueue((prev) => prev.slice(1))}
+        >
+          <div className={`tv-alert-card ${activeAlert.kind === 'cambio_producto' ? 'tone-orange' : 'tone-blue'}`}>
+            <div className="tv-alert-hdr">
+              <span className={`tv-pill ${activeAlert.kind === 'cambio_producto' ? 'tone-orange' : 'tone-blue'}`}>
+                {activeAlert.kind === 'cambio_producto' ? '⚠ NUEVO CAMBIO DE PRODUCTO' : '🚚 NUEVO CAMBIO DE ENVÍO / AGENCIA'}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {alertQueue.length > 1 ? (
+                  <span className="tv-alert-more tv-tnum">+{alertQueue.length - 1} en cola</span>
+                ) : null}
+                <span className="tv-tnum" style={{ color: 'var(--tv-muted)', fontWeight: 800, fontSize: 13 }}>
+                  #{activeAlert.req.number}
+                </span>
+              </div>
+            </div>
+
+            <div className="tv-alert-ref">
+              <strong>{activeAlert.req.order_ref || activeAlert.req.title}</strong>
+              {activeAlert.req.brand ? (
+                <span className={`tv-brand-chip ${activeAlert.req.brand}`}>{brandLabel(activeAlert.req.brand)}</span>
+              ) : null}
+            </div>
+
+            <div className="tv-alert-body">
+              {activeAlert.req.source === 'odoo' && activeAlert.opsChanges.length ? (
+                activeAlert.opsChanges.slice(0, 2).map((ch, idx) => {
+                  if (ch.field === 'lines') {
+                    const pdiffs = diffProductLines(ch.before, ch.after);
+                    if (pdiffs.length) {
+                      return (
+                        <div key={`${ch.field}-${idx}`} className="tv-pdiff-list">
+                          {pdiffs.slice(0, 4).map((d, di) => (
+                            <div key={di} className={`tv-pdiff-item ${d.kind}`}>{d.text}</div>
+                          ))}
+                        </div>
+                      );
+                    }
+                  }
+                  return (
+                    <div key={`${ch.field}-${idx}`} className="tv-diff-sm">
+                      <span className="lbl">{ch.label}:</span>
+                      {ch.before ? <span className="tv-before">{ch.before}</span> : null}
+                      {ch.before ? <span className="tv-arrow"> → </span> : null}
+                      <span className="tv-after">{ch.after || '—'}</span>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="tv-diff-sm">{activeAlert.req.detail || activeAlert.req.title}</div>
+              )}
+            </div>
+
+            <div className="tv-alert-foot">
+              <span>{activeAlert.req.source === 'odoo' ? (activeAlert.req.odoo_author || 'Odoo') : (activeAlert.req.creator_name || 'Asesor')}</span>
+              <span>Recién ingresado · Clic para cerrar</span>
+            </div>
+
+            <div className="tv-alert-timer">
+              <div
+                key={activeAlert.key}
+                className="tv-alert-timer-bar"
+                style={{ animationDuration: `${ALERT_DURATION_MS}ms` }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Compact Footer with auto-pagination */}
       <footer className="tv-footer">

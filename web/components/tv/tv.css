@@ -212,6 +212,7 @@
 }
 .tv-btn:hover { background: var(--tv-surface-2); border-color: var(--tv-blue); }
 .tv-btn.on { background: var(--tv-blue-bg); border-color: var(--tv-blue-bd); color: var(--tv-blue); }
+.tv-btn.warn-btn { background: var(--tv-amber-bg); border-color: var(--tv-amber-bd); color: var(--tv-amber); }
 
 /* KPI Strip */
 .tv-kpis {
@@ -1009,6 +1010,137 @@
   .tv-compact .tv-age { font-size: 11px; }
   .tv-compact .tv-footer { font-size: 10px; }
   .tv-compact .tv-slide-dot { font-size: 10px; padding: 1px 6px; }
+}
+
+/* Fast broadcast alert popup for new Product or Shipping/Agency changes (/tv/almacen) */
+.tv-alert-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(8, 13, 25, 0.56);
+  backdrop-filter: blur(4px);
+  animation: tvAlertFadeIn 0.2s ease-out;
+  cursor: pointer;
+}
+.tv-light .tv-alert-overlay {
+  background: rgba(15, 23, 42, 0.42);
+}
+@keyframes tvAlertFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes tvAlertPop {
+  0% { opacity: 0; transform: translateY(-16px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes tvAlertShrink {
+  from { width: 100%; }
+  to { width: 0%; }
+}
+.tv-alert-card {
+  width: min(640px, 90vw);
+  background: var(--tv-surface);
+  border: 2px solid var(--tv-border-strong);
+  border-left-width: 10px;
+  border-radius: 18px;
+  padding: clamp(16px, 2vw, 24px) clamp(18px, 2.2vw, 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+  animation: tvAlertPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+  position: relative;
+}
+.tv-alert-card.tone-orange {
+  border-color: var(--tv-orange-bd);
+  border-left-color: var(--tv-orange);
+  box-shadow: 0 24px 60px rgba(249, 115, 22, 0.28);
+}
+.tv-alert-card.tone-blue {
+  border-color: var(--tv-blue-bd);
+  border-left-color: var(--tv-blue);
+  box-shadow: 0 24px 60px rgba(59, 130, 246, 0.28);
+}
+.tv-alert-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tv-alert-hdr .tv-pill {
+  font-size: clamp(12px, 1vw, 15px);
+  padding: 5px 12px;
+  letter-spacing: 0.04em;
+}
+.tv-alert-more {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tv-surface-2);
+  border: 1px solid var(--tv-border-strong);
+  color: var(--tv-ink);
+}
+.tv-alert-ref {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tv-alert-ref strong {
+  font-size: clamp(24px, 2.4vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.tv-alert-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tv-alert-body .tv-pdiff-item {
+  font-size: clamp(14px, 1.2vw, 18px);
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+.tv-alert-body .tv-diff-sm {
+  font-size: clamp(14px, 1.15vw, 17px);
+  padding: 8px 12px;
+  border-radius: 9px;
+  -webkit-line-clamp: 4;
+}
+.tv-alert-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: clamp(11.5px, 0.9vw, 14px);
+  color: var(--tv-muted);
+  font-weight: 600;
+  padding-top: 8px;
+  border-top: 1px solid var(--tv-border);
+}
+.tv-alert-timer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  background: var(--tv-border);
+}
+.tv-alert-timer-bar {
+  height: 100%;
+  background: var(--tv-orange);
+  animation-name: tvAlertShrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+.tv-alert-card.tone-blue .tv-alert-timer-bar {
+  background: var(--tv-blue);
 }
 
 /* Responsive fallback ONLY for narrow phones (<= 640px) */
