@@ -56,7 +56,7 @@ export function StockAlert({
               <tr>
                 <th>Producto</th>
                 <th>Alerta</th>
-                <th style={{ textAlign: 'right' }}>Pedido (pendientes)</th>
+                <th style={{ textAlign: 'right' }} title="Lo que los pedidos confirmados tienen comprometido en ONLINE (sin cotizaciones ni más de lo que Odoo marca como saliente)">Pedido (pendientes)</th>
                 <th style={{ textAlign: 'right' }}>En ONLINE</th>
                 <th style={{ textAlign: 'right' }} title="Para saber si se puede reponer desde otro almacén">Total empresa</th>
                 <th style={{ textAlign: 'right' }}>Queda</th>

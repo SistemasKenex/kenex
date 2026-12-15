@@ -46,7 +46,7 @@ export const STAGE_LABEL: Record<OrderStage, string> = {
 };
 const STAGE_HINT: Record<string, string> = {
   missing: 'Cashea lo vendió y todavía no hay pedido en Odoo',
-  draft: 'Pedido en borrador en Odoo con Estado en WMS asignado (excluye cotizaciones vacías sin WMS y Yucas)',
+  draft: 'Pedido en borrador en Odoo con Estado en WMS asignado, o confirmado que todavía no pasó al almacén (sin Estado en WMS ni despacho). Excluye cotizaciones vacías sin WMS y Yucas.',
   confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
   preparing: 'En preparación en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
   yucas: 'Yucas de Ventas: pedidos de Por confirmar (con WMS), En preparación o Sin despacho (últimos 7 días) sin inventario suficiente en (0114) ONLINE.',
@@ -74,14 +74,14 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
   draft: {
     title: 'Por confirmar',
     origin: 'Pedidos de venta (sale.order) en Odoo del almacén (0114) ONLINE.',
-    rule: 'Pedidos en estado Borrador (draft), Enviado (sent) o Preventa (presale) de los últimos 7 días que ya tienen Estado en WMS, aún no han salido con despacho y tienen stock libre en ONLINE.',
-    note: 'Excluye cotizaciones en borrador sin Estado en WMS (en armado) y Yucas sin stock. Responsable: Ventas.',
+    rule: 'Pedidos en estado Borrador (draft), Enviado (sent) o Preventa (presale) de los últimos 7 días que ya tienen Estado en WMS, y pedidos confirmados que todavía no pasaron al almacén (sin Estado en WMS ni despacho); aún no han salido y tienen stock en ONLINE.',
+    note: 'Excluye cotizaciones en borrador sin Estado en WMS (en armado) y Yucas sin stock. Responsable: Ventas (completar el pedido y pasarlo al almacén).',
     align: 'left',
   },
   yucas: {
     title: 'Yucas · Ventas (sin stock)',
     origin: 'Transferencias de salida abiertas (stock.picking) e inventario (product.product) del almacén (0114) ONLINE en Odoo, actualizados cada minuto.',
-    rule: 'Pedidos en «Por confirmar» (con Estado en WMS) con stock libre en ONLINE menor a la cantidad pedida, o en «En preparación» / «Sin despacho» cuya entrega abierta en Odoo no tiene stock reservado (últimos 7 días).',
+    rule: 'Pedidos en «Por confirmar» (con Estado en WMS) con stock libre en ONLINE menor a la cantidad pedida, o confirmados («Por confirmar» sin pasar al almacén, «En preparación» o «Sin despacho») cuya entrega abierta en Odoo no tiene stock reservado (últimos 7 días).',
     note: 'Responsable: Ventas (contactar al cliente, ofrecer reemplazo o gestionar reposición). Excluye cotizaciones en borrador sin Estado en WMS.',
     align: 'left',
   },
@@ -95,7 +95,7 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
   confirmed: {
     title: 'Sin despacho (≤ 24 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» (o sin estado WMS) con menos de 24 horas sin salir despachados.',
+    rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» con menos de 24 horas sin salir despachados. Los confirmados sin Estado en WMS ni despacho todavía no están en el almacén: van en «Por confirmar».',
     note: 'Los que superan 24 horas pasan automáticamente a «Yucas (+24 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
     align: 'right',
   },
