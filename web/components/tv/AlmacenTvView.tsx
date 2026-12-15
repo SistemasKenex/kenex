@@ -100,6 +100,8 @@ export function AlmacenTvView() {
 
   const seenIdsRef = useRef<Set<string> | null>(null);
   const soundOnRef = useRef<boolean>(soundOn);
+  const viewRef = useRef<SecondaryView>(view);
+  const catFilterRef = useRef<WarehouseOpsCat | null>(catFilter);
   const demoFiredRef = useRef<boolean>(false);
 
   const clock = useTvClock();
@@ -108,6 +110,11 @@ export function AlmacenTvView() {
   useEffect(() => {
     soundOnRef.current = soundOn;
   }, [soundOn]);
+
+  useEffect(() => {
+    viewRef.current = view;
+    catFilterRef.current = catFilter;
+  }, [view, catFilter]);
 
   // Unlock Web Audio automatically on the first click/tap/key (e.g. clicking Pantalla completa on the TV)
   useEffect(() => {
@@ -159,7 +166,11 @@ export function AlmacenTvView() {
             if (seenIdsRef.current.has(r.id)) continue;
             seenIdsRef.current.add(r.id);
             const cat = warehouseOpsCategory(r);
-            if (cat === 'cambio_producto' || cat === 'cambio_envio') {
+            const allowed =
+              viewRef.current === 'bodega' &&
+              (cat === 'cambio_producto' || cat === 'cambio_envio') &&
+              (catFilterRef.current === null || catFilterRef.current === cat);
+            if (allowed) {
               freshAlerts.push({
                 key: `${r.id}-${Date.now()}`,
                 kind: cat,
@@ -192,7 +203,10 @@ export function AlmacenTvView() {
     };
   }, [country, brand, demoParam]);
 
-  const activeAlert = alertQueue[0] ?? null;
+  const activeAlert = useMemo(() => {
+    if (view !== 'bodega') return null;
+    return alertQueue.find((a) => catFilter === null || catFilter === a.kind) ?? null;
+  }, [alertQueue, view, catFilter]);
 
   useEffect(() => {
     if (!activeAlert) return;
@@ -202,7 +216,7 @@ export function AlmacenTvView() {
       });
     }
     const timer = setTimeout(() => {
-      setAlertQueue((prev) => prev.slice(1));
+      setAlertQueue((prev) => prev.filter((a) => a.key !== activeAlert.key));
     }, ALERT_DURATION_MS);
     return () => clearTimeout(timer);
   }, [activeAlert]);
@@ -593,7 +607,7 @@ export function AlmacenTvView() {
           className="tv-alert-overlay"
           role="alert"
           aria-live="assertive"
-          onClick={() => setAlertQueue((prev) => prev.slice(1))}
+          onClick={() => setAlertQueue((prev) => prev.filter((a) => a.key !== activeAlert.key))}
         >
           <div className={`tv-alert-card ${activeAlert.kind === 'cambio_producto' ? 'tone-orange' : 'tone-blue'}`}>
             <div className="tv-alert-hdr">
