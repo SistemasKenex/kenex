@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, Chan, ErrorState, Loading, Modal, Vert, useToast } from '../ui';
-import { MessageItem, ReplyQuote } from './MessageItem';
+import { MessageItem, ReplyQuote, replyRefOf } from './MessageItem';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { useMessageBroadcast } from '@/lib/realtime';
@@ -588,11 +588,18 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const followups = useAsync(() => fetchFollowups(conv.id), [conv.id, conv.status, conv.snoozed_until], [], conv.status === 'snoozed');
   const qr = useQuickReplies({ conv, text, setText, taRef: ta, enabled: canWrite && !dictating, onTemplate: canTemplate && mode === 'reply' ? (id) => (setTplPick(id), setTplOpen(true)) : undefined });
 
+  // Quoted message resolved from what is loaded in the thread (the reply_to snapshot has no media)
+  const quotedOf = (m: Message) => {
+    const id = replyRefOf(m.payload)?.id;
+    const q = id ? msgById.get(id) : undefined;
+    return q ? { m: q, media: media[q.id] } : undefined;
+  };
   // Day separators
   const items: ({ day: string } | { chan: string } | { sep: CaseSep } | { m: Message; old: boolean })[] = [];
   let lastDay = '';
   let lastConv = '';
   // 0507: when the customer moved between channels, a line marks where each stretch starts
+  const msgById = new Map(msgs.map((x) => [x.id, x]));
   const multiChan = new Set(msgs.map((m) => m.channel_kind).filter(Boolean)).size > 1;
   let lastChan = '';
   for (const m of msgs) {
@@ -890,6 +897,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                 <MessageItem
                   m={x.m}
                   media={media[x.m.id]}
+                  quoted={quotedOf(x.m)}
                   authorName={x.m.author_type === 'user' ? names(x.m.author_id) : null}
                   onReply={canQuote(x.m) ? startReply : undefined}
                 />

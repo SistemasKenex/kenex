@@ -306,9 +306,42 @@ export function replyAuthor(r: ReplyRef): string {
   if (r.author === 'system') return 'Sistema';
   return 'Mensaje anterior';
 }
+/** The reply_to snapshot carries no media, so the thumbnail comes from the quoted message when it is loaded in the thread. */
+export interface QuotedSource {
+  m: Message;
+  media?: Media;
+}
+/** Small preview URL of the quoted message: product card image as is; image signed like MediaBlock (private bucket, 1 h). */
+function useQuoteThumb(src: QuotedSource | undefined): string | null {
+  const m = src?.m;
+  const kind = m?.kind;
+  const payload = m?.payload;
+  const media = src?.media;
+  const cardUrl = kind === 'product_card' ? (productCards(payload)[0]?.image_url ?? null) : null;
+  const p = asObj(payload);
+  const path = kind === 'image' ? (media?.storage_path ?? (typeof p.storage_path === 'string' ? p.storage_path : null)) : null;
+  const [signed, setSigned] = useState<{ path: string; url: string } | null>(null);
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    supabase()
+      .storage.from('media')
+      .createSignedUrl(path, 3600)
+      .then(({ data }) => {
+        if (live && data?.signedUrl) setSigned({ path, url: data.signedUrl });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  if (cardUrl) return cardUrl;
+  return path && signed?.path === path ? signed.url : null;
+}
 /** Quoted message (WhatsApp style): click takes you to it when it is loaded in the thread. */
-export function ReplyQuote({ r, onClose }: { r: ReplyRef; onClose?: () => void }) {
+export function ReplyQuote({ r, onClose, source }: { r: ReplyRef; onClose?: () => void; source?: QuotedSource }) {
   const k = r.kind ? KIND_LABEL[r.kind] : undefined;
+  const thumb = useQuoteThumb(source);
   const text = r.text?.trim() || k?.label || (r.author ? 'Mensaje' : 'Un mensaje que ya no está cargado');
   const go = () => {
     const el = r.id ? document.querySelector<HTMLElement>(`[data-msg="${r.id}"]`) : null;
@@ -318,7 +351,7 @@ export function ReplyQuote({ r, onClose }: { r: ReplyRef; onClose?: () => void }
     void el.offsetWidth; // restart the highlight
     el.classList.add('flash');
   };
-  const body = (
+  const textBlock = (
     <>
       <b>{replyAuthor(r)}</b>
       <span className="qt">
@@ -327,12 +360,23 @@ export function ReplyQuote({ r, onClose }: { r: ReplyRef; onClose?: () => void }
       </span>
     </>
   );
+  const body = thumb ? (
+    <>
+      <span className="rq-tx">{textBlock}</span>
+      <span className="rq-th">
+        {/* eslint-disable-next-line @next/next/no-img-element -- signed URL from private bucket / Shopify CDN */}
+        <img src={thumb} alt="Foto citada" loading="lazy" />
+      </span>
+    </>
+  ) : (
+    textBlock
+  );
   return (
     <div className={`rq ${r.author === 'customer' ? 'c' : r.author === 'ai' ? 'ai' : 'h'}`}>
       {onClose ? (
-        <div className="rq-in">{body}</div>
+        <div className={`rq-in${thumb ? ' th' : ''}`}>{body}</div>
       ) : (
-        <button type="button" className="rq-in" onClick={go} title={r.id ? 'Ir al mensaje citado' : undefined}>
+        <button type="button" className={`rq-in${thumb ? ' th' : ''}`} onClick={go} title={r.id ? 'Ir al mensaje citado' : undefined}>
           {body}
         </button>
       )}
@@ -400,7 +444,7 @@ function LinkifiedText({ text }: { text: string | null | undefined }) {
   return <>{parts}</>;
 }
 
-export function MessageItem({ m, media, authorName, onReply }: { m: Message; media?: Media; authorName?: string | null; onReply?: (m: Message) => void }) {
+export function MessageItem({ m, media, authorName, onReply, quoted }: { m: Message; media?: Media; authorName?: string | null; onReply?: (m: Message) => void; quoted?: QuotedSource }) {
   const time = clockTime(m.created_at);
   const checkout = checkoutOf(m.payload);
   if (isCartEvent(m.payload)) {
@@ -445,7 +489,7 @@ export function MessageItem({ m, media, authorName, onReply }: { m: Message; med
   const reply = onReply ? () => onReply(m) : undefined;
   const bubble = (
     <>
-      {quote ? <ReplyQuote r={quote} /> : null}
+      {quote ? <ReplyQuote r={quote} source={quoted} /> : null}
       {isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}><LinkifiedText text={m.body} /></span>}
     </>
   );
