@@ -86,7 +86,7 @@ export function checkUpload(kind: unknown, mime: unknown, bytes: unknown, durati
   return { ok: true, kind, mime: m, ext: EXT[m] ?? "bin" };
 }
 
-export function mediaPath(channel: "webchat" | "whatsapp", conversationId: string, ext: string): string {
+export function mediaPath(channel: "webchat" | "whatsapp" | "instagram", conversationId: string, ext: string): string {
   return `${channel}/${conversationId}/${crypto.randomUUID()}.${ext}`;
 }
 
@@ -284,6 +284,39 @@ export async function processWhatsAppMedia(opts: {
     const bin = new Uint8Array(buf);
     await uploadMedia(path, bin, m);
     await db.from("media").update({ storage_path: path, bytes: bin.byteLength }).eq("id", row.id);
+    return opts.kind === "audio" ? await transcribeMedia(row.id, bin) : null;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await db.from("media").update({ stt_status: opts.kind === "audio" ? "failed" : null, stt_error: msg.slice(0, 300) }).eq("id", row.id);
+    return opts.kind === "audio" ? { status: "failed", latencyMs: 0 } : null;
+  }
+}
+
+/**
+ * Instagram (15-dic): the webhook brings a CDN link that expires, not a media id. The file is copied to Storage right away,
+ * same media row as WhatsApp (audio transcribed; images to the model in that turn; videos/documents only for the advisor).
+ */
+export async function processUrlMedia(opts: {
+  url: string; kind: WaMediaKind; conversationId: string; country: string; messageId: string; source: "instagram";
+}): Promise<AudioOutcome | null> {
+  const db = serviceClient();
+  const { data: row, error } = await db.from("media").insert({
+    message_id: opts.messageId, conversation_id: opts.conversationId, country: opts.country, kind: opts.kind, source: opts.source,
+    mime: null, stt_status: opts.kind === "audio" ? "pending" : null,
+    purge_after: opts.kind === "audio" ? new Date(Date.now() + 365 * 86400_000).toISOString() : null,
+  }).select("id").single();
+  if (error || !row) throw new Error(`media insert: ${error?.message}`);
+  try {
+    const res = await fetch(opts.url, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(`descarga ${res.status}`);
+    if (Number(res.headers.get("content-length")) > 40 * 1024 * 1024) throw new Error("too_big");
+    const fallback = opts.kind === "audio" ? "audio/mp4" : opts.kind === "video" ? "video/mp4" : opts.kind === "image" ? "image/jpeg" : "application/octet-stream";
+    const m = baseMime(res.headers.get("content-type")) || fallback;
+    const bin = new Uint8Array(await res.arrayBuffer());
+    if (bin.byteLength > 40 * 1024 * 1024) throw new Error("too_big");
+    const path = mediaPath(opts.source, opts.conversationId, EXT[m] ?? (opts.kind === "image" ? "jpg" : opts.kind === "audio" ? "m4a" : opts.kind === "video" ? "mp4" : "bin"));
+    await uploadMedia(path, bin, m);
+    await db.from("media").update({ storage_path: path, bytes: bin.byteLength, mime: m }).eq("id", row.id);
     return opts.kind === "audio" ? await transcribeMedia(row.id, bin) : null;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

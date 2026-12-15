@@ -1,16 +1,27 @@
 // Meta (WhatsApp Cloud API + Instagram Messaging): webhook signature, event processing and outbox sending.
 // Tokens are read from the Edge Function secret NAMED in channel_accounts.token_secret_name (never stored in tables).
 // Until the tokens exist, inbound events are stored and processed (text) and outbound sends fail with a clear error.
-import { processWhatsAppMedia, signedReadUrls, type WaMediaKind, wakeAgentNow } from "./media.ts";
+import { BUCKET, processUrlMedia, processWhatsAppMedia, signedReadUrls, type WaMediaKind, wakeAgentNow } from "./media.ts";
 import { cartChange, cartEvent } from "./cart.ts";
 import { rpc, serviceClient } from "./supa.ts";
 import { activeConversationId, isActiveConversationConflict } from "./active_conversation.ts";
 
 const GRAPH = "https://graph.facebook.com/v23.0";
 
+/**
+ * Two Meta apps post to this webhook (15-dic): «Kenex Platform» (WhatsApp, META_APP_SECRET) and «Kenex Inbox»
+ * (Instagram only, META_IG_APP_SECRET). A body is valid if it is signed by either.
+ */
 export async function validMetaSignature(rawBody: string, header: string | null): Promise<boolean> {
-  const secret = Deno.env.get("META_APP_SECRET");
-  if (!secret || !header?.startsWith("sha256=")) return false;
+  for (const name of ["META_APP_SECRET", "META_IG_APP_SECRET"]) {
+    const secret = Deno.env.get(name);
+    if (secret && await signedWith(secret, rawBody, header)) return true;
+  }
+  return false;
+}
+
+async function signedWith(secret: string, rawBody: string, header: string | null): Promise<boolean> {
+  if (!header?.startsWith("sha256=")) return false;
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody)));
   const hex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -59,7 +70,75 @@ function tokenFor(account: { token_secret_name: string | null }): string | null 
   return account.token_secret_name ? Deno.env.get(account.token_secret_name) ?? null : null;
 }
 
-async function findOrCreateConversation(account: any, externalId: string, name: string | null, phoneE164: string | null) {
+/**
+ * Instagram through Facebook Login (app «Kenex Inbox»): sending and the User Profile API take the PAGE token, which the
+ * system user token of the account gives (GET /{page-id}?fields=access_token). channel_accounts.config.page_id = the
+ * Facebook Page the Instagram account is connected to. Cached 30 min per instance.
+ */
+const pageTokens = new Map<string, { pageId: string; token: string; at: number }>();
+async function igPage(account: { id: string; token_secret_name: string | null; config?: any }): Promise<{ pageId: string; token: string }> {
+  const hit = pageTokens.get(account.id);
+  if (hit && Date.now() - hit.at < 30 * 60_000) return hit;
+  let config = account.config;
+  if (config === undefined) {
+    const { data } = await serviceClient().from("channel_accounts").select("config").eq("id", account.id).single();
+    config = data?.config;
+  }
+  const pageId = String(config?.page_id ?? "");
+  const sys = tokenFor(account);
+  if (!pageId || !sys) throw new Error("Instagram sin página o sin token configurado");
+  const j = await fetch(`${GRAPH}/${pageId}?fields=access_token`, { headers: { Authorization: `Bearer ${sys}` }, signal: AbortSignal.timeout(15_000) }).then((r) => r.json());
+  if (!j?.access_token) throw new Error(`Instagram token de página: ${j?.error?.message ?? "sin token"}`);
+  const v = { pageId, token: String(j.access_token), at: Date.now() };
+  pageTokens.set(account.id, v);
+  return v;
+}
+
+/** Name of an Instagram customer (Business Asset User Profile Access): "Name (@username)", or "@username". */
+async function igProfileName(account: any, igsid: string): Promise<string | null> {
+  const { token } = await igPage(account);
+  const j = await fetch(`${GRAPH}/${igsid}?fields=name,username`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) }).then((r) => r.json());
+  if (j?.error) throw new Error(j.error.message);
+  const user = j?.username ? `@${j.username}` : null;
+  return j?.name ? (user ? `${j.name} (${user})` : j.name) : user;
+}
+
+/** Instagram attachment type → message kind. Shares, reels, story mentions and stickers become text with their link. */
+export function igKind(type: string | undefined): "text" | "image" | "video" | "audio" | "document" {
+  return type === "image" ? "image" : type === "video" ? "video" : type === "audio" ? "audio" : type === "file" ? "document" : "text";
+}
+
+/** Readable text of an Instagram attachment that is not a file the inbox can store. */
+export function igAttachmentText(att: any): string | null {
+  if (!att) return null;
+  const url = att.payload?.url ? `\n${att.payload.url}` : "";
+  switch (att.type) {
+    case "share": return `🔗 Compartió una publicación${url}`;
+    case "ig_reel": case "reel": return `🎬 Compartió un reel${att.payload?.title ? `: ${att.payload.title}` : ""}${url}`;
+    case "story_mention": return `📣 Te mencionó en su historia${url}`;
+    case "ig_post": return `🔗 Compartió una publicación${att.payload?.title ? `: ${att.payload.title}` : ""}${url}`;
+    case "like_heart": return "❤️";
+    case "sticker": return "[sticker]";
+    default: return `[${att.type ?? "adjunto"}]${url}`;
+  }
+}
+
+/** The customer unsent an Instagram message: its text and file disappear; payload.unsent marks the bubble. */
+async function unsendMessage(mid: string): Promise<void> {
+  const db = serviceClient();
+  const since = new Date(Date.now() - 30 * 86400_000).toISOString();
+  const { data: msgs } = await db.from("messages").select("id,payload").eq("external_id", mid).gte("created_at", since);
+  for (const m of msgs ?? []) {
+    const { data: files } = await db.from("media").select("id,storage_path").eq("message_id", m.id);
+    const paths = (files ?? []).map((f) => f.storage_path).filter(Boolean) as string[];
+    if (paths.length) await db.storage.from(BUCKET).remove(paths);
+    if (files?.length) await db.from("media").delete().in("id", files.map((f) => f.id));
+    await db.from("messages").update({ body: null, kind: "text", payload: { ...(m.payload ?? {}), unsent: true, unsent_at: new Date().toISOString() } })
+      .eq("id", m.id).gte("created_at", since);
+  }
+}
+
+async function findOrCreateConversation(account: any, externalId: string, name: string | null, phoneE164: string | null, lazyName?: () => Promise<string | null>) {
   const db = serviceClient();
   const { data: inbox } = await db.from("inboxes").select("id,country,brand").eq("channel_account_id", account.id).eq("active", true).limit(1).maybeSingle();
   if (!inbox) throw new Error(`no inbox for channel account ${account.id}`);
@@ -75,6 +154,8 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
       : { data: null };
     if (same) contactId = same.id;
     else {
+      // Instagram gives no name in the webhook: ask the User Profile API once, for new contacts only
+      if (!name && lazyName) name = await lazyName().catch(() => null);
       const { data: ct, error } = await db.from("contacts").insert({ country: inbox.country, name, phone_e164: phoneE164, attrs: { source: account.kind } }).select("id").single();
       if (error) throw new Error(`contact insert: ${error.message}`);
       contactId = ct.id;
@@ -198,16 +279,47 @@ export async function processMetaBody(body: any): Promise<number> {
         }
       }
     }
-    // Instagram
-    for (const ev of entry.messaging ?? []) {
-      if (!ev.message || ev.message.is_echo) continue;
-      const { data: account } = await db.from("channel_accounts").select("id,kind,token_secret_name").eq("kind", "instagram").eq("external_id", String(entry.id)).maybeSingle();
+    // Instagram (15-dic: media, reactions, unsent messages and the customer's name)
+    // Facebook Login delivers entry.messaging; the dashboard samples (and Instagram Login) use entry.changes[].value
+    const igEvents = [...(entry.messaging ?? []), ...(body?.object === "instagram"
+      ? (entry.changes ?? []).filter((c: any) => c.field === "messages" || c.field === "message_reactions").map((c: any) => c.value ?? {})
+      : [])];
+    for (const ev of igEvents) {
+      if (!ev.message && !ev.reaction) continue;
+      if (ev.message?.is_echo) continue;
+      const { data: account } = await db.from("channel_accounts").select("id,kind,token_secret_name,config").eq("kind", "instagram").eq("external_id", String(entry.id)).maybeSingle();
       if (!account) continue;
-      const { conversationId } = await findOrCreateConversation(account, String(ev.sender.id), null, null);
-      await rpc("motor_ingest", {
-        p_conversation_id: conversationId, p_source: `ig:${entry.id}`, p_external_key: ev.message.mid, p_kind: ev.message.text ? "text" : "image",
-        p_body: ev.message.text ?? null, p_payload: { attachments: ev.message.attachments ?? null }, p_client_msg_id: null, p_external_id: ev.message.mid,
+      if (ev.reaction) {
+        // an empty emoji (action "unreact") removes it, like WhatsApp
+        const emoji = ev.reaction.action === "unreact" ? "" : String(ev.reaction.emoji ?? "❤️");
+        if (ev.reaction.mid) await rpc("motor_message_reaction", { p_wamid: String(ev.reaction.mid), p_emoji: emoji }).catch((e) => console.error("ig reaction:", (e as Error).message));
+        continue;
+      }
+      const msg = ev.message;
+      // the customer unsent it: the content disappears from Kenex too (text and file), a mark stays in its place
+      if (msg.is_deleted) {
+        await unsendMessage(String(msg.mid)).catch((e) => console.error("ig unsend:", (e as Error).message));
+        n++;
+        continue;
+      }
+      const igsid = String(ev.sender.id);
+      const { conversationId, inbox } = await findOrCreateConversation(account, igsid, null, null, () => igProfileName(account, igsid));
+      const att = Array.isArray(msg.attachments) ? msg.attachments[0] : null;
+      const kind = igKind(att?.type);
+      const text = msg.text ?? igAttachmentText(att);
+      const replyTo = msg.reply_to?.mid ? await rpc<any>("motor_reply_ref", { p_conversation_id: conversationId, p_wamid: String(msg.reply_to.mid) }).catch(() => ({ wamid: String(msg.reply_to.mid) })) : null;
+      const r = await rpc<any>("motor_ingest", {
+        p_conversation_id: conversationId, p_source: `ig:${entry.id}`, p_external_key: msg.mid, p_kind: kind,
+        p_body: kind === "text" ? text : (msg.text ?? null),
+        p_payload: { ig_type: att?.type ?? "text", ...(replyTo ? { reply_to: replyTo } : {}) },
+        p_client_msg_id: null, p_external_id: msg.mid,
       });
+      if (!r.duplicate && kind !== "text" && att?.payload?.url) {
+        const out = await processUrlMedia({
+          url: String(att.payload.url), kind, conversationId, country: inbox.country, messageId: r.message_id, source: "instagram",
+        }).catch((e) => { console.error("ig media:", e.message); return null; });
+        if (out && (r.ai_active ?? r.handled_by === "ai")) await wakeAgentNow(conversationId, r.due_at).catch(() => {});
+      }
       n++;
     }
   }
@@ -377,8 +489,10 @@ async function sendOutboxRow(o: any, target?: Target): Promise<boolean> {
         pendingDone.push(rpc("motor_outbox_done", { p_id: o.id, p_ok: true, p_external_id: j.messages?.[0]?.id ?? null, p_error: null })
           .then(() => void mark("done")).catch((e) => console.error("outbox_done failed:", (e as Error).message)));
       } else {
+        // Facebook Login: the reply goes through the connected Page, with the Page token
+        const page = await igPage(account!);
         const igSend = async (message: Record<string, unknown>) => {
-          const res = await fetch(`${GRAPH}/${account!.external_id}/messages`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: ident!.external_id }, message }), signal: AbortSignal.timeout(20_000) });
+          const res = await fetch(`${GRAPH}/${page.pageId}/messages`, { method: "POST", headers: { Authorization: `Bearer ${page.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ recipient: { id: ident!.external_id }, message }), signal: AbortSignal.timeout(20_000) });
           const j = await res.json();
           if (!res.ok) throw new Error(`Instagram ${res.status}: ${j?.error?.message ?? "error"}`);
           return j.message_id ?? null;

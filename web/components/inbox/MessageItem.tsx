@@ -487,7 +487,11 @@ export function MessageItem({ m, media, authorName, onReply, quoted }: { m: Mess
   const isMedia = ['image', 'audio', 'video', 'document'].includes(m.kind);
   const quote = replyRefOf(m.payload);
   const reply = onReply ? () => onReply(m) : undefined;
-  const bubble = (
+  // 15-dic: the customer unsent it on Instagram: its text and file were deleted, only the mark stays
+  const unsent = asObj(m.payload).unsent === true;
+  const bubble = unsent ? (
+    <span className="unsent" style={{ fontStyle: 'italic', opacity: 0.7 }}>El cliente anuló este mensaje</span>
+  ) : (
     <>
       {quote ? <ReplyQuote r={quote} source={quoted} /> : null}
       {isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}><LinkifiedText text={m.body} /></span>}
