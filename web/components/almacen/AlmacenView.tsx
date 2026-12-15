@@ -174,6 +174,10 @@ export function AlmacenView() {
           <p className="wh-lead">Cambios de despacho, retiros en oficina e impresiones en vista rápida para bodega.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
+          <a className="btn sm" href={`/tv/almacen?pais=${s.country}${brand ? `&marca=${brand}` : ''}`} target="_blank" rel="noopener noreferrer" title="Abrir pantalla pública modo presentación para TV">
+            <Icon name="eye" size="sm" />
+            Modo TV
+          </a>
           {s.can('analitica_almacen', 'view') ? (
             <Link className="btn sm" href="/analitica-almacen">
               <Icon name="chart" size="sm" />

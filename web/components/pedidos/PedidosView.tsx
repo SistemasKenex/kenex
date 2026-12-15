@@ -282,6 +282,10 @@ export function PedidosView() {
           </p>
         </div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <a className="btn sm" href={`/tv/pedidos?pais=${s.country}${brand ? `&marca=${brand}` : ''}`} target="_blank" rel="noopener noreferrer" title="Abrir pantalla pública modo presentación para TV">
+            <Icon name="eye" size="sm" />
+            Modo TV
+          </a>
           <span className={`oq-live ${live === 'live' ? 'on' : ''}`} title={meta.data?.synced_at ? `Última sincronización: ${dateTime(meta.data.synced_at)}` : undefined}>
             <span className="dot" />
             {syncAge == null ? 'Sin sincronizar' : syncAge <= 1 ? 'Al día' : `Hace ${waitTxt(syncAge)}`}
