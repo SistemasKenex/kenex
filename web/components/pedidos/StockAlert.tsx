@@ -7,10 +7,21 @@ import { useAsync } from '@/lib/hooks';
 import { fmt } from '@/lib/format';
 import { fetchStockAlerts } from '@/lib/data/orders';
 import { ProductName } from './ProductName';
+import type { SelectedProductModalInfo } from './ProductOrdersModal';
 
 const LEVEL = { deficit: 'Quiebre', near: 'Cerca', restock: 'Reponer en ONLINE' } as const;
 
-export function StockAlert({ country, brand, onShowProducts }: { country: string; brand: string | null; onShowProducts: () => void }) {
+export function StockAlert({
+  country,
+  brand,
+  onShowProducts,
+  onSelectProduct,
+}: {
+  country: string;
+  brand: string | null;
+  onShowProducts: () => void;
+  onSelectProduct?: (p: SelectedProductModalInfo) => void;
+}) {
   const a = useAsync(() => fetchStockAlerts(country, brand), [country, brand], null);
   const [open, setOpen] = useState(false);
   const d = a.data;
@@ -53,7 +64,23 @@ export function StockAlert({ country, brand, onShowProducts }: { country: string
             </thead>
             <tbody>
               {d.items.map((i) => (
-                <tr key={i.p}>
+                <tr
+                  key={i.p}
+                  className={onSelectProduct ? 'oq-click-row' : undefined}
+                  onClick={() =>
+                    onSelectProduct?.({
+                      code: i.p,
+                      name: i.name,
+                      q: i.q,
+                      n: i.n,
+                      on_hand: i.on_hand,
+                      total: i.total,
+                      left: i.left,
+                      stage: 'pending',
+                    })
+                  }
+                  title="Clic para ver en qué pedidos está este producto"
+                >
                   <td>
                     <ProductName name={i.name} code={i.p} />
                   </td>
@@ -61,7 +88,8 @@ export function StockAlert({ country, brand, onShowProducts }: { country: string
                     <span className={`pill ${i.level === 'deficit' ? 'bad' : i.level === 'near' ? 'warn' : ''}`}>{LEVEL[i.level]}</span>
                   </td>
                   <td className="tnum" style={{ textAlign: 'right' }}>
-                    {fmt(Number(i.q))} <span className="faint">({fmt(Number(i.n))} ped.)</span>
+                    {fmt(Number(i.q))}{' '}
+                    <span className="lnk" style={{ fontSize: 12 }}>({fmt(Number(i.n))} ped.)</span>
                   </td>
                   <td className="tnum" style={{ textAlign: 'right' }}>{i.on_hand != null ? fmt(Number(i.on_hand)) : '—'}</td>
                   <td className="tnum" style={{ textAlign: 'right' }}>{i.total != null ? fmt(Number(i.total)) : '—'}</td>

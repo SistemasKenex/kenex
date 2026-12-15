@@ -932,6 +932,7 @@
 }
 .tv-rail-tag.blue { background: var(--tv-blue-bg); color: var(--tv-blue); border: 1px solid var(--tv-blue-bd); }
 .tv-rail-tag.orange { background: var(--tv-orange-bg); color: var(--tv-orange); border: 1px solid var(--tv-orange-bd); }
+.tv-rail-tag.red { background: var(--tv-red-bg); color: var(--tv-red); border: 1px solid var(--tv-red-bd); }
 .tv-rail-list {
   flex: 1;
   min-height: 0;

@@ -5,7 +5,7 @@
 import { supabase } from '../supabase/client';
 
 export type OrderStage = 'missing' | 'draft' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
-export type OrderStageFilter = 'pending' | 'yucas' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
+export type OrderStageFilter = 'pending' | 'yucas' | 'yucas_almacen' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
 
 export interface OrderQueueRow {
   key: string;
@@ -57,7 +57,7 @@ export interface OrderQueueRow {
 }
 
 export interface OrderStageCount {
-  stage: OrderStage | 'yucas' | 'shipped_today' | 'stale';
+  stage: OrderStage | 'yucas' | 'yucas_almacen' | 'shipped_today' | 'stale';
   n: number;
   oldest: string | null;
   over_48h: number;
@@ -278,6 +278,44 @@ export async function fetchStockAlerts(country: string, brand: string | null): P
   const { data, error } = await rpc('orders_stock_alerts', { p_country: country, p_brand: brand });
   if (error) throw error;
   return data as StockAlerts;
+}
+
+export interface ProductOrderHit {
+  key: string;
+  odoo_id: number;
+  odoo_name: string | null;
+  client_ref: string | null;
+  cashea_order_id: number | null;
+  brand: string | null;
+  channel: string;
+  customer_name: string | null;
+  stage: OrderStage;
+  stage_since: string;
+  stock_blocked: boolean;
+  stock_avail: string | null;
+  agency: string | null;
+  dispatch_name: string | null;
+  urgent: boolean;
+  conversation_id: string | null;
+  conversation_number: number | null;
+  assignee_name: string | null;
+  product_qty: number;
+}
+
+export async function fetchOrdersByProduct(
+  country: string,
+  product: string,
+  opts: { stage?: OrderStageFilter; brand?: string | null; channel?: string | null } = {},
+): Promise<ProductOrderHit[]> {
+  const { data, error } = await rpc('orders_by_product', {
+    p_country: country,
+    p_product: product,
+    p_stage: !opts.stage || opts.stage === 'pending' ? null : opts.stage,
+    p_brand: opts.brand ?? null,
+    p_channel: opts.channel ?? null,
+  });
+  if (error) throw error;
+  return ((data ?? []) as ProductOrderHit[]).map((r) => ({ ...r, product_qty: Number(r.product_qty ?? 0) }));
 }
 
 /** 0571 (PEN-15712): a Cashea order of «Falta en Odoo» taken out by hand — cancelled, or already in Odoo under another

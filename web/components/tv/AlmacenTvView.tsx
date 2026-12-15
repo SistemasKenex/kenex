@@ -643,6 +643,9 @@ export function AlmacenTvView() {
               <div className="tv-rail-split tv-tnum">
                 <span className="tv-rail-tag blue">Prep {fmt(pendingDispatch?.preparing ?? 0)}</span>
                 <span className="tv-rail-tag orange">Desp {fmt(pendingDispatch?.confirmed ?? 0)}</span>
+                {pendingDispatch?.yucas_almacen != null ? (
+                  <span className="tv-rail-tag red">+24h {fmt(pendingDispatch.yucas_almacen)}</span>
+                ) : null}
               </div>
             </div>
 

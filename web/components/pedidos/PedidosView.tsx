@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { NewLeadModal } from '../inbox/NewLead';
 import { OrderProductsPanel } from './OrderProducts';
+import { ProductOrdersModal, type SelectedProductModalInfo } from './ProductOrdersModal';
 import { StockAlert } from './StockAlert';
 import { TopProducts } from './TopProducts';
 import { OrderRequests } from '../almacen/OrderRequests';
@@ -46,19 +47,20 @@ export const STAGE_LABEL: Record<OrderStage, string> = {
 const STAGE_HINT: Record<string, string> = {
   missing: 'Cashea lo vendió y todavía no hay pedido en Odoo',
   draft: 'Pedido en borrador en Odoo con Estado en WMS asignado (excluye cotizaciones vacías sin WMS y Yucas)',
-  confirmed: 'Embalado y listo para despachar en el WMS de Odoo, todavía no sale (o confirmado sin estado en el WMS). Excluye Yucas.',
-  preparing: 'En preparación en el WMS de Odoo (recibido por bodega, preparación, revisión o lista de empaque). Excluye Yucas.',
-  yucas: 'Pedidos de Por confirmar, En preparación o Sin despacho (últimos 7 días) sin inventario suficiente en el almacén (0114) ONLINE para alguno de sus productos.',
+  confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
+  preparing: 'En preparación en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
+  yucas: 'Yucas de Ventas: pedidos de Por confirmar (con WMS), En preparación o Sin despacho (últimos 7 días) sin inventario suficiente en (0114) ONLINE.',
+  yucas_almacen: 'Yucas de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 24 horas (entre 24 h y 7 días) sin salir despachados.',
   shipped_today: 'Salieron hoy con guía',
   notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
   stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
 };
-type KpiCardId = 'pending' | 'missing' | 'draft' | 'preparing' | 'confirmed' | 'yucas' | 'shipped_today';
+type KpiCardId = 'pending' | 'missing' | 'draft' | 'preparing' | 'confirmed' | 'yucas' | 'yucas_almacen' | 'shipped_today';
 const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string; note?: string; align?: 'left' | 'right' }> = {
   pending: {
     title: 'Pedidos pendientes',
     origin: 'Odoo (almacén (0114) ONLINE), Cashea (app, web y link) y Shopify (tiendas Cubitt y Casio), sincronizados cada minuto.',
-    rule: 'Suma exacta de: Falta en Odoo + Por confirmar + En preparación + Sin despacho + Yucas.',
+    rule: 'Suma exacta de: Ventas (Falta en Odoo + Por confirmar + Yucas sin stock) + Almacén (En preparación + Sin despacho + Yucas +24 h).',
     note: 'Solo cuenta pedidos con menos de 7 días en su etapa actual; los más viejos se separan en «Más de 7 días».',
     align: 'left',
   },
@@ -76,25 +78,32 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
     note: 'Excluye cotizaciones en borrador sin Estado en WMS (en armado) y Yucas sin stock. Responsable: Ventas.',
     align: 'left',
   },
+  yucas: {
+    title: 'Yucas · Ventas (sin stock)',
+    origin: 'Transferencias de salida abiertas (stock.picking) e inventario (product.product) del almacén (0114) ONLINE en Odoo, actualizados cada minuto.',
+    rule: 'Pedidos en «Por confirmar» (con Estado en WMS) con stock libre en ONLINE menor a la cantidad pedida, o en «En preparación» / «Sin despacho» cuya entrega abierta en Odoo no tiene stock reservado (últimos 7 días).',
+    note: 'Responsable: Ventas (contactar al cliente, ofrecer reemplazo o gestionar reposición). Excluye cotizaciones en borrador sin Estado en WMS.',
+    align: 'left',
+  },
   preparing: {
-    title: 'En preparación',
+    title: 'En preparación (≤ 24 h)',
     origin: 'sale.order + campo «Estado en WMS» + stock.picking + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos confirmados con entrega abierta (pending/partial) cuyo WMS está en Recibido por bodega, Preparación, Revisión o Lista de empaque (o con despacho creado sin estado WMS), últimos 7 días.',
-    note: 'Excluye las Yucas (sin inventario). «Últimas 24 h» cuenta cuántos entraron a esta etapa en las últimas 24 horas.',
+    rule: 'Pedidos confirmados con stock disponible en Recibido por bodega, Preparación, Revisión o Lista de empaque ingresados en las últimas 24 horas.',
+    note: 'Los que superan 24 horas pasan automáticamente a «Yucas (+24 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
     align: 'left',
   },
   confirmed: {
-    title: 'Sin despacho',
+    title: 'Sin despacho (≤ 24 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos confirmados de los últimos 7 días que están en «Listo para Despachar» en el WMS o confirmados sin estado WMS, cuyo despacho aún no figura como enviado/en ruta/entregado.',
-    note: 'Excluye las Yucas (sin inventario). «Últimas 24 h» cuenta cuántos entraron a esta etapa en las últimas 24 horas.',
+    rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» (o sin estado WMS) con menos de 24 horas sin salir despachados.',
+    note: 'Los que superan 24 horas pasan automáticamente a «Yucas (+24 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
     align: 'right',
   },
-  yucas: {
-    title: 'Yucas (sin inventario)',
-    origin: 'Transferencias de salida abiertas (stock.picking) e inventario (product.product) del almacén (0114) ONLINE en Odoo, actualizados cada minuto.',
-    rule: 'Pedidos en «Por confirmar» (con Estado en WMS) con stock libre en ONLINE menor a la cantidad pedida, o en «En preparación» / «Sin despacho» cuya entrega abierta en Odoo no tiene stock reservado (últimos 7 días).',
-    note: 'Excluye cotizaciones en borrador sin Estado en WMS. Se separan de Por confirmar, En preparación y Sin despacho porque no pueden procesarse hasta reponer inventario, pero siguen sumando en Pedidos pendientes.',
+  yucas_almacen: {
+    title: 'Yucas · Almacén (+24 h)',
+    origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
+    rule: 'Pedidos con stock disponible en «En preparación» o «Sin despacho» que ya superaron 24 horas (entre 24 h y 7 días) sin salir con despacho.',
+    note: 'Responsable: Almacén. Se separan automáticamente de En preparación y Sin despacho al cumplir 1 día para revisarlos y destrabarlos rápido.',
     align: 'right',
   },
   shipped_today: {
@@ -125,16 +134,17 @@ export const CHANNEL_LABEL: Record<string, string> = {
   otro: 'Otro',
 };
 const PENDING: OrderStage[] = ['missing', 'draft', 'preparing', 'confirmed'];
-const PENDING_SUMMARY: Array<OrderStage | 'yucas'> = ['missing', 'draft', 'preparing', 'confirmed', 'yucas'];
+const PENDING_SUMMARY: Array<OrderStage | 'yucas' | 'yucas_almacen'> = ['missing', 'draft', 'yucas', 'preparing', 'confirmed', 'yucas_almacen'];
 // «Pedidos» in the name: the number was read as conversations waiting for an advisor (cliente, 9-dic-2026)
 const PENDING_LABEL = 'Pedidos pendientes';
 const TABS: { key: OrderStageFilter; label: string }[] = [
   { key: 'pending', label: PENDING_LABEL },
   { key: 'missing', label: STAGE_LABEL.missing },
   { key: 'draft', label: STAGE_LABEL.draft },
+  { key: 'yucas', label: 'Yucas (sin stock)' },
   { key: 'preparing', label: STAGE_LABEL.preparing },
   { key: 'confirmed', label: STAGE_LABEL.confirmed },
-  { key: 'yucas', label: 'Yucas' },
+  { key: 'yucas_almacen', label: 'Yucas (+24 h)' },
   { key: 'shipped_today', label: 'Listos hoy' },
   { key: 'shipped', label: 'Enviados' },
   { key: 'notified', label: 'Con aviso MRW' },
@@ -175,6 +185,7 @@ export function PedidosView() {
   }, [urlQ]);
   const [open, setOpen] = useState<OrderQueueRow | null>(null);
   const [showProducts, setShowProducts] = useState(false);
+  const [productModal, setProductModal] = useState<SelectedProductModalInfo | null>(null);
   const [infoCard, setInfoCard] = useState<KpiCardId | null>(null);
   // Por defecto: columna Etapa en descendente (las más antiguas en días primero)
   const [sort, setSort] = useState<{ key: OrderSortKey; dir: SortDir }>({ key: 'stage', dir: 'desc' });
@@ -234,6 +245,8 @@ export function PedidosView() {
   const late = PENDING_SUMMARY.reduce((a, k) => a + (counts.get(k)?.over_48h ?? 0), 0);
   const yucasCount = counts.get('yucas');
   const yucasAge = yucasCount?.oldest ? minutesSince(yucasCount.oldest, now) : 0;
+  const yucasAlmCount = counts.get('yucas_almacen');
+  const yucasAlmAge = yucasAlmCount?.oldest ? minutesSince(yucasAlmCount.oldest, now) : 0;
   const rows = useMemo(() => {
     const out = [...(list.data ?? [])];
     const ageMs = (iso: string | null | undefined) => {
@@ -339,6 +352,7 @@ export function PedidosView() {
           setStage('pending');
           setShowProducts(true);
         }}
+        onSelectProduct={(p) => setProductModal(p)}
       />
       <TopProducts country={s.country} brand={brand} />
       <div className="oq-kpis grouped" role="group" aria-label="Etapas de la cola">
@@ -358,7 +372,7 @@ export function PedidosView() {
           <span className={`oq-sub ${late ? 'bad' : ''}`}>{late ? `${fmt(late)} con más de 48 h` : 'Ninguno con más de 48 h'}</span>
           {counts.get('stale')?.n ? <span className="oq-sub">Últimos 7 días · {fmt(counts.get('stale')!.n)} más viejos aparte</span> : null}
         </div>
-        {/* 9-dic (Gabriel): Ventas responde por Falta en Odoo y Por confirmar; Almacén por En preparación, Sin despacho, Yucas y Listos hoy */}
+        {/* 15-dic (Gabriel): Ventas = Falta en Odoo + Por confirmar + Yucas (sin stock); Almacén = En preparación + Sin despacho + Yucas (+24 h) + Listos hoy */}
         {(
           [
             ['ventas', 'Ventas', ['missing', 'draft']],
@@ -371,7 +385,7 @@ export function PedidosView() {
               {keys.map((k) => {
                 const c = counts.get(k);
                 const age = c?.oldest ? minutesSince(c.oldest, now) : 0;
-                const show24h = k === 'preparing' || k === 'confirmed';
+                const isFreshWh = k === 'preparing' || k === 'confirmed';
                 return (
                   <div
                     key={k}
@@ -388,38 +402,60 @@ export function PedidosView() {
                     </span>
                     <span className="v">{fmt(c?.n ?? 0)}</span>
                     <span className={`oq-sub ${c?.n ? ageClass(age) : ''}`}>{c?.n ? `El más antiguo: ${waitTxt(age)}` : '—'}</span>
-                    {show24h ? (
-                      <span className="oq-sub oq-24h">
-                        Últimas 24 h: <b>{fmt(c?.last_24h ?? 0)}</b>
-                      </span>
-                    ) : null}
+                    {isFreshWh ? <span className="oq-sub oq-24h">Menos de 24 h</span> : null}
                   </div>
                 );
               })}
+              {area === 'ventas' ? (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className={`kpi ${stage === 'yucas' ? 'on' : ''}`}
+                  onClick={() => setStage('yucas')}
+                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setStage('yucas'))}
+                  aria-pressed={stage === 'yucas'}
+                >
+                  <span className="oq-kpi-h">
+                    <span className="k">Yucas (sin stock)</span>
+                    <KpiInfo id="yucas" openId={infoCard} setOpenId={setInfoCard} />
+                  </span>
+                  <span className={`v ${yucasCount?.n ? 'bad' : ''}`}>{fmt(yucasCount?.n ?? 0)}</span>
+                  <span className={`oq-sub ${yucasCount?.n ? ageClass(yucasAge) : ''}`}>
+                    {yucasCount?.n ? `El más antiguo: ${waitTxt(yucasAge)}` : 'Sin bloqueados'}
+                  </span>
+                  <span className={`oq-sub ${yucasCount?.over_48h ? 'bad' : ''}`}>
+                    {yucasCount?.over_48h
+                      ? `${fmt(yucasCount.over_48h)} con más de 48 h`
+                      : yucasCount?.n
+                        ? `Últimas 24 h: ${fmt(yucasCount.last_24h)}`
+                        : 'Sin stock pendiente'}
+                  </span>
+                </div>
+              ) : null}
               {area === 'almacen' ? (
                 <>
                   <div
                     role="button"
                     tabIndex={0}
-                    className={`kpi ${stage === 'yucas' ? 'on' : ''}`}
-                    onClick={() => setStage('yucas')}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setStage('yucas'))}
-                    aria-pressed={stage === 'yucas'}
+                    className={`kpi ${stage === 'yucas_almacen' ? 'on' : ''}`}
+                    onClick={() => setStage('yucas_almacen')}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setStage('yucas_almacen'))}
+                    aria-pressed={stage === 'yucas_almacen'}
                   >
                     <span className="oq-kpi-h">
-                      <span className="k">Yucas</span>
-                      <KpiInfo id="yucas" openId={infoCard} setOpenId={setInfoCard} />
+                      <span className="k">Yucas (+24 h)</span>
+                      <KpiInfo id="yucas_almacen" openId={infoCard} setOpenId={setInfoCard} />
                     </span>
-                    <span className={`v ${yucasCount?.n ? 'bad' : ''}`}>{fmt(yucasCount?.n ?? 0)}</span>
-                    <span className={`oq-sub ${yucasCount?.n ? ageClass(yucasAge) : ''}`}>
-                      {yucasCount?.n ? `El más antiguo: ${waitTxt(yucasAge)}` : 'Sin bloqueados'}
+                    <span className={`v ${yucasAlmCount?.n ? 'bad' : ''}`}>{fmt(yucasAlmCount?.n ?? 0)}</span>
+                    <span className={`oq-sub ${yucasAlmCount?.n ? ageClass(yucasAlmAge) : ''}`}>
+                      {yucasAlmCount?.n ? `El más antiguo: ${waitTxt(yucasAlmAge)}` : 'Sin atrasados'}
                     </span>
-                    <span className={`oq-sub ${yucasCount?.over_48h ? 'bad' : ''}`}>
-                      {yucasCount?.over_48h
-                        ? `${fmt(yucasCount.over_48h)} con más de 48 h`
-                        : yucasCount?.n
-                          ? `Últimas 24 h: ${fmt(yucasCount.last_24h)}`
-                          : 'Sin stock pendiente'}
+                    <span className={`oq-sub ${yucasAlmCount?.over_48h ? 'bad' : ''}`}>
+                      {yucasAlmCount?.over_48h
+                        ? `${fmt(yucasAlmCount.over_48h)} con más de 48 h`
+                        : yucasAlmCount?.n
+                          ? 'Entre 24 h y 48 h'
+                          : 'Todo en menos de 24 h'}
                     </span>
                   </div>
                   <div
@@ -450,6 +486,7 @@ export function PedidosView() {
             <button key={t.key} aria-pressed={!dq && stage === t.key} onClick={() => setStage(t.key)} title={STAGE_HINT[t.key]}>
               {t.label}
               {t.key === 'yucas' && yucasCount?.n ? <span className="oq-tabn bad">{fmt(yucasCount.n)}</span> : null}
+              {t.key === 'yucas_almacen' && yucasAlmCount?.n ? <span className="oq-tabn bad">{fmt(yucasAlmCount.n)}</span> : null}
               {t.key === 'stale' && counts.get('stale')?.n ? <span className="oq-tabn">{fmt(counts.get('stale')!.n)}</span> : null}
             </button>
           ))}
@@ -482,10 +519,16 @@ export function PedidosView() {
       </div>
       {dq ? <p className="faint oq-note">Buscando en todas las etapas.</p> : null}
       {!dq && stage === 'yucas' ? <p className="faint oq-note">{STAGE_HINT.yucas}</p> : null}
+      {!dq && stage === 'yucas_almacen' ? <p className="faint oq-note">{STAGE_HINT.yucas_almacen}</p> : null}
       {!dq && stage === 'stale' ? <p className="faint oq-note">{STAGE_HINT.stale}</p> : null}
 
       {showProducts ? (
-        <OrderProductsPanel country={s.country} filters={{ stage, brand, channel: channel || null, q: dq }} label={dq ? 'búsqueda' : (TABS.find((t) => t.key === stage)?.label ?? STAGE_LABEL[stage as keyof typeof STAGE_LABEL] ?? String(stage))} />
+        <OrderProductsPanel
+          country={s.country}
+          filters={{ stage, brand, channel: channel || null, q: dq }}
+          label={dq ? 'búsqueda' : (TABS.find((t) => t.key === stage)?.label ?? STAGE_LABEL[stage as keyof typeof STAGE_LABEL] ?? String(stage))}
+          onSelectProduct={(p) => setProductModal(p)}
+        />
       ) : null}
       {list.error ? <ErrorState error={`No se pudo cargar la cola: ${list.error}`} onRetry={list.reload} /> : null}
       {list.loading && !list.data?.length ? <Loading /> : null}
@@ -603,6 +646,22 @@ export function PedidosView() {
           onChanged={() => {
             list.reload();
             summary.reload();
+          }}
+        />
+      ) : null}
+      {productModal ? (
+        <ProductOrdersModal
+          country={s.country}
+          brand={brand}
+          channel={channel || null}
+          product={productModal}
+          onClose={() => setProductModal(null)}
+          onFilterInTable={(sku) => setQ(sku)}
+          onPickOrder={(hit) => {
+            const match = (list.data ?? []).find((x) => x.key === hit.key);
+            setProductModal(null);
+            if (match) setOpen(match);
+            else setQ(hit.client_ref ?? hit.odoo_name ?? String(hit.cashea_order_id ?? ''));
           }}
         />
       ) : null}

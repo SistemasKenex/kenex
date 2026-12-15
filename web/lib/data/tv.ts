@@ -76,6 +76,7 @@ export interface TvPendingDispatch {
   total: number;
   preparing: number;
   confirmed: number;
+  yucas_almacen?: number;
   orders: TvPendingDispatchOrder[];
 }
 
