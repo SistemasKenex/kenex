@@ -120,8 +120,6 @@ const DISPATCH_OPS_FIELDS = new Set([
   "agency", "category", "address", "maps", "location", "local", "trip", "followup",
   "phone", "customer", "vat", "urgent", "priority", "packaging", "note", "change", "archived",
 ]);
-const DISPATCH_SHIP_FIELDS = new Set(["agency", "category", "address", "maps", "location", "local", "trip", "followup", "phone", "customer", "vat"]);
-const DISPATCH_PACK_FIELDS = new Set(["urgent", "priority", "packaging", "note", "change"]);
 const WMS_ACTIVE_RE = /recibido|preparaci|revisi|lista de empaque|listo para despachar/i;
 const BAG_OR_SHIP_LINE_RE = /(?:^|\s|\]|\b)(?:ctbag[0-9a-z-]*|bolsags)\b|^\[?delivery|env[ií]o|flete/i;
 
@@ -179,9 +177,8 @@ function classifyOdooChanges(
 
     const ops = all.filter((c) => DISPATCH_OPS_FIELDS.has(c.field));
     if (!ops.length) return null;
-    const hasShip = ops.some((c) => DISPATCH_SHIP_FIELDS.has(c.field));
-    const hasPack = ops.some((c) => DISPATCH_PACK_FIELDS.has(c.field));
-    const kind = hasShip ? "cambio_envio" : hasPack ? "embalaje_urgente" : "odoo_cambio";
+    // Unificado (Gabriel, 15-dic): agencia, dirección, observaciones, prioridad, urgente, embalaje y vuelto van en Direcciones y Agencias (cambio_envio)
+    const kind = "cambio_envio";
     const what = `cambió ${ops.map((c) => c.label.toLowerCase()).slice(0, 3).join(", ")}${ops.length > 3 ? "…" : ""}`;
     return { kind, what, shown: ops };
   }

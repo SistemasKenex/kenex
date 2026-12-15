@@ -61,8 +61,8 @@ export const WH_KINDS: { key: string; label: string }[] = [
 ];
 export const WH_KIND_LABEL: Record<string, string> = {
   ...Object.fromEntries(WH_KINDS.map((k) => [k.key, k.label])),
-  cambio_envio: 'Cambio de envío / dirección',
-  embalaje_urgente: 'Urgente / embalaje',
+  cambio_envio: 'Direcciones y Agencias',
+  embalaje_urgente: 'Direcciones y Agencias',
   odoo_creado: 'Creado en Odoo',
   odoo_cambio: 'Cambio en Odoo',
 };
@@ -134,7 +134,7 @@ export async function commentWarehouse(id: string, body: string): Promise<void> 
 
 /** Filter by what changed (Gabriel, 9-dic): estado, dirección/envío, productos, monto. Computed from the request's kind and,
  *  for Odoo changes, from the fields whose value really changed (a first touch has no «antes» to compare). */
-export type WarehouseOpsCat = 'cancelacion' | 'cambio_producto' | 'cambio_envio' | 'embalaje_urgente' | 'asesor' | 'administrativo';
+export type WarehouseOpsCat = 'cancelacion' | 'cambio_producto' | 'cambio_envio' | 'asesor' | 'administrativo';
 
 export interface WarehouseCatMeta {
   key: WarehouseOpsCat;
@@ -149,8 +149,8 @@ export interface WarehouseCatMeta {
 
 export const WH_ALL_SCOPE = {
   label: 'Acción en bodega',
-  shows: 'Todos los cambios operativos abiertos que afectan el empaque o despacho: Cancelación + Productos + Envío / Agencia + Urgente / Embalaje + Solicitudes de asesores.',
-  excludes: 'Cotizaciones sin confirmar, pedidos sin Estado en WMS, pedidos ya despachados (en Productos/Envío/Embalaje), bolsas Cubitt solas (CTBAG / BOLSAGS) y ruido administrativo (solo monto, guía, pago o vendedor).',
+  shows: 'Todos los cambios operativos abiertos que afectan el empaque o despacho: Cancelación + Productos + Direcciones y Agencias + Solicitudes de asesores.',
+  excludes: 'Cotizaciones sin confirmar, pedidos sin Estado en WMS, pedidos ya despachados (en Productos y Direcciones/Agencias), bolsas Cubitt solas (CTBAG / BOLSAGS) y ruido administrativo (solo monto, guía, pago o vendedor).',
 };
 
 export const WH_VENTAS_SCOPE = {
@@ -183,40 +183,30 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
   },
   {
     key: 'cambio_envio',
-    label: 'Envío / Dir. / Agencia',
-    short: 'Envío / Agencia',
+    label: 'Direcciones y Agencias',
+    short: 'Direcciones y Agencias',
     tone: 'blue',
     priority: 3,
-    hint: 'Cambios de agencia, tipo de envío, dirección, entrega local o destinatario en pedidos confirmados / en WMS que aún no salen.',
-    shows: 'Pedidos confirmados en WMS cuyo despacho aún NO ha salido donde cambió agencia (ej. MRW a Tealca), tipo de envío (Oficina/Delivery), dirección, entrega local, destinatario, cédula o teléfono (más solicitudes manuales).',
+    hint: 'Todo cambio de dirección, agencia, tipo de envío, destinatario, observaciones de envío, horario/prioridad, urgente o embalaje en pedidos que aún no salen.',
+    shows: 'Pedidos confirmados en WMS cuyo despacho aún NO ha salido donde cambió agencia (ej. MRW a Tealca), tipo de envío (Oficina/Delivery), dirección, Google Maps, entrega local, destinatario, cédula, teléfono, observaciones de envío, horario/prioridad, urgente, instrucciones de embalaje o vuelto (más solicitudes manuales).',
     excludes: 'Despachos que ya salieron enviados, carga normal de guía/tracking, cotizaciones sin confirmar y cambios de solo monto o pago.',
-  },
-  {
-    key: 'embalaje_urgente',
-    label: 'Urgente / Embalaje',
-    short: 'Urgente / Emb.',
-    tone: 'purple',
-    priority: 4,
-    hint: 'Pedidos confirmados / en WMS que aún no salen donde marcaron prioridad urgente, embalaje, observaciones o vuelto.',
-    shows: 'Pedidos confirmados en WMS cuyo despacho aún NO ha salido donde marcaron Urgente, nota de prioridad, instrucciones de embalaje, observaciones o vuelto (más urgentes manuales).',
-    excludes: 'Despachos ya enviados, cotizaciones sin confirmar y cambios administrativos (monto, guía, pago, vendedor).',
   },
   {
     key: 'asesor',
     label: 'Solicitud de asesor',
     short: 'Asesores',
     tone: 'teal',
-    priority: 5,
+    priority: 4,
     hint: 'Solicitudes creadas manualmente por los asesores desde el chat del cliente.',
     shows: 'Solicitudes manuales enviadas por asesores desde el chat del cliente (verificar inventario, devoluciones, garantías u otras gestiones especiales).',
-    excludes: 'Cambios automáticos detectados desde Odoo (esos aparecen en Cancelación, Productos, Envío/Agencia o Urgente/Emb.).',
+    excludes: 'Cambios automáticos detectados desde Odoo (esos aparecen en Cancelación, Productos o Direcciones y Agencias).',
   },
   {
     key: 'administrativo',
     label: 'Otros / histórico',
     short: 'Otros',
     tone: 'slate',
-    priority: 6,
+    priority: 5,
     hint: 'Registros históricos sin cambio operativo de despacho.',
     shows: 'Registros históricos o administrativos antiguos sin impacto directo en empaque o despacho.',
     excludes: 'Ocultos por defecto en la vista abierta «Acción en bodega» para no tapar los cambios operativos.',
@@ -224,8 +214,10 @@ export const WH_OPS_CATS: WarehouseCatMeta[] = [
 ];
 export const WH_CAT_MAP: Record<WarehouseOpsCat, WarehouseCatMeta> = Object.fromEntries(WH_OPS_CATS.map((c) => [c.key, c])) as Record<WarehouseOpsCat, WarehouseCatMeta>;
 
-const SHIP_FIELDS = new Set(['agency', 'category', 'address', 'maps', 'location', 'local', 'trip', 'followup', 'phone', 'customer', 'vat', 'shipping']);
-const PACK_FIELDS = new Set(['urgent', 'priority', 'packaging', 'note', 'change']);
+const SHIP_FIELDS = new Set([
+  'agency', 'category', 'address', 'maps', 'location', 'local', 'trip', 'followup', 'phone', 'customer', 'vat', 'shipping',
+  'urgent', 'priority', 'packaging', 'note', 'change',
+]);
 const ADMIN_FIELDS = new Set(['amount', 'tracking', 'shipped', 'status', 'paid', 'label_at', 'agency_check', 'seller', 'department', 'date', 'email', 'contact', 'picking', 'origin', 'brand', 'order', 'partner', 'client_ref', 'cashea']);
 
 export function warehouseRealChanges(r: Pick<WarehouseRequest, 'changes'>): WarehouseChange[] {
@@ -237,8 +229,7 @@ export function warehouseOpsCategory(r: Pick<WarehouseRequest, 'source' | 'kind'
   if (r.source === 'manual') {
     if (r.kind === 'cancelacion') return 'cancelacion';
     if (r.kind === 'cambio_producto') return 'cambio_producto';
-    if (r.kind === 'cambio_direccion' || r.kind === 'cambio_envio') return 'cambio_envio';
-    if (r.kind === 'urgente' || r.kind === 'embalaje_urgente') return 'embalaje_urgente';
+    if (r.kind === 'cambio_direccion' || r.kind === 'cambio_envio' || r.kind === 'urgente' || r.kind === 'embalaje_urgente') return 'cambio_envio';
     return 'asesor';
   }
   const real = warehouseRealChanges(r);
@@ -256,7 +247,6 @@ export function warehouseOpsCategory(r: Pick<WarehouseRequest, 'source' | 'kind'
   const shippedNow = real.some((c) => c.field === 'shipped' && c.after === 'Sí');
   const opsFields = real.filter((c) => !ADMIN_FIELDS.has(c.field));
   if (!shippedNow && opsFields.some((c) => SHIP_FIELDS.has(c.field))) return 'cambio_envio';
-  if (!shippedNow && opsFields.some((c) => PACK_FIELDS.has(c.field))) return 'embalaje_urgente';
   return 'administrativo';
 }
 

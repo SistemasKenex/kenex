@@ -77,9 +77,10 @@ export function AlmacenTvView() {
         : rawVista === 'ventas'
           ? 'ventas'
           : 'bodega';
-  const rawCat = sp.get('cat') as WarehouseOpsCat | null;
-  const validCats: WarehouseOpsCat[] = ['cancelacion', 'cambio_producto', 'cambio_envio', 'embalaje_urgente', 'asesor'];
-  const initialCat = rawCat && validCats.includes(rawCat) ? rawCat : null;
+  const rawCat = sp.get('cat');
+  const validCats: WarehouseOpsCat[] = ['cancelacion', 'cambio_producto', 'cambio_envio', 'asesor'];
+  const normalizedCat = rawCat === 'embalaje_urgente' ? 'cambio_envio' : rawCat;
+  const initialCat = normalizedCat && validCats.includes(normalizedCat as WarehouseOpsCat) ? (normalizedCat as WarehouseOpsCat) : null;
   const demoParam = sp.get('demo');
 
   const [brand, setBrand] = useState<string>(initialBrand);
@@ -597,7 +598,7 @@ export function AlmacenTvView() {
           <div className={`tv-alert-card ${activeAlert.kind === 'cambio_producto' ? 'tone-orange' : 'tone-blue'}`}>
             <div className="tv-alert-hdr">
               <span className={`tv-pill ${activeAlert.kind === 'cambio_producto' ? 'tone-orange' : 'tone-blue'}`}>
-                {activeAlert.kind === 'cambio_producto' ? '⚠ NUEVO CAMBIO DE PRODUCTO' : '🚚 NUEVO CAMBIO DE ENVÍO / AGENCIA'}
+                {activeAlert.kind === 'cambio_producto' ? '⚠ NUEVO CAMBIO DE PRODUCTO' : '🚚 NUEVO CAMBIO DE DIRECCIÓN / AGENCIA'}
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 {alertQueue.length > 1 ? (
