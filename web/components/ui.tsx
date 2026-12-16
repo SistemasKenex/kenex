@@ -298,6 +298,70 @@ export function LoadMore({ hasMore, loading, onMore }: { hasMore: boolean; loadi
   );
 }
 
+/**
+ * Footer of a paged list (Pedidos, Almacén): «Mostrando 1–100 de 708 pedidos», previous / next and «Por página».
+ * `page` starts at 0; the parent goes back to page 0 when a filter, the search or the order changes.
+ */
+export function Pager({
+  page,
+  pageSize,
+  total,
+  onPage,
+  onPageSize,
+  sizes,
+  noun = 'resultados',
+  loading,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+  onPageSize: (size: number) => void;
+  sizes: readonly number[];
+  noun?: string;
+  loading?: boolean;
+}) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const from = total ? page * pageSize + 1 : 0;
+  const to = Math.min(total, (page + 1) * pageSize);
+  return (
+    <nav className="pager" aria-label="Páginas">
+      <span className="pager-range tnum" aria-live="polite">
+        {total ? (
+          <>
+            Mostrando <b>{fmt(from)}–{fmt(to)}</b> de <b>{fmt(total)}</b> {noun}
+          </>
+        ) : (
+          `Sin ${noun}`
+        )}
+      </span>
+      <span className="pager-nav">
+        <button type="button" className="btn sm" onClick={() => onPage(page - 1)} disabled={page <= 0 || loading} aria-label="Página anterior">
+          <Icon name="right" size="sm" className="pager-prev" />
+          <span className="pager-txt">Anterior</span>
+        </button>
+        <span className="pager-pos tnum">
+          Página {fmt(page + 1)} de {fmt(pages)}
+        </span>
+        <button type="button" className="btn sm" onClick={() => onPage(page + 1)} disabled={page + 1 >= pages || loading} aria-label="Página siguiente">
+          <span className="pager-txt">Siguiente</span>
+          <Icon name="right" size="sm" />
+        </button>
+      </span>
+      <label className="pager-size">
+        <span>Por página</span>
+        <select value={pageSize} onChange={(e) => onPageSize(Number(e.target.value))}>
+          {sizes.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+    </nav>
+  );
+}
+
 export type SortDir = 'asc' | 'desc';
 /** Sortable table header (Reparto, Alertas): click sorts by the column; another click flips the order. */
 export function SortTh<K extends string>({ k, label, sort, onSort, right }: { k: K; label: string; sort: { key: K; dir: SortDir }; onSort: (k: K) => void; right?: boolean }) {

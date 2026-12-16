@@ -75,40 +75,73 @@ export interface OrderQueueFilters {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const rpc = (fn: string, args: Record<string, unknown>) => (supabase() as any).rpc(fn, args);
 
+/** First `limit` rows of the queue order (quick searches); the screen pages with fetchOrderQueuePage. */
 export async function fetchOrderQueue(country: string, f: OrderQueueFilters, limit = 300): Promise<OrderQueueRow[]> {
+  const { data, error } = await rpc('orders_queue', { ...queueArgs(country, f), p_limit: limit });
+  if (error) throw error;
+  return (data ?? []) as OrderQueueRow[];
+}
+
+export type OrderQueueSortKey = 'order' | 'customer' | 'channel' | 'stage' | 'dispatch' | 'amount' | 'lead';
+export interface OrderQueueSort {
+  key: OrderQueueSortKey;
+  dir: 'asc' | 'desc';
+}
+export interface OrderQueuePage {
+  rows: OrderQueueRow[];
+  /** orders of the whole filter (every page) */
+  total: number;
+}
+
+const queueArgs = (country: string, f: OrderQueueFilters) => {
   const q = f.q.trim();
-  const { data, error } = await rpc('orders_queue', {
+  return {
     p_country: country,
     // a search looks in every stage: the advisor is usually looking for one order
     p_stage: q ? 'all' : f.stage === 'pending' ? null : f.stage,
     p_brand: f.brand,
     p_channel: f.channel,
     p_q: q || null,
+  };
+};
+
+/**
+ * One page of the queue, sorted on the server (0583) so sorting and paging agree. `sort` null keeps the queue order
+ * (urgent first, oldest first). `total` comes from the server; it is 0 when the page is past the end.
+ */
+export async function fetchOrderQueuePage(
+  country: string,
+  f: OrderQueueFilters,
+  sort: OrderQueueSort | null,
+  offset: number,
+  limit: number,
+): Promise<OrderQueuePage> {
+  const { data, error } = await rpc('orders_queue_page', {
+    ...queueArgs(country, f),
+    p_sort: sort?.key ?? null,
+    p_dir: sort?.dir ?? 'asc',
+    p_offset: offset,
     p_limit: limit,
   });
   if (error) throw error;
-  return (data ?? []) as OrderQueueRow[];
+  const rows = (data ?? []) as Array<OrderQueueRow & { total_count: number | string }>;
+  return { rows, total: rows.length ? Number(rows[0].total_count) : 0 };
 }
 
-/** Every row of the current filter for the Excel export (PostgREST pages of 1,000; the function sorts by key last). */
-export async function fetchOrderQueueAll(country: string, f: OrderQueueFilters, onProgress?: (n: number) => void): Promise<OrderQueueRow[]> {
-  const q = f.q.trim();
+/** Every row of the current filter for the Excel export: pages of 1,000 of orders_queue_page, up to 20,000. */
+export async function fetchOrderQueueAll(
+  country: string,
+  f: OrderQueueFilters,
+  onProgress?: (n: number) => void,
+  sort: OrderQueueSort | null = null,
+): Promise<OrderQueueRow[]> {
   const out: OrderQueueRow[] = [];
   const page = 1000;
   for (let from = 0; from < 20000; from += page) {
-    const { data, error } = await rpc('orders_queue', {
-      p_country: country,
-      p_stage: q ? 'all' : f.stage === 'pending' ? null : f.stage,
-      p_brand: f.brand,
-      p_channel: f.channel,
-      p_q: q || null,
-      p_limit: 20000,
-    }).range(from, from + page - 1);
-    if (error) throw error;
-    const rows = (data ?? []) as OrderQueueRow[];
+    const { rows, total } = await fetchOrderQueuePage(country, f, sort, from, page);
     out.push(...rows);
     onProgress?.(out.length);
-    if (rows.length < page) break;
+    if (rows.length < page || out.length >= total) break;
   }
   return out;
 }

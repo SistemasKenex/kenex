@@ -15,7 +15,8 @@ import { StockAlert } from './StockAlert';
 import { TopProducts } from './TopProducts';
 import { OrderRequests } from '../almacen/OrderRequests';
 import { ResolveMissingModal, ResolvedMissingPanel } from './ResolveMissing';
-import { BrandTag, Empty, ErrorState, Loading, SortTh, useToast, type SortDir } from '../ui';
+import { BrandTag, Empty, ErrorState, Loading, Pager, SortTh, useToast, type SortDir } from '../ui';
+import { PAGE_SIZES, usePageSize } from '@/lib/pageSizePref';
 import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { useSession } from '@/lib/session';
 import { useAsync, useDebounced, useNow } from '@/lib/hooks';
@@ -23,13 +24,14 @@ import { useRealtime } from '@/lib/realtime';
 import { dateTime, fmt, minutesSince, money, waitTxt } from '@/lib/format';
 import {
   fetchOrderDetail,
-  fetchOrderQueue,
   fetchOrderQueueAll,
   fetchOrderQueueMeta,
+  fetchOrderQueuePage,
   fetchOrderSummary,
   type OrderDetail,
   type OrderLookup,
   type OrderQueueRow,
+  type OrderQueueSortKey,
   type OrderStage,
   type OrderStageFilter,
 } from '@/lib/data/orders';
@@ -158,18 +160,6 @@ const ageClass = (m: number) => (m < 1440 ? '' : m < 2880 ? 'warn' : 'bad');
 const orderTitle = (r: Pick<OrderQueueRow, 'odoo_name' | 'client_ref' | 'cashea_order_id'>) =>
   r.client_ref ?? r.odoo_name ?? (r.cashea_order_id ? `Cashea ${r.cashea_order_id}` : '—');
 
-type OrderSortKey = 'order' | 'customer' | 'channel' | 'stage' | 'dispatch' | 'amount' | 'lead';
-const cmpText = (a: string | null | undefined, b: string | null | undefined, dir: SortDir) => {
-  const x = (a ?? '').trim();
-  const y = (b ?? '').trim();
-  if (!x || !y) return !x && !y ? 0 : !x ? 1 : -1;
-  return (dir === 'asc' ? 1 : -1) * x.localeCompare(y, 'es', { numeric: true, sensitivity: 'base' });
-};
-const cmpNum = (a: number | null | undefined, b: number | null | undefined, dir: SortDir) => {
-  if (a == null || b == null || Number.isNaN(a) || Number.isNaN(b)) return a == null && b == null ? 0 : a == null ? 1 : -1;
-  return dir === 'asc' ? a - b : b - a;
-};
-
 export function PedidosView() {
   const s = useSession();
   const now = useNow(60_000);
@@ -188,8 +178,8 @@ export function PedidosView() {
   const [productModal, setProductModal] = useState<SelectedProductModalInfo | null>(null);
   const [infoCard, setInfoCard] = useState<KpiCardId | null>(null);
   // Por defecto: columna Etapa en descendente (las más antiguas en días primero)
-  const [sort, setSort] = useState<{ key: OrderSortKey; dir: SortDir }>({ key: 'stage', dir: 'desc' });
-  const onSort = (k: OrderSortKey) =>
+  const [sort, setSort] = useState<{ key: OrderQueueSortKey; dir: SortDir }>({ key: 'stage', dir: 'desc' });
+  const onSort = (k: OrderQueueSortKey) =>
     setSort((prev) => (prev.key === k ? { key: k, dir: prev.dir === 'asc' ? 'desc' : 'asc' } : { key: k, dir: k === 'stage' || k === 'amount' ? 'desc' : 'asc' }));
   // 9-dic: customers of an order without a conversation → new lead with a template (Inbox «Nuevo lead» flow)
   const [writeTo, setWriteTo] = useState<OrderQueueRow | null>(null);
@@ -214,7 +204,29 @@ export function PedidosView() {
   const canResolve = s.can('pedidos', 'resolve');
   const brand = s.brand === 'all' ? null : s.brand;
 
-  const list = useAsync(() => fetchOrderQueue(s.country, { stage, brand, channel: channel || null, q: dq }), [s.country, stage, brand, channel, dq], []);
+  // 16-dic (PEN-15783): real pages sorted on the server, so every order of a tab can be reached (it used to cut at 300)
+  const [pageSize, setPageSize] = usePageSize('pedidos', s.userId ?? null, PAGE_SIZES);
+  const [page, setPage] = useState(0);
+  const pageKey = [s.country, stage, brand, channel, dq, sort.key, sort.dir, pageSize].join('|');
+  const [pageFor, setPageFor] = useState(pageKey);
+  if (pageFor !== pageKey) {
+    // a new filter, search, order or page size starts again at page 1
+    setPageFor(pageKey);
+    setPage(0);
+  }
+  const shownPage = pageFor === pageKey ? page : 0;
+  const list = useAsync(
+    () => fetchOrderQueuePage(s.country, { stage, brand, channel: channel || null, q: dq }, sort, shownPage * pageSize, pageSize),
+    [s.country, stage, brand, channel, dq, sort.key, sort.dir, shownPage, pageSize],
+    { rows: [], total: 0 },
+  );
+  const total = list.data?.total ?? 0;
+  const tableRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tableRef.current?.scrollTo({ top: 0 });
+  }, [shownPage]);
+  // the queue shrank under the current page (orders left the tab while it refreshed): back to page 1
+  if (!list.loading && !list.error && shownPage > 0 && list.data && !list.data.rows.length) setPage(0);
   const summary = useAsync(() => fetchOrderSummary(s.country, brand, channel || null), [s.country, brand, channel], []);
   const meta = useAsync(() => fetchOrderQueueMeta(s.country), [s.country], null);
 
@@ -247,32 +259,14 @@ export function PedidosView() {
   const yucasAge = yucasCount?.oldest ? minutesSince(yucasCount.oldest, now) : 0;
   const yucasAlmCount = counts.get('yucas_almacen');
   const yucasAlmAge = yucasAlmCount?.oldest ? minutesSince(yucasAlmCount.oldest, now) : 0;
-  const rows = useMemo(() => {
-    const out = [...(list.data ?? [])];
-    const ageMs = (iso: string | null | undefined) => {
-      const t = iso ? Date.parse(iso) : NaN;
-      return Number.isNaN(t) ? null : -t; // larger = older (more days in stage)
-    };
-    out.sort((a, b) => {
-      let c = 0;
-      if (sort.key === 'order') c = cmpText(orderTitle(a), orderTitle(b), sort.dir);
-      else if (sort.key === 'customer') c = cmpText(a.customer_name, b.customer_name, sort.dir);
-      else if (sort.key === 'channel') c = cmpText(`${CHANNEL_LABEL[a.channel] ?? a.channel} ${a.brand ?? ''}`, `${CHANNEL_LABEL[b.channel] ?? b.channel} ${b.brand ?? ''}`, sort.dir);
-      else if (sort.key === 'stage') c = cmpNum(ageMs(a.stage_since), ageMs(b.stage_since), sort.dir) || cmpText(STAGE_LABEL[a.stage], STAGE_LABEL[b.stage], sort.dir);
-      else if (sort.key === 'dispatch') c = cmpText([a.agency, a.tracking_status, a.dispatch_name].filter(Boolean).join(' '), [b.agency, b.tracking_status, b.dispatch_name].filter(Boolean).join(' '), sort.dir);
-      else if (sort.key === 'amount') c = cmpNum(a.amount != null ? Number(a.amount) : null, b.amount != null ? Number(b.amount) : null, sort.dir);
-      else if (sort.key === 'lead') c = cmpNum(a.conversation_number, b.conversation_number, sort.dir);
-      return c || cmpNum(ageMs(a.stage_since), ageMs(b.stage_since), 'desc') || a.key.localeCompare(b.key);
-    });
-    return out;
-  }, [list.data, sort]);
+  const rows = list.data?.rows ?? [];
   const toast = useToast();
   const [exporting, setExporting] = useState<number | null>(null);
   const exportXlsx = async () => {
     if (exporting != null) return;
     setExporting(0);
     try {
-      const all = await fetchOrderQueueAll(s.country, { stage, brand, channel: channel || null, q: dq }, setExporting);
+      const all = await fetchOrderQueueAll(s.country, { stage, brand, channel: channel || null, q: dq }, setExporting, sort);
       const tab = dq ? 'busqueda' : (TABS.find((t) => t.key === stage)?.label ?? stage);
       downloadBlob(buildXlsx([ordersSheet(all)]), `kenex-pedidos-${s.country}-${slug(tab)}${brand ? `-${brand}` : ''}${channel ? `-${channel}` : ''}-${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast(`Listo: ${fmt(all.length)} pedidos en Excel`);
@@ -531,14 +525,14 @@ export function PedidosView() {
         />
       ) : null}
       {list.error ? <ErrorState error={`No se pudo cargar la cola: ${list.error}`} onRetry={list.reload} /> : null}
-      {list.loading && !list.data?.length ? <Loading /> : null}
+      {list.loading && !rows.length ? <Loading /> : null}
       {!list.loading && !list.error && !rows.length ? (
         <Empty icon="truck" title={dq ? 'Ningún pedido coincide' : 'No hay pedidos en esta etapa'}>
           {dq ? 'Prueba con el número de Odoo (S…), el de la tienda (SCU…/SCA…), el de Cashea, la cédula o el teléfono.' : null}
         </Empty>
       ) : null}
       {rows.length ? (
-        <div className="card oq-table">
+        <div className={`card oq-table ${list.loading ? 'busy' : ''}`} aria-busy={list.loading} ref={tableRef}>
           <table className="t">
             <thead>
               <tr>
@@ -635,8 +629,10 @@ export function PedidosView() {
               })}
             </tbody>
           </table>
-          {rows.length >= 300 ? <p className="faint oq-note">Se muestran los 300 más antiguos. Filtra por canal o busca para ver otros.</p> : null}
         </div>
+      ) : null}
+      {total ? (
+        <Pager page={shownPage} pageSize={pageSize} total={total} onPage={setPage} onPageSize={setPageSize} sizes={PAGE_SIZES} noun="pedidos" loading={list.loading} />
       ) : null}
       {!dq && stage === 'missing' ? (
         <ResolvedMissingPanel
@@ -658,7 +654,7 @@ export function PedidosView() {
           onClose={() => setProductModal(null)}
           onFilterInTable={(sku) => setQ(sku)}
           onPickOrder={(hit) => {
-            const match = (list.data ?? []).find((x) => x.key === hit.key);
+            const match = rows.find((x) => x.key === hit.key);
             setProductModal(null);
             if (match) setOpen(match);
             else setQ(hit.client_ref ?? hit.odoo_name ?? String(hit.cashea_order_id ?? ''));

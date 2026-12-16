@@ -2076,3 +2076,14 @@ div.rq-in{cursor:default}
 .auto-t table.t td{height:auto;padding-top:9px;padding-bottom:9px}
 /* 0565: Analítica → Asesores → Atención por día: celdas con dos líneas */
 table.t.an-days td{height:auto;padding-top:6px;padding-bottom:6px}
+
+/* Pager (16-dic, PEN-15783): footer of paged lists — Pedidos, Almacén */
+/* right padding: the assistant button (.asis-fab, 52 px at 20 px from the corner) floats over the end of the row */
+.pager{display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;padding:10px 72px 10px 2px;font-size:13px;color:var(--text-2)}
+.pager-range b{color:var(--text);font-weight:600}
+.pager-nav{display:flex;align-items:center;gap:8px;margin-left:auto}
+.pager-pos{white-space:nowrap}
+.pager-prev{transform:scaleX(-1)}
+.pager-size{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.pager-size select{height:32px}
+.oq .oq-table.busy tbody{opacity:.55;transition:opacity .12s}

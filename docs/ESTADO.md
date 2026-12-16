@@ -10,6 +10,15 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 16-dic: paginación real en Pedidos (0583, PEN-15783)
+
+Pedro (16-dic): «creo mejor paginacion». «Más de 7 días» tenía 708 pedidos y solo se veían los 300 más antiguos (tope fijo).
+- **0583** (aplicada con `supa_sql.py`): `orders_queue_page(país, etapa, marca, canal, búsqueda, orden, dirección, offset, tamaño)` devuelve la página ya ordenada y `total_count` del filtro. El orden de las columnas (Pedido, Cliente, Canal, Etapa, Despacho, Monto, Lead) se hace en el servidor. `orders_queue` (TV Almacén, Excel viejo, búsqueda de Entrega local) queda como envoltorio con la misma firma, columnas y orden: **para cambiar una regla de etapa editar `orders_queue_page`, no copiar el cuerpo de 0581**. «Yuca» y la conversación se calculan solo para las filas de la página (`app.order_queue_conversation`, no expuesta).
+- Pantalla: `Pager` en `components/ui.tsx` («Mostrando 1–100 de 708 pedidos», Anterior/Siguiente, «Por página» 50/100/200; 100 por defecto, recordado por usuario con `lib/pageSizePref.ts`). Cambiar pestaña, marca, canal, búsqueda, orden o tamaño vuelve a la página 1. El Excel pide páginas de 1.000 de `orders_queue_page` en el orden de la pantalla (tope 20.000).
+- Tiempos (prod, 16-dic): página de «Más de 7 días» ~0,1 s; «Enviados» ~0,15–0,3 s; ordenar por Lead en «Enviados» ~2,7 s (lee la conversación de cada fila del filtro). Búsqueda «maria»: 1.450 resultados (antes cortaba en 300).
+- Prueba: `scripts/sql_test.sh supabase/tests/0583_pedidos_paginacion_test.sql`.
+- **Pendiente (no hecho):** Almacén → Solicitudes (`fetchWarehouseRequests`) corta en 300 y hoy tiene 291 en total; clasifica y cuenta por categoría en el navegador, así que paginarla requiere mover esa clasificación al servidor.
+
 ### 15-dic, tarde: Instagram con app propia «Kenex Inbox» — App Review PENDIENTE (Gabriel: «queda en pendiente, lo hacemos después»)
 
 **Hecho y en producción (dd86086):**

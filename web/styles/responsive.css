@@ -748,3 +748,13 @@ svg.i.flip-x {
     display: none;
   }
 }
+
+/* Pager on phones: the range on top, big previous / next buttons, page size below (PEN-15783) */
+@media (max-width: 767px) {
+  .pager { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 2px 76px; }
+  .pager-range { text-align: center; }
+  .pager-nav { margin-left: 0; justify-content: space-between; }
+  .pager-nav .btn { min-height: 40px; flex: 1; justify-content: center; }
+  .pager-pos { padding: 0 6px; }
+  .pager-size { justify-content: center; }
+}
