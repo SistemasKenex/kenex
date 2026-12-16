@@ -7,11 +7,14 @@
 -- Solo aditiva: misma firma y mismas columnas de orders_queue; nada de datos cambia.
 begin;
 
--- the conversation of an order (same rule as the lateral join of 0581): linked by Odoo id, by reference, or by phone
-create or replace function app.order_queue_conversation(p_country text, p_odoo_id integer, p_odoo_name text, p_client_ref text,
-                                                        p_cashea_order_id bigint, p_phone_e164 text)
-returns uuid language sql stable set search_path = '' as $$
-  select c.id
+-- the conversation of an order (same rule as the lateral join of 0581): linked by Odoo id, by reference, or by phone.
+-- A set-returning SQL function without SET/SECURITY DEFINER so Postgres inlines it as the old lateral join (every name
+-- is schema-qualified, so the caller's search_path does not matter).
+drop function if exists app.order_queue_conversation(text, integer, text, text, bigint, text);
+create function app.order_queue_conversation(p_country text, p_odoo_id integer, p_odoo_name text, p_client_ref text,
+                                             p_cashea_order_id bigint, p_phone_e164 text)
+returns table(id uuid, number bigint, status text, assignee_user_id uuid) language sql stable as $$
+  select c.id, c.number::bigint, c.status::text, c.assignee_user_id
     from public.conversations c
    where c.id in (
            select co.conversation_id from public.conversation_orders co where co.odoo_order_id = p_odoo_id
@@ -127,8 +130,7 @@ begin
              when 'stage' then -extract(epoch from f.stage_since)
              when 'amount' then f.amount
              -- only computed when sorting by «Lead»: it reads the conversations of every row of the filter
-             when 'lead' then (select c.number from public.conversations c
-                                where c.id = app.order_queue_conversation(f.country, f.odoo_id, f.odoo_name, f.client_ref, f.cashea_order_id, f.phone_e164))
+             when 'lead' then (select cv.number from app.order_queue_conversation(f.country, f.odoo_id, f.odoo_name, f.client_ref, f.cashea_order_id, f.phone_e164) cv)
            end)::numeric as sk_num
       from f
   ),
@@ -150,7 +152,7 @@ begin
          o.odoo_state, o.stage, o.stage_since, o.dispatch_name, o.tracking_status, o.shipped, o.paid,
          o.agency, o.tracking_code, o.urgent, o.delivery_address, o.label_at, o.followups,
          o.shop_financial_status, o.shop_gateways,
-         cv.id, cv.number::bigint, cv.status, pr.full_name, o.synced_at,
+         cv.id, cv.number, cv.status, pr.full_name, o.synced_at,
          nt.status, coalesce(nt.sent_at, nt.created_at), nt.variables->>'3', nt.conversation_id, nt.replied_at is not null,
          y.is_yuca,
          case when y.is_yuca and o.stage = 'draft' and o.stock_avail is null then 'Stock insuficiente' else o.stock_avail end,
@@ -163,8 +165,7 @@ begin
     cross join n
     -- «Yuca» only for the rows of the page (it reads the reserved stock of each order)
     cross join lateral (select public.order_is_yuca(qx) as is_yuca from public.order_queue qx where qx.key = o.key) y
-    left join public.conversations cv
-      on cv.id = app.order_queue_conversation(o.country, o.odoo_id, o.odoo_name, o.client_ref, o.cashea_order_id, o.phone_e164)
+    left join lateral app.order_queue_conversation(o.country, o.odoo_id, o.odoo_name, o.client_ref, o.cashea_order_id, o.phone_e164) cv on true
     left join public.profiles pr on pr.id = cv.assignee_user_id
     left join public.order_notifications nt on nt.order_key = o.key
    order by (v_sort is null and o.urgent) desc,
