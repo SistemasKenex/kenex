@@ -307,6 +307,19 @@ export async function fetchTopProducts(country: string, days: number, brand: str
   if (error) throw error;
   return data as TopProducts;
 }
+/** Sales of a period per channel (Odoo origin: Cashea, Shopify…) and brand, in US$ (0584, PEN-15791). days 0 = today. */
+export interface SalesByChannel {
+  days: number;
+  since: string;
+  rate_missing: number;
+  rows: Array<{ family: string; brand: string | null; n: number; usd: number }>;
+}
+export async function fetchSalesByChannel(country: string, days: number, brand: string | null): Promise<SalesByChannel> {
+  const { data, error } = await rpc('orders_sales_by_channel', { p_country: country, p_days: days, p_brand: brand });
+  if (error) throw error;
+  const d = data as SalesByChannel;
+  return { ...d, rows: d.rows.map((r) => ({ ...r, n: Number(r.n), usd: Number(r.usd) })) };
+}
 export async function fetchStockAlerts(country: string, brand: string | null): Promise<StockAlerts> {
   const { data, error } = await rpc('orders_stock_alerts', { p_country: country, p_brand: brand });
   if (error) throw error;

@@ -13,6 +13,7 @@ import { OrderProductsPanel } from './OrderProducts';
 import { ProductOrdersModal, type SelectedProductModalInfo } from './ProductOrdersModal';
 import { StockAlert } from './StockAlert';
 import { TopProducts } from './TopProducts';
+import { SalesByChannel } from './SalesByChannel';
 import { OrderRequests } from '../almacen/OrderRequests';
 import { ResolveMissingModal, ResolvedMissingPanel } from './ResolveMissing';
 import { BrandTag, Empty, ErrorState, Loading, Pager, SortTh, useToast, type SortDir } from '../ui';
@@ -348,6 +349,7 @@ export function PedidosView() {
         }}
         onSelectProduct={(p) => setProductModal(p)}
       />
+      <SalesByChannel country={s.country} brand={brand} />
       <TopProducts country={s.country} brand={brand} />
       <div className="oq-kpis grouped" role="group" aria-label="Etapas de la cola">
         <div
