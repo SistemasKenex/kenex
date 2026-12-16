@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { PREVIEW_WITHOUT_SUPABASE } from './env';
 import { errMsg } from './format';
+import { appendById } from './inboxList';
 
 export interface AsyncState<T> {
   data: T | null;
@@ -113,7 +114,7 @@ export function useKeyset<T, C>(fetchPage: (cursor: C | null) => Promise<Page<T,
       .current(cursor)
       .then((p) => {
         if (my !== gen.current) return;
-        setItemsState((x) => [...x, ...p.rows]);
+        setItemsState((x) => appendById(x, p.rows));
         setCursor(p.next);
         setHasMore(p.next !== null);
       })

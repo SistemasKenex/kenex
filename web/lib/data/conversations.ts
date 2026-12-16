@@ -44,7 +44,8 @@ export interface ConvCursor {
   id: string;
 }
 
-export const ACTIVE_STATUSES: ConversationStatus[] = ['open', 'pending'];
+import { ACTIVE_STATUSES } from '../inboxList';
+export { ACTIVE_STATUSES };
 const PAGE = 30;
 const CONV_SELECT = '*, contact:contacts(id, name, phone_e164)';
 

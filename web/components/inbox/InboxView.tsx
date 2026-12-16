@@ -17,7 +17,6 @@ import { useMessageBroadcast, useRealtime } from '@/lib/realtime';
 import { supabase } from '@/lib/supabase/client';
 import { fetchAdvisors, useNames } from '@/lib/data/profiles';
 import {
-  ACTIVE_STATUSES,
   fetchConversation,
   fetchConversations,
   fetchInboxCounts,
@@ -31,28 +30,11 @@ import { globalSearch } from '@/lib/data/admin';
 import { fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { CHANNEL_LABEL, VERTICAL_CLASS, VERTICAL_LABEL, aiCovering, awaitingAdvisor, contactLabel, conversationPreview, intentLabel } from '@/lib/labels';
 import { CHANNEL_KINDS, VERTICALS, type ChannelKind, type ConversationListItem, type Vertical } from '@/lib/types';
+import { byRecent, isOlderRow, matchesInboxFilters as matches, mergeInboxRow, reconcileInboxRows } from '@/lib/inboxList';
 
-function matches(c: ConversationListItem, f: InboxFilters): boolean {
-  if (c.country !== f.country) return false;
-  if (f.brand !== 'all' && c.brand !== f.brand) return false;
-  if (f.status === 'active' && !ACTIVE_STATUSES.includes(c.status)) return false;
-  if (f.status !== 'active' && f.status !== 'any' && c.status !== f.status) return false;
-  if (f.channel && c.channel_kind !== f.channel) return false;
-  if (f.vertical && c.vertical !== f.vertical) return false;
-  if (f.label && !(c.labels ?? []).includes(f.label)) return false;
-  if (f.stageId && c.stage_id !== f.stageId) return false;
-  if (f.ids && !f.ids.includes(c.id)) return false;
-  if (f.assignee && c.assignee_user_id !== f.assignee) return false;
-  if (f.tab === 'mine' && c.assignee_user_id !== f.userId) return false;
-  if (f.tab === 'unassigned' && (c.assignee_user_id || c.handled_by !== 'human')) return false;
-  if (f.tab === 'ai' && c.handled_by !== 'ai') return false;
-  if (f.tab === 'waiting' && !awaitingAdvisor(c)) return false;
-  if (f.tab === 'todo' && (c.assignee_user_id !== f.userId || !awaitingAdvisor(c))) return false;
-  if (f.tab === 'replied' && (c.assignee_user_id !== f.userId || awaitingAdvisor(c))) return false;
-  return true;
-}
-const byRecent = (a: ConversationListItem, b: ConversationListItem) =>
-  (b.last_message_at ?? '').localeCompare(a.last_message_at ?? '') || b.id.localeCompare(a.id);
+// What the list shows and filters on (no summary/contact: the row keeps them); `updated_at` orders concurrent copies.
+const RECHECK_COLUMNS =
+  'id, country, brand, status, channel_kind, vertical, labels, stage_id, assignee_user_id, handled_by, ai_paused, human_replied_at, intent, last_message_at, last_message_preview, last_message_author_type, last_message_kind, last_message_direction, last_inbound_at, updated_at';
 
 function StageChip({ conv, stages }: { conv: ConversationListItem; stages: StageWithPipeline[] }) {
   if (!conv.vertical || !conv.stage_id) return null;
@@ -234,15 +216,14 @@ export function InboxView() {
     if (!sel && list.items.length) setSel(list.items[0].id);
   }, [sel, list.items]);
 
+  // Async callers (timers, fetches, realtime) always read the filters on screen now, not the ones of the render that
+  // scheduled them (PEN-15792).
+  const filtersRef = useRef(filters);
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
   const mergeRow = (row: ConversationListItem) => {
-    list.setItems((items) => {
-      const i = items.findIndex((x) => x.id === row.id);
-      const merged = i >= 0 ? { ...items[i], ...row, contact: row.contact ?? items[i].contact } : { ...row, contact: row.contact ?? null };
-      const keep = matches(merged, filters);
-      let next = i >= 0 ? items.filter((x) => x.id !== row.id) : items.slice();
-      if (keep) next = [...next, merged].sort(byRecent);
-      return next;
-    });
+    list.setItems((items) => mergeInboxRow(items, row, filtersRef.current));
     setSelConv((c) => (c && c.id === row.id ? { ...c, ...row, contact: row.contact ?? c.contact } : c));
     reloadCounts();
   };
@@ -303,20 +284,10 @@ export function InboxView() {
   };
   useEffect(() => {
     const timers = refetchTimers.current;
-    const onVis = () => {
-      if (!document.hidden && staleWhileHidden.current) {
-        staleWhileHidden.current = false;
-        list.reload();
-        counts.reload();
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
     return () => {
-      document.removeEventListener('visibilitychange', onVis);
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- list/counts handles are stable
   }, []);
 
   // Realtime on conversations of this country (status, assignment, stage, preview).
@@ -335,7 +306,7 @@ export function InboxView() {
       const existing = itemsRef.current.find((x) => x.id === row.id);
       mergeRow(row);
       // Postgres Changes omits joined contact: only fetch contact once when a brand-new row matches the current view.
-      if (!existing && row.contact_id && matches(row, filters)) scheduleRowFetch(row.id, 300);
+      if (!existing && row.contact_id && matches(row, filtersRef.current)) scheduleRowFetch(row.id, 300);
     },
     s.status === 'ready',
   );
@@ -371,32 +342,82 @@ export function InboxView() {
   const live = rt === 'live' && (rtList === 'live' || !listTopics.length);
   const rtErr = rt === 'error' || rtList === 'error';
 
-  // Advisors (Gabriel, 9-dic): a conversation a supervisor took away from another screen never sends this person its
-  // UPDATE (RLS). Every 30 s re-read the rows on screen and drop the ones that left this view or are no longer visible.
+  // Every 30 s re-read the rows on screen: update what changed and drop the ones that left this view or are no longer
+  // visible. Advisors (Gabriel, 9-dic): a conversation a supervisor took away never sends them its UPDATE (RLS).
+  // Everyone (PEN-15792): realtime does not replay changes missed while the connection was down (laptop asleep, network
+  // drop), so without this the «Asesor» filter showed other advisors' chats and rows kept an old advisor.
   useEffect(() => {
-    if (s.canSupervise || s.status !== 'ready') return;
+    if (s.status !== 'ready') return;
     const t = setInterval(async () => {
       if (document.hidden) return;
       const ids = itemsRef.current.slice(0, 200).map((x) => x.id);
       if (!ids.length) return;
-      const { data, error } = await supabase().from('conversations').select('id, assignee_user_id, status, brand, handled_by').in('id', ids);
+      const { data, error } = await supabase().from('conversations').select(RECHECK_COLUMNS).in('id', ids);
       if (error || !data) return;
-      const fresh = new Map(data.map((r) => [r.id as string, r]));
-      const gone = new Set(
-        itemsRef.current.filter((x) => ids.includes(x.id) && (!fresh.has(x.id) || !matches({ ...x, ...(fresh.get(x.id) as Partial<ConversationListItem>) }, filters))).map((x) => x.id),
-      );
-      if (!gone.size) return;
-      list.setItems((items) => items.filter((x) => !gone.has(x.id)));
-      setSel((cur) => (cur && gone.has(cur) ? null : cur));
-      setSelConv((c) => (c && gone.has(c.id) ? null : c));
-      counts.reload();
+      const fresh = new Map((data as unknown as Partial<ConversationListItem>[]).map((r) => [r.id as string, r]));
+      const { invisible, changed } = reconcileInboxRows(itemsRef.current, ids, fresh, filtersRef.current);
+      if (changed) list.setItems((items) => reconcileInboxRows(items, ids, fresh, filtersRef.current).items);
+      setSelConv((c) => {
+        const r = c ? fresh.get(c.id) : undefined;
+        return c && r && r.updated_at !== c.updated_at && !isOlderRow(r, c) ? { ...c, ...r, contact: c.contact } : c;
+      });
+      if (invisible.size) {
+        setSel((cur) => (cur && invisible.has(cur) ? null : cur));
+        setSelConv((c) => (c && invisible.has(c.id) ? null : c));
+      }
+      if (changed) counts.reload();
     }, 30000);
     return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- list/counts are stable handles; filters decide the view
-  }, [s.canSupervise, s.status, filters]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- list/counts are stable handles; filtersRef has the view
+  }, [s.status]);
+
+  // Back from sleep, offline or a long time in another tab: realtime missed whatever happened meanwhile, so read the
+  // list and the counters again (PEN-15792).
+  const hiddenAt = useRef<number | null>(null);
+  const wasLive = useRef(false);
+  const everLive = useRef(false);
+  const resync = () => {
+    list.reload();
+    counts.reload();
+  };
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) {
+        hiddenAt.current = Date.now();
+        return;
+      }
+      // a list update skipped while hidden, or a long absence (realtime may have dropped meanwhile)
+      const away = hiddenAt.current ? Date.now() - hiddenAt.current : 0;
+      hiddenAt.current = null;
+      if (staleWhileHidden.current || away > 60000) {
+        staleWhileHidden.current = false;
+        resync();
+      }
+    };
+    window.addEventListener('online', resync);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('online', resync);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- list/counts handles are stable
+  }, []);
+  useEffect(() => {
+    // live again after a drop (not the first subscription): catch up
+    if (live && !wasLive.current) {
+      if (everLive.current) resync();
+      everLive.current = true;
+    }
+    wasLive.current = live;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on connection changes
+  }, [live]);
 
   const selectConv = (id: string) => {
     setSel(id);
+    // the row may be older than the open chat: refresh it so the list and the thread show the same advisor (PEN-15792)
+    fetchConversation(id)
+      .then((row) => row && mergeRow(row))
+      .catch(() => undefined);
     setMOpen(true);
     setSheet(false);
     const u = new URL(window.location.href);
