@@ -23,6 +23,7 @@ import { useSession } from '@/lib/session';
 import { useAsync, useDebounced, useNow } from '@/lib/hooks';
 import { useRealtime } from '@/lib/realtime';
 import { dateTime, fmt, minutesSince, money, waitTxt } from '@/lib/format';
+import { isClosedInSearch, searchEmpty, searchNote, searchStage, searchToggleLabel, type OrderSearchScope } from '@/lib/orderSearch';
 import {
   fetchOrderDetail,
   fetchOrderQueueAll,
@@ -168,12 +169,22 @@ export function PedidosView() {
   const [channel, setChannel] = useState<string>('');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 350);
-  // ⌘K opens /pedidos?q=<order>: the search box takes it (also when already on this page)
+  // 17-dic (PEN-15802): a search stays in the open tab; «Todas las etapas» is chosen (a cancelled order found in every
+  // stage was read as a pending Yuca). Back to the tab when the box is emptied.
+  const [scope, setScope] = useState<OrderSearchScope>('tab');
+  const search = (v: string, where: OrderSearchScope = scope) => {
+    setQ(v);
+    setScope(v.trim() ? where : 'tab');
+  };
+  // ⌘K opens /pedidos?q=<order>: the search box takes it (also when already on this page) and looks for that order anywhere
   const urlQ = useSearchParams().get('q');
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sync the box with the link that opened the page
-    if (urlQ) setQ(urlQ);
+    if (urlQ) search(urlQ, 'all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the link changes
   }, [urlQ]);
+  const listStage = searchStage(stage, dq, scope);
+  const searchingAll = listStage === 'all';
   const [open, setOpen] = useState<OrderQueueRow | null>(null);
   const [showProducts, setShowProducts] = useState(false);
   const [productModal, setProductModal] = useState<SelectedProductModalInfo | null>(null);
@@ -208,7 +219,7 @@ export function PedidosView() {
   // 16-dic (PEN-15783): real pages sorted on the server, so every order of a tab can be reached (it used to cut at 300)
   const [pageSize, setPageSize] = usePageSize('pedidos', s.userId ?? null, PAGE_SIZES);
   const [page, setPage] = useState(0);
-  const pageKey = [s.country, stage, brand, channel, dq, sort.key, sort.dir, pageSize].join('|');
+  const pageKey = [s.country, listStage, brand, channel, dq, sort.key, sort.dir, pageSize].join('|');
   const [pageFor, setPageFor] = useState(pageKey);
   if (pageFor !== pageKey) {
     // a new filter, search, order or page size starts again at page 1
@@ -217,8 +228,8 @@ export function PedidosView() {
   }
   const shownPage = pageFor === pageKey ? page : 0;
   const list = useAsync(
-    () => fetchOrderQueuePage(s.country, { stage, brand, channel: channel || null, q: dq }, sort, shownPage * pageSize, pageSize),
-    [s.country, stage, brand, channel, dq, sort.key, sort.dir, shownPage, pageSize],
+    () => fetchOrderQueuePage(s.country, { stage: listStage, brand, channel: channel || null, q: dq }, sort, shownPage * pageSize, pageSize),
+    [s.country, listStage, brand, channel, dq, sort.key, sort.dir, shownPage, pageSize],
     { rows: [], total: 0 },
   );
   const total = list.data?.total ?? 0;
@@ -261,14 +272,15 @@ export function PedidosView() {
   const yucasAlmCount = counts.get('yucas_almacen');
   const yucasAlmAge = yucasAlmCount?.oldest ? minutesSince(yucasAlmCount.oldest, now) : 0;
   const rows = list.data?.rows ?? [];
+  const tabLabel = TABS.find((t) => t.key === stage)?.label ?? STAGE_LABEL[stage as OrderStage] ?? String(stage);
   const toast = useToast();
   const [exporting, setExporting] = useState<number | null>(null);
   const exportXlsx = async () => {
     if (exporting != null) return;
     setExporting(0);
     try {
-      const all = await fetchOrderQueueAll(s.country, { stage, brand, channel: channel || null, q: dq }, setExporting, sort);
-      const tab = dq ? 'busqueda' : (TABS.find((t) => t.key === stage)?.label ?? stage);
+      const all = await fetchOrderQueueAll(s.country, { stage: listStage, brand, channel: channel || null, q: dq }, setExporting, sort);
+      const tab = searchingAll ? 'busqueda' : dq ? `${tabLabel} busqueda` : tabLabel;
       downloadBlob(buildXlsx([ordersSheet(all)]), `kenex-pedidos-${s.country}-${slug(tab)}${brand ? `-${brand}` : ''}${channel ? `-${channel}` : ''}-${new Date().toISOString().slice(0, 10)}.xlsx`);
       toast(`Listo: ${fmt(all.length)} pedidos en Excel`);
     } catch (e) {
@@ -505,15 +517,22 @@ export function PedidosView() {
         </button>
         <label className="oq-search">
           <Icon name="search" size="sm" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, Cashea, cédula, teléfono, guía, nombre o producto" aria-label="Buscar pedido" />
+          <input value={q} onChange={(e) => search(e.target.value)} placeholder={`Buscar en «${tabLabel}»: pedido, Cashea, cédula, teléfono, guía, nombre o producto`} aria-label={`Buscar pedido en «${tabLabel}»`} />
           {q ? (
-            <button className="iconbtn" onClick={() => setQ('')} aria-label="Limpiar búsqueda">
+            <button className="iconbtn" onClick={() => search('')} aria-label="Limpiar búsqueda">
               <Icon name="x" size="xs" />
             </button>
           ) : null}
         </label>
       </div>
-      {dq ? <p className="faint oq-note">Buscando en todas las etapas.</p> : null}
+      {dq && (list.loading || total > 0) ? (
+        <p className="oq-note oq-scope" role="status">
+          <span className={scope === 'all' ? '' : 'faint'}>{searchNote(dq, scope, tabLabel, list.loading ? null : total)}</span>
+          <button type="button" className="btn xs" onClick={() => setScope(scope === 'all' ? 'tab' : 'all')}>
+            {searchToggleLabel(scope, tabLabel)}
+          </button>
+        </p>
+      ) : null}
       {!dq && stage === 'yucas' ? <p className="faint oq-note">{STAGE_HINT.yucas}</p> : null}
       {!dq && stage === 'yucas_almacen' ? <p className="faint oq-note">{STAGE_HINT.yucas_almacen}</p> : null}
       {!dq && stage === 'stale' ? <p className="faint oq-note">{STAGE_HINT.stale}</p> : null}
@@ -521,17 +540,32 @@ export function PedidosView() {
       {showProducts ? (
         <OrderProductsPanel
           country={s.country}
-          filters={{ stage, brand, channel: channel || null, q: dq }}
-          label={dq ? 'búsqueda' : (TABS.find((t) => t.key === stage)?.label ?? STAGE_LABEL[stage as keyof typeof STAGE_LABEL] ?? String(stage))}
+          filters={{ stage: listStage, brand, channel: channel || null, q: dq }}
+          label={searchingAll ? 'búsqueda en todas las etapas' : dq ? `búsqueda en ${tabLabel}` : tabLabel}
           onSelectProduct={(p) => setProductModal(p)}
         />
       ) : null}
       {list.error ? <ErrorState error={`No se pudo cargar la cola: ${list.error}`} onRetry={list.reload} /> : null}
       {list.loading && !rows.length ? <Loading /> : null}
       {!list.loading && !list.error && !rows.length ? (
-        <Empty icon="truck" title={dq ? 'Ningún pedido coincide' : 'No hay pedidos en esta etapa'}>
-          {dq ? 'Prueba con el número de Odoo (S…), el de la tienda (SCU…/SCA…), el de Cashea, la cédula o el teléfono.' : null}
-        </Empty>
+        dq ? (
+          <Empty
+            icon="search"
+            title={searchEmpty(dq, searchingAll ? 'all' : 'tab', tabLabel).title}
+            action={
+              searchingAll ? null : (
+                <button type="button" className="btn sm pri" onClick={() => setScope('all')}>
+                  <Icon name="search" size="sm" />
+                  {searchToggleLabel('tab', tabLabel)}
+                </button>
+              )
+            }
+          >
+            {searchEmpty(dq, searchingAll ? 'all' : 'tab', tabLabel).body}
+          </Empty>
+        ) : (
+          <Empty icon="truck" title="No hay pedidos en esta etapa" />
+        )
       ) : null}
       {rows.length ? (
         <div className={`card oq-table ${list.loading ? 'busy' : ''}`} aria-busy={list.loading} ref={tableRef}>
@@ -551,8 +585,9 @@ export function PedidosView() {
               {rows.map((r) => {
                 const m = minutesSince(r.stage_since, now);
                 const pending = PENDING.includes(r.stage) && stage !== 'stale';
+                const closed = isClosedInSearch(r.stage, searchingAll ? 'all' : 'tab');
                 return (
-                  <tr key={r.key} className={open?.key === r.key ? 'on' : ''} onClick={() => setOpen(r)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(r)}>
+                  <tr key={r.key} className={[open?.key === r.key ? 'on' : '', closed ? 'oq-closed' : ''].filter(Boolean).join(' ')} onClick={() => setOpen(r)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(r)}>
                     <td>
                       <div className="oq-ref">
                         {r.urgent ? <span className="pill bad">Urgente</span> : null}
@@ -583,7 +618,10 @@ export function PedidosView() {
                     </td>
                     <td>
                       <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
-                        <span className={`pill ${STAGE_PILL[r.stage]}`}>{STAGE_LABEL[r.stage]}</span>
+                        <span className={`pill ${STAGE_PILL[r.stage]}`} title={closed ? 'Ya no está pendiente: no cuenta en ninguna pestaña de pendientes' : undefined}>
+                          {closed ? <Icon name="x" size="xs" /> : null}
+                          {STAGE_LABEL[r.stage]}
+                        </span>
                         {r.stock_blocked ? (
                           <span className="pill bad" title={`Yuca: sin stock reservado en Odoo (${r.stock_avail ?? 'Sin reserva'})`}>
                             Yuca{r.stock_avail && r.stock_avail !== 'Disponible' ? ` · ${r.stock_avail}` : ''}
@@ -654,12 +692,12 @@ export function PedidosView() {
           channel={channel || null}
           product={productModal}
           onClose={() => setProductModal(null)}
-          onFilterInTable={(sku) => setQ(sku)}
+          onFilterInTable={(sku) => search(sku)}
           onPickOrder={(hit) => {
             const match = rows.find((x) => x.key === hit.key);
             setProductModal(null);
             if (match) setOpen(match);
-            else setQ(hit.client_ref ?? hit.odoo_name ?? String(hit.cashea_order_id ?? ''));
+            else search(hit.client_ref ?? hit.odoo_name ?? String(hit.cashea_order_id ?? ''), 'all');
           }}
         />
       ) : null}

@@ -93,17 +93,14 @@ export interface OrderQueuePage {
   total: number;
 }
 
-const queueArgs = (country: string, f: OrderQueueFilters) => {
-  const q = f.q.trim();
-  return {
-    p_country: country,
-    // a search looks in every stage: the advisor is usually looking for one order
-    p_stage: q ? 'all' : f.stage === 'pending' ? null : f.stage,
-    p_brand: f.brand,
-    p_channel: f.channel,
-    p_q: q || null,
-  };
-};
+// the stage is the one asked for: a search stays in it unless the screen asks for 'all' (PEN-15802, lib/orderSearch)
+const queueArgs = (country: string, f: OrderQueueFilters) => ({
+  p_country: country,
+  p_stage: f.stage === 'pending' ? null : f.stage,
+  p_brand: f.brand,
+  p_channel: f.channel,
+  p_q: f.q.trim() || null,
+});
 
 /**
  * One page of the queue, sorted on the server (0583) so sorting and paging agree. `sort` null keeps the queue order
@@ -273,14 +270,7 @@ export interface OrderProducts {
   items: { p: string; name?: string | null; q: number; n: number; on_hand?: number | null; free?: number | null; forecast?: number | null; total?: number | null }[];
 }
 export async function fetchOrderProducts(country: string, f: OrderQueueFilters): Promise<OrderProducts> {
-  const q = f.q.trim();
-  const { data, error } = await rpc('orders_products', {
-    p_country: country,
-    p_stage: q ? 'all' : f.stage === 'pending' ? null : f.stage,
-    p_brand: f.brand,
-    p_channel: f.channel,
-    p_q: q || null,
-  });
+  const { data, error } = await rpc('orders_products', queueArgs(country, f));
   if (error) throw error;
   return (data ?? { orders: 0, with_lines: 0, items: [] }) as OrderProducts;
 }

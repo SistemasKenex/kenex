@@ -1458,6 +1458,11 @@ a.cv{color:inherit;text-decoration:none}
 .oq .oq-search{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:var(--r-md);padding:0 8px;height:32px;background:var(--surface);flex:1;min-width:240px;max-width:420px}
 .oq .oq-search input{border:0;outline:0;background:transparent;flex:1;font:inherit;min-width:0}
 .oq .oq-note{font-size:12px;margin:6px 0}
+/* where the search looks (PEN-15802): the note and the switch to the other place */
+.oq .oq-scope{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* a cancelled or returned order found in every stage: shown apart so it is not read as pending */
+.oq .oq-table tbody tr.oq-closed td{color:var(--text-2)}
+.oq .oq-table tbody tr.oq-closed .oq-ref b{text-decoration:line-through}
 .oq .oq-table{padding:0;overflow:auto;max-height:calc(100vh - 330px)}
 .oq .oq-table table.t td{height:auto;padding-top:7px;padding-bottom:7px}
 .oq .oq-table tbody tr{cursor:pointer}
