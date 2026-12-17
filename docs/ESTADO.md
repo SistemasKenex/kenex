@@ -57,6 +57,8 @@ Pedro (16-dic): «creo mejor paginacion». «Más de 7 días» tenía 708 pedido
 
 **Por qué falta la revisión:** en acceso estándar solo llegan DM de cuentas con rol en la app (Meta lo dice: «too many conversations with users who do not have a role on app… request advanced access»). Los clientes reales NO llegan todavía. @gabrielmontieltoro no tiene rol (agregarlo como tester o admin si se quiere usar).
 
+**17-dic, mañana (Gabriel graba el video hoy):** bandeja «Cubitt VE · Instagram» con `ai_mode = 'off'` (Nova apagada, todo manual; si el vigilante la relanza, `turn.ts` corta por kill switch y traspasa). #10299 (Clara) quedó `handled_by = 'human'` asignada a Gabriel para que reabra en su «Mías». #10300 era una conversación vacía de Clara (contacto sin identidad, creado 0,4 s después por la entrega duplicada de la app vieja «Kenex Platform»; el mensaje se deduplicó pero el contacto y la conversación no): cerrada. Mientras las dos apps reciban los DM, cada cliente NUEVO de IG puede dejar una conversación fantasma: quitar la suscripción de Instagram de «Kenex Platform» (punto 6). Preguntado a Gabriel si Nova vuelve a `auto` en IG después del video.
+
 **Pendiente para retomar (en orden):**
 1. Probar sin grabar, con la cuenta de Clara: foto, nota de voz y un mensaje anulado; verificar en Kenex.
 2. Grabar el screencast (UI en inglés o subtítulos, 1080p, sin audio, ratón visible): DM → Inbox → Nova responde → visible en Instagram; foto y nota de voz; mensaje anulado; asesor toma y responde desde Kenex → llega a Instagram. Para pages_show_list/instagram_basic mostrar la página y la cuenta de IG conectadas.
