@@ -18,6 +18,16 @@ Jesmir (PEN-15804): en «Por confirmar» aparecen pedidos de la caja de soporte 
 - Prueba: `scripts/sql_test.sh supabase/tests/0586_pedidos_sin_cobros_de_taller_test.sql supabase/migrations/0586_pedidos_sin_cobros_de_taller.sql` (sin la migración falla) y `npm test` en `web/` (`orderSearch.test.ts`).
 - Orden de salida: aplicar 0586 con `supa_sql.py` → merge a `main` (el buscador no depende de 0586, pero los contadores sí).
 
+### 17-dic: cobros de taller fuera de Pedidos (0586, PEN-15804) y buscador por pestaña (PEN-15802)
+
+Jesmir (17-dic): «estan apareciendo pedidos generados desde la caja de soporte técnico […] el artículo es un Pago taller o Repa taller. Eso no corresponde a ventas ni se procesa en el almacén.»
+- **0586** (aplicada con `supa_sql.py`): `app.service_only_orders()` = pedidos cuyas líneas son todas servicio en Odoo (`product_stock.ptype = 'service'`: PAGO_TALLER, REPA_TALLER). Una sola regla, usada como anti-join (`not exists … so.odoo_id = q.odoo_id`) en `orders_queue_summary`, `orders_queue_page` (y por él `orders_queue`, `orders_by_product`), `tv_pedidos_feed`, `warehouse_analytics` (ingresados) y `orders_sales_by_channel`. Índice GIN `order_queue_lines_lines_gin`. Salieron 119 pedidos (Por confirmar −1, Más de 7 días −117); los que mezclan producto con taller se quedan (S76784). Sin PUBLIC/anon/authenticated en el helper; las RPC siguen en 401 para anon.
+- Rendimiento: un helper escalar por fila no se inlinea (subconsulta) y multiplicaba el tiempo; la función de conjunto + GIN deja los tiempos iguales a antes.
+- Prueba: `scripts/sql_test.sh supabase/tests/0586_pedidos_sin_cobros_de_taller_test.sql` (paridad contador = pestaña por etapa y Pendientes = suma de las 6).
+
+Jeyker (17-dic): «hay varios cancelados que no salieron por despacho, y siguen apareciendo en Yukas». No estaban en Yucas: el buscador buscaba en todas las etapas estando en la pestaña Yucas.
+- Ahora la búsqueda queda dentro de la pestaña abierta; «Buscar en todas las etapas» es un botón aparte (y el enlace de ⌘K busca en todas). La línea bajo el buscador dice cuántos coinciden y dónde; el estado vacío ofrece buscar en todas; en todas las etapas los cancelados/devueltos salen tachados. Lógica en `web/lib/orderSearch.ts` (test `web/tests/unit/orderSearch.test.ts`).
+
 ### 17-dic: un administrador conecta o desconecta asesores (0585, PEN-15800)
 
 Jesmir (17-dic): «Requiero desde el panel administrador poder conectar o desconectar a los asesores.»
