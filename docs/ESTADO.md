@@ -10,6 +10,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 17-dic: un administrador conecta o desconecta asesores (0585, PEN-15800)
+
+Jesmir (17-dic): «Requiero desde el panel administrador poder conectar o desconectar a los asesores.»
+- **0585** (aplicada con `supa_sql.py`): permiso `equipo.presence` (solo rol Administrador; configurable en Roles) y `admin_set_presence(país, usuario, 'online'|'away')` (SECURITY DEFINER con guard, sin PUBLIC/anon; anon → 401). Registra `presence_log` (`source = 'admin'`, `actor_id`) y `audit_log`.
+- «Desconectar» = Ausente (se mantiene al recargar; el asesor puede volver a ponerse en línea). «Conectar» nunca toca `last_seen_at`: sin Kenex abierto queda Desconectado y pasa a En línea al abrirlo. Todo reparto automático (`eligible_members`, reordenamiento, `reopen_to_last_advisor`) ya exige `online`.
+- Pantalla: botón Conectar/Desconectar en «Equipo en vivo» (`/equipo`) y en el popup de Reparto. Prueba: `scripts/sql_test.sh supabase/tests/0585_admin_conecta_asesores_test.sql`.
+
 ### 16-dic: paginación real en Pedidos (0583, PEN-15783)
 
 Pedro (16-dic): «creo mejor paginacion». «Más de 7 días» tenía 708 pedidos y solo se veían los 300 más antiguos (tope fijo).
