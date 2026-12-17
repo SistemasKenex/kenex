@@ -30,10 +30,11 @@ begin
   foreach d in array array[0, 7, 30] loop
     v := public.orders_sales_by_channel('VE', d, null);
     select coalesce(sum((r->>'n')::bigint), 0) into v_n from jsonb_array_elements(v->'rows') r;
-    -- same orders counted directly: not cancelled nor returned, no quotation still being built, ordered since `since`
+    -- same orders counted directly: not cancelled nor returned, no quotation still being built nor workshop charge (0586), ordered since `since`
     select count(*) into v_direct from public.order_queue q
      where q.country = 'VE' and q.ordered_at >= (v->>'since')::timestamptz
-       and q.stage not in ('cancelled', 'returned') and not public.order_is_unready_quote(q);
+       and q.stage not in ('cancelled', 'returned') and not public.order_is_unready_quote(q)
+       and not exists (select 1 from app.service_only_orders() so where so.odoo_id = q.odoo_id);
     if v_n <> v_direct then
       raise exception 'FAIL 3 (% días): the rows add up to % orders, the queue has %', d, v_n, v_direct;
     end if;
@@ -62,7 +63,8 @@ begin
         and q.ordered_at >= (v->>'since')::timestamptz and q.stage not in ('cancelled', 'returned')) > 0
      and (select coalesce(sum((r->>'n')::bigint), 0) from jsonb_array_elements(v->'rows') r where r->>'family' = 'shopify')
        < (select count(*) from public.order_queue q where q.country = 'VE' and q.source ilike 'shopify%'
-            and q.ordered_at >= (v->>'since')::timestamptz and q.stage not in ('cancelled', 'returned') and not public.order_is_unready_quote(q)) then
+            and q.ordered_at >= (v->>'since')::timestamptz and q.stage not in ('cancelled', 'returned') and not public.order_is_unready_quote(q)
+            and not exists (select 1 from app.service_only_orders() so where so.odoo_id = q.odoo_id)) then
     raise exception 'FAIL 7: orders with Odoo origin SHOPIFY are not all counted as Shopify';
   end if;
 
