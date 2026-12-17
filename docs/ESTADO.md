@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 17-dic: cobros de taller fuera de Pedidos (0586, PEN-15804) y buscador por pestaña (PEN-15802)
+
+Jesmir (PEN-15804): en «Por confirmar» aparecen pedidos de la caja de soporte técnico cuyo artículo es «Pago taller» o «Repa taller». Jeyker (PEN-15802): «hay varios cancelados que […] siguen apareciendo en Yukas».
+- **0586** (**NO aplicada**; rama `fix/pedidos-taller-y-buscador`): `app.service_only_orders()` (pedidos cuyas líneas son TODAS `product_stock.ptype = 'service'`; sin fila de stock cuenta como producto; sin acceso desde la API) excluye esos pedidos de `orders_queue_summary`, `orders_queue_page` (y por herencia `orders_queue`/`orders_by_product`), `tv_pedidos_feed`, `warehouse_analytics` y `orders_sales_by_channel`. Índice GIN `order_queue_lines_lines_gin`. Medido en transacción revertida: 119 pedidos solo de taller salen (Por confirmar −1, Más de 7 días −117); los que mezclan producto y taller se quedan (S76784).
+- PEN-15802: en Odoo/Cashea no había cancelados en Yucas; lo que se veía era la búsqueda, que miraba todas las etapas desde cualquier pestaña. Ahora busca solo en la pestaña abierta (`lib/orderSearch.ts`); «Buscar en todas las etapas» es un botón aparte y ahí los cancelados/devueltos se ven tachados.
+- Prueba: `scripts/sql_test.sh supabase/tests/0586_pedidos_sin_cobros_de_taller_test.sql supabase/migrations/0586_pedidos_sin_cobros_de_taller.sql` (sin la migración falla) y `npm test` en `web/` (`orderSearch.test.ts`).
+- Orden de salida: aplicar 0586 con `supa_sql.py` → merge a `main` (el buscador no depende de 0586, pero los contadores sí).
+
 ### 17-dic: un administrador conecta o desconecta asesores (0585, PEN-15800)
 
 Jesmir (17-dic): «Requiero desde el panel administrador poder conectar o desconectar a los asesores.»
