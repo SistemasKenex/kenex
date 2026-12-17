@@ -7,10 +7,11 @@ import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { LoadBreakdown } from '../shell/LoadBreakdown';
 import { useRealtime } from '@/lib/realtime';
-import { capOf, fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, fetchTeamBreakdown, fetchRebalancePreview, setRebalance, setTeamMinutes, queueNamesOf, type Rebalance, type TeamMember } from '@/lib/data/admin';
+import { capOf, fetchAssignmentEvents, fetchNextEligible, fetchQueues, fetchSettings, fetchTeam, fetchTeamBreakdown, fetchRebalancePreview, setPresenceOf, setRebalance, setTeamMinutes, queueNamesOf, type Rebalance, type TeamMember } from '@/lib/data/admin';
 import { useNames } from '@/lib/data/profiles';
 import { errMsg, fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { ROLE_LABEL, ROLE_PILL } from '@/lib/labels';
+import { presenceAction, presenceResultText } from '@/lib/presenceControl';
 import type { AssignmentEvent, Queue, Vertical } from '@/lib/types';
 
 const REASON_LABEL: Record<string, string> = {
@@ -71,6 +72,23 @@ export function EquipoView() {
     else d = qNames(a).length - qNames(b).length || qNames(a).join(', ').localeCompare(qNames(b).join(', '), 'es');
     return (sort.dir === 'asc' ? d : -d) || nameA.localeCompare(nameB, 'es');
   });
+  // 0585 (PEN-15800): administrators connect / disconnect advisors (the database checks equipo.presence)
+  const canPresence = s.can('equipo', 'presence');
+  const toast = useToast();
+  const [presenceBusy, setPresenceBusy] = useState<string | null>(null);
+  async function changePresence(m: TeamMember) {
+    const act = presenceAction(m.presence?.status);
+    setPresenceBusy(m.profile.id);
+    try {
+      const res = await setPresenceOf(s.country, m.profile.id, act.to);
+      toast(presenceResultText((m.profile.full_name ?? m.profile.email ?? 'Asesor').split(' ')[0], res));
+      team.reload();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setPresenceBusy(null);
+    }
+  }
   const whoName = who ? (people.find((m) => m.profile.id === who)?.profile.full_name ?? names(who) ?? 'Asesor') : null;
 
   return (
@@ -150,6 +168,23 @@ export function EquipoView() {
                         <td data-label="Estado">
                           <span className={`pill ${PRESENCE_PILL[st]}`}>{PRESENCE_LABEL[st]}</span>
                           {m.presence?.last_seen_at && st !== 'online' ? <div className="faint" style={{ fontSize: 11 }}>visto {shortTime(m.presence.last_seen_at)}</div> : null}
+                          {canPresence && m.profile.id !== s.userId ? (
+                            <button
+                              type="button"
+                              className={`btn sm ${presenceAction(m.presence?.status).to === 'away' ? 'ghost' : ''}`}
+                              style={{ marginTop: 4 }}
+                              disabled={presenceBusy !== null}
+                              data-testid="eq-presence"
+                              title={presenceAction(m.presence?.status).to === 'away' ? 'Deja de recibir conversaciones nuevas hasta que lo vuelvan a conectar' : 'Vuelve a recibir conversaciones'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void changePresence(m);
+                              }}
+                              onKeyDown={(e) => e.stopPropagation()}
+                            >
+                              {presenceBusy === m.profile.id ? 'Guardando…' : presenceAction(m.presence?.status).label}
+                            </button>
+                          ) : null}
                         </td>
                         <td data-label="Carga" style={{ textAlign: 'right' }}>
                           <Ratio n={m.load} of={capOf(m)} />

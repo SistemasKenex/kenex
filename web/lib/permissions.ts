@@ -1,6 +1,6 @@
 // Roles y permisos (0477): the matrix module × action of the user's role in the selected country, plus their scope
 // (brands, funnels, labels). The database enforces it (RLS + functions); the UI only hides what the role cannot do.
-export type PermAction = 'view' | 'create' | 'edit' | 'delete' | 'see_others' | 'assign' | 'close' | 'send' | 'approve' | 'resolve';
+export type PermAction = 'view' | 'create' | 'edit' | 'delete' | 'see_others' | 'assign' | 'close' | 'send' | 'approve' | 'resolve' | 'presence';
 export type Perms = Record<string, Partial<Record<PermAction, boolean>>>;
 
 export interface PermModule {
@@ -30,7 +30,7 @@ export const PERM_CATALOG: PermModule[] = [
   { key: 'agente', name: 'Agente IA', actions: ['view', 'edit'] },
   { key: 'catalogo', name: 'Catálogo', actions: ['view'] },
   { key: 'chat_links', name: 'Chat links', actions: ['view', 'create', 'edit', 'delete'] },
-  { key: 'equipo', name: 'Reparto (equipo, colas y horarios)', actions: ['view', 'edit'] },
+  { key: 'equipo', name: 'Reparto (equipo, colas y horarios)', actions: ['view', 'edit'], extra: { presence: 'Conectar y desconectar a otros asesores' } },
   { key: 'analitica', name: 'Analítica', actions: ['view'] },
   { key: 'encuestas', name: 'Encuestas', actions: ['view'] },
   { key: 'alertas', name: 'Alertas del vigilante', actions: ['view', 'edit'] },

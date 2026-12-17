@@ -327,6 +327,13 @@ export async function setRoundRobin(country: string, userId: string, active: boo
   const { error } = await (supabase().rpc as any)('admin_set_round_robin', { p_country: country, p_user_id: userId, p_active: active });
   if (error) throw error;
 }
+/** 0585 (PEN-15800): an administrator connects (online) or disconnects (away) someone. Returns the stored status:
+ *  connecting someone without Kenex open gives offline (they go online when they open it). */
+export async function setPresenceOf(country: string, userId: string, status: 'online' | 'away'): Promise<'online' | 'away' | 'offline'> {
+  const { data, error } = await (supabase().rpc as any)('admin_set_presence', { p_country: country, p_user_id: userId, p_status: status });
+  if (error) throw error;
+  return data as 'online' | 'away' | 'offline';
+}
 /** Hands out the conversations waiting without an advisor; returns how many were assigned. */
 export async function assignQueued(country: string): Promise<number> {
   const { data, error } = await (supabase().rpc as any)('admin_assign_queued', { p_country: country });

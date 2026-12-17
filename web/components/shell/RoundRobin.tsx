@@ -11,6 +11,7 @@ import {
   fetchRoundRobinQueues,
   fetchTeamBreakdown,
   releaseUser,
+  setPresenceOf,
   setRoundRobin,
   type RoundRobinQueue,
   type RoundRobinRow,
@@ -19,6 +20,7 @@ import {
 import type { LabelDef } from '@/lib/data/roles';
 import { errMsg, fmt, minutesSince, shortTime, waitTxt } from '@/lib/format';
 import { brandLabel, ROLE_LABEL, shortPersonName, VERTICAL_SHORT } from '@/lib/labels';
+import { presenceAction, presenceResultText } from '@/lib/presenceControl';
 import { useSession } from '@/lib/session';
 import type { Role, Vertical } from '@/lib/types';
 import { LoadBreakdown } from './LoadBreakdown';
@@ -160,6 +162,7 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
   const s = useSession();
   const toast = useToast();
   const canEdit = s.can('equipo', 'edit');
+  const canPresence = s.can('equipo', 'presence');
   const { defs, byKey } = useLabelDefs();
   const activeDefs = useMemo(() => defs.filter((d) => d.active), [defs]);
 
@@ -201,6 +204,20 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
     try {
       await setRoundRobin(s.country, r.user_id, on);
       toast(`${r.full_name ?? r.email} ${on ? 'entra al reparto (en las colas de su alcance)' : 'sale del reparto'}`);
+      load();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // 0585 (PEN-15800): an administrator connects / disconnects the advisor (the database checks equipo.presence)
+  async function changePresence(r: RoundRobinRow) {
+    setBusy(r.user_id);
+    try {
+      const res = await setPresenceOf(s.country, r.user_id, presenceAction(presenceOf(r)).to);
+      toast(presenceResultText(firstName(r), res));
       load();
     } catch (e) {
       toast(errMsg(e), 'err');
@@ -463,6 +480,18 @@ function RoundRobinDialog({ onClose }: { onClose: () => void }) {
             {isIdle && canEdit ? (
               <button type="button" className="btn sm" disabled={busy !== null} onClick={() => readmit(r)}>
                 Devolver
+              </button>
+            ) : null}
+            {canPresence && r.user_id !== s.userId ? (
+              <button
+                type="button"
+                className="btn sm ghost"
+                disabled={busy !== null}
+                onClick={() => changePresence(r)}
+                data-testid="rr-presence"
+                title={presenceAction(presenceOf(r)).to === 'away' ? 'Deja de recibir conversaciones nuevas hasta que lo vuelvan a conectar' : 'Vuelve a recibir conversaciones'}
+              >
+                {presenceAction(presenceOf(r)).label}
               </button>
             ) : null}
             {r.open_count > 0 && canEdit ? (
