@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 18-dic: «Ventas por canal» con Ayer, meses y calendario (0589, PEN-15808)
+
+Jesmir (18-dic): «solo deja ver hoy, 7 días y 30 días. Quiero que tenga un calendario que deje personalizar las fechas […] hoy no puedo ver cuanto fue ayer».
+- **0589** (aplicada con `supa_sql.py`): `orders_sales_by_channel(p_country, p_from date, p_to date, p_brand)` reemplaza a `(text, int, text)` (borrada). Días completos de medianoche a medianoche en la zona del país; rechaza desde > hasta, hasta > hoy y días de más de 90 atrás (la cola guarda 90 días). Mismo permiso; anon → 401.
+- Tarjeta: Hoy, Ayer, 7 días, 30 días, Este mes, Mes pasado y «Elegir fechas» (desde/hasta); el título siempre dice los días («Ayer · 17 dic»); el periodo se recuerda por usuario (`web/lib/periodPref.ts`). Fechas compartidas con Analítica en `web/lib/period.ts`.
+- Prueba: `scripts/sql_test.sh supabase/tests/0589_ventas_por_canal_rango_test.sql` (borde de medianoche en Caracas, anon y sin permiso) y `npm test` en `web/` (`salesPeriod.test.ts`). `sql_test.sh` corre ahora en repeatable read: la sincronización en vivo movía los conteos antes/después.
+- Pendiente aparte: el test de 0586 falla en FAIL 12 desde 0588 (la suma de las seis etapas no incluye `office_pickup`).
+
 ### 18-dic: Retiro en oficina separado de Yucas de almacén (0588)
 
 Gabriel (18-dic): en `/pedidos` dentro de Almacén → «Yucas (+24 h)» aparecían pedidos con despacho «Entrega en Oficina» que ya están listos esperando a que el cliente retire; pidió separarlos en una tarjeta/pestaña aparte («Retiro en oficina») y sombrear ahí los que ya aparecen entregados en Cashea (`DELIVERED`) pero siguen pendientes en Odoo.
