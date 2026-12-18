@@ -4,6 +4,7 @@
 // sells. Channel = the order's origin in Odoo; amounts in US$ at the BCV rate of the day.
 // Period (0589, PEN-15808): shortcuts (Hoy, Ayer, 7 días, 30 días, Este mes, Mes pasado) or any days picked in a
 // calendar, in the country's timezone, remembered per user. The title always says which days are on screen.
+// Sent to preparation (0590, PEN-15813): of the orders that came in, how many Ventas already passed to the warehouse.
 import { useState } from 'react';
 import { Icon } from '../Icon';
 import { Empty, ErrorState, Loading } from '../ui';
@@ -39,18 +40,32 @@ const FAMILY_LABEL: Record<string, string> = {
 };
 const FAMILY_ORDER = ['cashea', 'shopify', 'whatsapp', 'mercadolibre', 'corporativo', 'otro'];
 
-type Cell = { n: number; usd: number };
-const EMPTY: Cell = { n: 0, usd: 0 };
+type Cell = { n: number; sent: number; usd: number };
+const EMPTY: Cell = { n: 0, sent: 0, usd: 0 };
 
 function sum(rows: Sales['rows'], keep: (r: Sales['rows'][number]) => boolean): Cell {
-  return rows.filter(keep).reduce((a, r) => ({ n: a.n + r.n, usd: a.usd + r.usd }), EMPTY);
+  return rows.filter(keep).reduce((a, r) => ({ n: a.n + r.n, sent: a.sent + r.sent, usd: a.usd + r.usd }), EMPTY);
+}
+
+/** of the orders that came in, how many Ventas already sent to the warehouse and how many are still with Ventas */
+function Sent({ c }: { c: Cell }) {
+  if (!c.n) return null;
+  const left = c.n - c.sent;
+  return (
+    <span className="sales-ch-sent tnum">
+      <span>
+        <b>{fmt(c.sent)}</b> a preparación
+      </span>{' '}
+      <span>· {left ? `faltan ${fmt(left)}` : 'todos'}</span>
+    </span>
+  );
 }
 
 function Amount({ c }: { c: Cell }) {
   if (!c.n) return <span className="faint">—</span>;
   return (
     <>
-      <b className="tnum">{fmt(c.n)}</b> <span className="faint tnum">· {usd(c.usd, 0)}</span>
+      <b className="tnum">{fmt(c.n)}</b> <span className="faint tnum">· {usd(c.usd, 0)} · {fmt(c.sent)} a preparación</span>
     </>
   );
 }
@@ -152,6 +167,7 @@ export function SalesByChannel({ country, brand }: { country: string; brand: str
                   </span>
                   <span className="v tnum">{fmt(c.n)}</span>
                   <span className="faint tnum">{c.n ? `${usd(c.usd, 0)} · ${fmt(total.n ? (c.n / total.n) * 100 : 0)} % de los pedidos` : 'Sin pedidos'}</span>
+                  <Sent c={c} />
                 </div>
               );
             }),
@@ -160,6 +176,7 @@ export function SalesByChannel({ country, brand }: { country: string; brand: str
             <span className="k">Todos los canales</span>
             <span className="v tnum">{fmt(total.n)}</span>
             <span className="faint tnum">{usd(total.usd, 0)}</span>
+            <Sent c={total} />
           </div>
         </div>
       ) : null}
@@ -212,7 +229,7 @@ export function SalesByChannel({ country, brand }: { country: string; brand: str
           </table>
           <p className="faint" style={{ fontSize: 12, margin: '8px 0 0' }}>
             Pedidos que entraron en el periodo (de medianoche a medianoche, hora de {place?.name ?? 'Venezuela'}), sin cancelados, devueltos ni cotizaciones en armado. El canal es el origen del pedido en Odoo (una compra en la tienda web pagada con
-            Cashea cuenta como Shopify). Montos en US$; los pedidos en bolívares se pasan a la tasa BCV del día en que se hicieron.
+            Cashea cuenta como Shopify). Montos en US$; los pedidos en bolívares se pasan a la tasa BCV del día en que se hicieron. «A preparación» son los que Ventas ya pasó al almacén (En preparación, listos para despachar, enviados o entregados); «faltan» los que siguen en Falta en Odoo o Por confirmar.
             {brand ? null : ' Los pedidos sin marca (MercadoLibre, corporativos) solo suman en Total.'}
           </p>
         </div>

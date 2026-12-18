@@ -307,7 +307,8 @@ export async function fetchTopProducts(country: string, days: number, brand: str
   if (error) throw error;
   return data as TopProducts;
 }
-/** Sales of a period per channel (Odoo origin: Cashea, Shopify…) and brand, in US$ (0584, PEN-15791; any days since 0589). */
+/** Sales of a period per channel (Odoo origin: Cashea, Shopify…) and brand, in US$ (0584, PEN-15791; any days since 0589;
+ * how many already went to preparation since 0590, PEN-15813). */
 export interface SalesByChannel {
   /** the days asked for, YYYY-MM-DD, and the instants they span (midnight to midnight in the country's timezone) */
   from: string;
@@ -315,14 +316,15 @@ export interface SalesByChannel {
   since: string;
   until: string;
   rate_missing: number;
-  rows: Array<{ family: string; brand: string | null; n: number; usd: number }>;
+  /** `sent`: orders of `n` that Ventas already passed to the warehouse (in the WMS, ready, shipped or delivered) */
+  rows: Array<{ family: string; brand: string | null; n: number; sent: number; usd: number }>;
 }
 /** Orders that came in from `range.from` to `range.to` (whole days in the country's timezone), per channel and brand. */
 export async function fetchSalesByChannel(country: string, range: DayRange, brand: string | null): Promise<SalesByChannel> {
   const { data, error } = await rpc('orders_sales_by_channel', { p_country: country, p_from: range.from, p_to: range.to, p_brand: brand });
   if (error) throw error;
   const d = data as SalesByChannel;
-  return { ...d, rows: d.rows.map((r) => ({ ...r, n: Number(r.n), usd: Number(r.usd) })) };
+  return { ...d, rows: d.rows.map((r) => ({ ...r, n: Number(r.n), sent: Number(r.sent), usd: Number(r.usd) })) };
 }
 export async function fetchStockAlerts(country: string, brand: string | null): Promise<StockAlerts> {
   const { data, error } = await rpc('orders_stock_alerts', { p_country: country, p_brand: brand });

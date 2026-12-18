@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 18-dic: «Ventas por canal» dice cuántos ya pasaron a preparación (0590, PEN-15813) · SIN APLICAR
+
+Jesmir (18-dic): «Quisiera ver por día además de la cantidad que va ingresando por canal, cuantas de esas ya se mandaron a preparación».
+- **0590** (preparada, NO aplicada): misma firma de `orders_sales_by_channel(text, date, date, text)`; cada fila suma `sent` = pedidos del periodo con etapa `preparing`, `confirmed`, `shipped` o `delivered` (Ventas ya los pasó al almacén). `missing` y `draft` (Falta en Odoo / Por confirmar) cuentan como vendidos pero no enviados. Aplicar 0590 **antes** de publicar el front (sin la clave nueva la tarjeta mostraría «NaN»).
+- Tarjeta: cada mosaico y «Todos los canales» muestran «N a preparación · faltan M»; la tabla agrega «· N a preparación» en cada celda y la nota explica qué cuenta.
+- Prueba: `scripts/sql_test.sh supabase/tests/0590_ventas_por_canal_a_preparacion_test.sql supabase/migrations/0590_ventas_por_canal_a_preparacion.sql` (paridad con la cola en Hoy, Ayer y 30 días; un Por confirmar no suma, un En preparación sí). La de 0589 sigue pasando con 0590.
+- Dato real del 17-dic: de 583 pedidos Cashea Cubitt, 409 seguían confirmados en Odoo sin Estado en WMS (Por confirmar).
+
 ### 18-dic: «Ventas por canal» con Ayer, meses y calendario (0589, PEN-15808)
 
 Jesmir (18-dic): «solo deja ver hoy, 7 días y 30 días. Quiero que tenga un calendario que deje personalizar las fechas […] hoy no puedo ver cuanto fue ayer».
