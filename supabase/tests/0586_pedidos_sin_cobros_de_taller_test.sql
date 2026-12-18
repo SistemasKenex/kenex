@@ -21,7 +21,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
   select (v2->'kpis'->>'entered')::bigint into v_entered_before from public.warehouse_analytics('VE', 7, null) v2;
   select coalesce(sum((r->>'n')::bigint), 0) into v_sales_before
-    from jsonb_array_elements(public.orders_sales_by_channel('VE', 7, null)->'rows') r;
+    from jsonb_array_elements(public.orders_sales_by_channel('VE', (now() at time zone 'America/Caracas')::date - 6, (now() at time zone 'America/Caracas')::date, null)->'rows') r;
 
   insert into public.product_stock (name, on_hand, free, forecast, total, ptype) values
     ('ZZT-TALLER-PAGO', null, null, null, null, 'service'),
@@ -95,7 +95,7 @@ begin
   if v_sum <> v_n then raise exception 'FAIL 15: /tv/pedidos Por confirmar says %, /pedidos says %', v_sum, v_n; end if;
 
   -- «Ventas por canal» and the warehouse analytics count the real orders only: +2 (mixed and unknown product), not +4
-  select coalesce(sum((r->>'n')::bigint), 0) into v_n from jsonb_array_elements(public.orders_sales_by_channel('VE', 7, null)->'rows') r;
+  select coalesce(sum((r->>'n')::bigint), 0) into v_n from jsonb_array_elements(public.orders_sales_by_channel('VE', (now() at time zone 'America/Caracas')::date - 6, (now() at time zone 'America/Caracas')::date, null)->'rows') r;
   if v_n - v_sales_before <> 2 then raise exception 'FAIL 16: «Ventas por canal» counted % new orders, expected 2', v_n - v_sales_before; end if;
   select (v2->'kpis'->>'entered')::bigint into v_n from public.warehouse_analytics('VE', 7, null) v2;
   if v_n - v_entered_before <> 2 then raise exception 'FAIL 17: the warehouse analytics counted % new orders, expected 2', v_n - v_entered_before; end if;

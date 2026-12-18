@@ -3,6 +3,7 @@
 // (public.orders_queue, refreshed every minute by the guardian); the detail is read live from the three platforms by
 // the Edge Function commerce-lookup (action order_detail). Every staff role of the country sees the whole queue.
 import { supabase } from '../supabase/client';
+import type { DayRange } from '../period';
 
 export type OrderStage = 'missing' | 'draft' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
 export type OrderStageFilter = 'pending' | 'yucas' | 'office_pickup' | 'yucas_almacen' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
@@ -308,13 +309,17 @@ export async function fetchTopProducts(country: string, days: number, brand: str
 }
 /** Sales of a period per channel (Odoo origin: Cashea, Shopify…) and brand, in US$ (0584, PEN-15791). days 0 = today. */
 export interface SalesByChannel {
-  days: number;
+  /** the days asked for, YYYY-MM-DD, and the instants they span (midnight to midnight in the country's timezone) */
+  from: string;
+  to: string;
   since: string;
+  until: string;
   rate_missing: number;
   rows: Array<{ family: string; brand: string | null; n: number; usd: number }>;
 }
-export async function fetchSalesByChannel(country: string, days: number, brand: string | null): Promise<SalesByChannel> {
-  const { data, error } = await rpc('orders_sales_by_channel', { p_country: country, p_days: days, p_brand: brand });
+/** Orders that came in from `range.from` to `range.to` (whole days in the country's timezone), per channel and brand. */
+export async function fetchSalesByChannel(country: string, range: DayRange, brand: string | null): Promise<SalesByChannel> {
+  const { data, error } = await rpc('orders_sales_by_channel', { p_country: country, p_from: range.from, p_to: range.to, p_brand: brand });
   if (error) throw error;
   const d = data as SalesByChannel;
   return { ...d, rows: d.rows.map((r) => ({ ...r, n: Number(r.n), usd: Number(r.usd) })) };

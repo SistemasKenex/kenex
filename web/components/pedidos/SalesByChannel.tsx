@@ -1,20 +1,31 @@
 'use client';
 // «Ventas por canal» in Pedidos (0584, Kenex PEN-15791): how many orders came in and for how much on each channel
-// (Cashea, Shopify…) per brand, today or in the last 7 / 30 days. The queue only shows what is still pending, so Ventas
-// had no view of what each channel sells. Channel = the order's origin in Odoo; amounts in US$ at the BCV rate of the day.
+// (Cashea, Shopify…) per brand. The queue only shows what is still pending, so Ventas had no view of what each channel
+// sells. Channel = the order's origin in Odoo; amounts in US$ at the BCV rate of the day.
+// Period (0589, PEN-15808): shortcuts (Hoy, Ayer, 7 días, 30 días, Este mes, Mes pasado) or any days picked in a
+// calendar, in the country's timezone, remembered per user. The title always says which days are on screen.
 import { useState } from 'react';
 import { Icon } from '../Icon';
-import { ErrorState } from '../ui';
+import { Empty, ErrorState, Loading } from '../ui';
 import { useAsync } from '@/lib/hooks';
+import { useSession } from '@/lib/session';
 import { fmt, usd } from '@/lib/format';
 import { brandLabel } from '@/lib/labels';
+import { addDays, periodTitle, rangeError, rangeFor, todayIn, type DayRange, type PeriodKey } from '@/lib/period';
+import { usePeriodPref } from '@/lib/periodPref';
 import { fetchSalesByChannel, type SalesByChannel as Sales } from '@/lib/data/orders';
 
-const PERIODS = [
-  { days: 0, label: 'Hoy' },
-  { days: 7, label: '7 días' },
-  { days: 30, label: '30 días' },
-] as const;
+const SHORTCUTS: { key: PeriodKey; label: string }[] = [
+  { key: 'hoy', label: 'Hoy' },
+  { key: 'ayer', label: 'Ayer' },
+  { key: '7', label: '7 días' },
+  { key: '30', label: '30 días' },
+  { key: 'mes', label: 'Este mes' },
+  { key: 'mes_ant', label: 'Mes pasado' },
+];
+const KEYS: readonly PeriodKey[] = [...SHORTCUTS.map((p) => p.key), 'custom'];
+/** the queue keeps resolved orders 90 days (0473), so older days would be counted short */
+const KEPT_DAYS = 90;
 const BRANDS = ['cubitt', 'casio'] as const;
 /** the channels Ventas follows per brand, shown up front; the rest only in the table */
 const MAIN = ['cashea', 'shopify'] as const;
@@ -45,43 +56,91 @@ function Amount({ c }: { c: Cell }) {
 }
 
 export function SalesByChannel({ country, brand }: { country: string; brand: string | null }) {
-  const [days, setDays] = useState<number>(0);
+  const s = useSession();
+  const place = s.allCountries.find((c) => c.code === country);
+  const today = todayIn(place?.timezone ?? 'America/Caracas');
+  const oldest = addDays(today, -(KEPT_DAYS - 1));
+  const [pref, setPref] = usePeriodPref('ventas-canal', s.userId ?? null, KEYS, 'hoy');
+  // the saved dates may have aged past what the queue keeps: then the card opens on «Hoy»
+  const period = pref.key === 'custom' && rangeError(pref, today, oldest) ? ({ key: 'hoy', from: '', to: '' } as const) : pref;
+  const range = rangeFor(period.key, today, period);
+  // dates being typed in the calendar that cannot be shown yet; the card keeps the last valid period meanwhile
+  const [draft, setDraft] = useState<DayRange | null>(null);
   const [open, setOpen] = useState(false);
-  const a = useAsync(() => fetchSalesByChannel(country, days, brand), [country, brand, days], null);
+  const a = useAsync(() => fetchSalesByChannel(country, range, brand), [country, brand, range.from, range.to], null);
   const d = a.data;
-  if (!d && !a.error) return null;
   const rows = d?.rows ?? [];
   const brands = brand ? [brand] : [...BRANDS];
   const total = sum(rows, () => true);
   const families = [...FAMILY_ORDER, ...rows.map((r) => r.family).filter((f) => !FAMILY_ORDER.includes(f))].filter(
     (f, i, all) => all.indexOf(f) === i && (MAIN.includes(f as (typeof MAIN)[number]) || rows.some((r) => r.family === f)),
   );
-  const period = PERIODS.find((p) => p.days === days)?.label.toLowerCase() ?? '';
+  const title = periodTitle(period.key, range, today);
+  const picked = draft ?? range;
+  const draftError = draft ? rangeError(draft, today, oldest) : null;
+  const pick = (next: DayRange) => {
+    if (rangeError(next, today, oldest)) return setDraft(next);
+    setDraft(null);
+    setPref({ key: 'custom', ...next });
+  };
+
   return (
-    <div className="card sales-ch" style={{ padding: '10px 14px', marginBottom: 12 }}>
+    <section className="card sales-ch" style={{ padding: '10px 14px', marginBottom: 12 }} aria-labelledby="sales-ch-title">
       <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
         <Icon name="receipt" size="sm" />
-        <b style={{ flex: '1 1 200px' }}>
-          Ventas por canal
-          <span className="faint" style={{ fontWeight: 400 }}>
-            {' '}
-            · {days === 0 ? 'hoy' : `últimos ${period}`}
-          </span>
-        </b>
-        <div className="seg" role="group" aria-label="Periodo de ventas">
-          {PERIODS.map((p) => (
-            <button key={p.days} type="button" aria-pressed={days === p.days} onClick={() => setDays(p.days)}>
-              {p.label}
-            </button>
-          ))}
+        <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+          <b id="sales-ch-title">Ventas por canal</b>
+          <div className="sales-ch-period" aria-live="polite">
+            {title}
+            {a.loading && d ? <span className="faint"> · actualizando…</span> : null}
+          </div>
         </div>
-        <button className="btn xs" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <button className="btn xs" onClick={() => setOpen((v) => !v)} aria-expanded={open} disabled={!total.n || !!a.error}>
           {open ? 'Ocultar' : 'Ver todos los canales'}
         </button>
       </div>
-      {a.error ? <ErrorState compact error={`No se pudo cargar: ${a.error}`} /> : null}
-      {d ? (
-        <div className="sales-ch-tiles" role="list" aria-label="Ventas por canal y marca">
+      <div className="sales-ch-bar">
+        <div className="seg sales-ch-periods" role="group" aria-label="Periodo de ventas">
+          {SHORTCUTS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              aria-pressed={period.key === p.key}
+              onClick={() => {
+                setDraft(null);
+                setPref({ key: p.key, from: '', to: '' });
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
+          <button type="button" aria-pressed={period.key === 'custom'} onClick={() => period.key !== 'custom' && setPref({ key: 'custom', ...range })}>
+            <Icon name="cal" size="xs" /> Elegir fechas
+          </button>
+        </div>
+        {period.key === 'custom' ? (
+          <div className="sales-ch-dates">
+            <label>
+              <span>Desde</span>
+              <input className="inp" type="date" value={picked.from} min={oldest} max={picked.to || today} required aria-invalid={!!draftError} onChange={(e) => pick({ ...picked, from: e.target.value })} />
+            </label>
+            <label>
+              <span>Hasta</span>
+              <input className="inp" type="date" value={picked.to} min={picked.from || oldest} max={today} required aria-invalid={!!draftError} onChange={(e) => pick({ ...picked, to: e.target.value })} />
+            </label>
+          </div>
+        ) : null}
+        {draftError ? (
+          <p className="sales-ch-err" role="alert">
+            {draftError} Se sigue mostrando {title}.
+          </p>
+        ) : null}
+      </div>
+      {a.error ? <ErrorState compact error={`No se pudieron cargar las ventas de ${title}: ${a.error}`} onRetry={a.reload} /> : null}
+      {!d && a.loading ? <Loading inline label="Cargando ventas…" /> : null}
+      {d && !total.n && !a.loading && !a.error ? <Empty icon="receipt" title="No entró ningún pedido en este periodo" /> : null}
+      {d && total.n && !a.error ? (
+        <div className={a.loading ? 'sales-ch-tiles busy' : 'sales-ch-tiles'} role="list" aria-label={`Ventas por canal y marca · ${title}`} aria-busy={a.loading}>
           {MAIN.flatMap((f) =>
             brands.map((b) => {
               const c = sum(rows, (r) => r.family === f && r.brand === b);
@@ -103,7 +162,7 @@ export function SalesByChannel({ country, brand }: { country: string; brand: str
           </div>
         </div>
       ) : null}
-      {open && d ? (
+      {open && d && total.n && !a.error ? (
         <div className="tbl-wrap" style={{ marginTop: 8 }}>
           <table className="t">
             <thead>
@@ -151,12 +210,12 @@ export function SalesByChannel({ country, brand }: { country: string; brand: str
             </tfoot>
           </table>
           <p className="faint" style={{ fontSize: 12, margin: '8px 0 0' }}>
-            Pedidos que entraron en el periodo, sin cancelados, devueltos ni cotizaciones en armado. El canal es el origen del pedido en Odoo (una compra en la tienda web pagada con
+            Pedidos que entraron en el periodo (de medianoche a medianoche, hora de {place?.name ?? 'Venezuela'}), sin cancelados, devueltos ni cotizaciones en armado. El canal es el origen del pedido en Odoo (una compra en la tienda web pagada con
             Cashea cuenta como Shopify). Montos en US$; los pedidos en bolívares se pasan a la tasa BCV del día en que se hicieron.
             {brand ? null : ' Los pedidos sin marca (MercadoLibre, corporativos) solo suman en Total.'}
           </p>
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }

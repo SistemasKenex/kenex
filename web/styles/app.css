@@ -2107,3 +2107,17 @@ table.t.an-days td{height:auto;padding-top:6px;padding-bottom:6px}
 .pager-size{display:flex;align-items:center;gap:6px;white-space:nowrap}
 .pager-size select{height:32px}
 .oq .oq-table.busy tbody{opacity:.55;transition:opacity .12s}
+/* «Ventas por canal» period (PEN-15808): the shortcuts wrap instead of scrolling sideways, the dates stack on phones */
+.sales-ch-period{font-size:12.5px;font-weight:600;color:var(--text-2);margin-top:2px}
+.sales-ch-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.page .sales-ch .seg.sales-ch-periods{flex-wrap:wrap;height:auto;overflow:visible;max-width:100%}
+.sales-ch-dates{display:flex;flex-wrap:wrap;gap:8px}
+.sales-ch-dates label{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2)}
+.sales-ch-dates .inp{height:30px;width:150px}
+.sales-ch-err{flex-basis:100%;margin:0;font-size:12.5px;color:var(--bad)}
+.sales-ch-tiles.busy{opacity:.55;transition:opacity .12s}
+@media (max-width:640px){
+  .sales-ch-dates{width:100%}
+  .sales-ch-dates label{flex:1 1 140px}
+  .sales-ch-dates .inp{flex:1;width:auto;min-width:0}
+}

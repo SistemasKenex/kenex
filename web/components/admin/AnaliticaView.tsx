@@ -19,9 +19,9 @@ import { buildXlsx, downloadBlob, type Cell } from '@/lib/xlsx';
 import { errMsg } from '@/lib/format';
 import Link from 'next/link';
 import { useToast } from '../ui';
+import { addDays, rangeFor, todayIn, type PeriodKey } from '@/lib/period';
 
 // ───────────────────────── period ─────────────────────────
-type PeriodKey = 'hoy' | '7' | '30' | '90' | 'mes' | 'mes_ant' | 'custom';
 const PERIODS: { key: PeriodKey; label: string }[] = [
   { key: 'hoy', label: 'Hoy' },
   { key: '7', label: '7 días' },
@@ -31,43 +31,6 @@ const PERIODS: { key: PeriodKey; label: string }[] = [
   { key: '90', label: '90 días' },
   { key: 'custom', label: 'Fechas' },
 ];
-const iso = (d: Date) => d.toISOString().slice(0, 10);
-/** Today in the country's timezone, as YYYY-MM-DD. */
-function todayIn(tz: string): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
-function addDays(day: string, n: number): string {
-  const d = new Date(day + 'T12:00:00Z');
-  d.setUTCDate(d.getUTCDate() + n);
-  return iso(d);
-}
-function rangeFor(key: PeriodKey, today: string, custom: { from: string; to: string }): { from: string; to: string } {
-  const [y, m] = today.split('-').map(Number);
-  switch (key) {
-    case 'hoy':
-      return { from: today, to: today };
-    case '7':
-      return { from: addDays(today, -6), to: today };
-    case '30':
-      return { from: addDays(today, -29), to: today };
-    case '90':
-      return { from: addDays(today, -89), to: today };
-    case 'mes':
-      return { from: `${today.slice(0, 7)}-01`, to: today };
-    case 'mes_ant': {
-      const first = new Date(Date.UTC(y, m - 2, 1));
-      const last = new Date(Date.UTC(y, m - 1, 0));
-      return { from: iso(first), to: iso(last) };
-    }
-    default:
-      return custom.from && custom.to ? custom : { from: addDays(today, -6), to: today };
-  }
-}
 const dayLabel = (d: string) => {
   const [, m, dd] = d.split('-').map(Number);
   return `${dd}/${m}`;
