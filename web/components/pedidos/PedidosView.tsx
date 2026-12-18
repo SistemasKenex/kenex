@@ -51,20 +51,21 @@ export const STAGE_LABEL: Record<OrderStage, string> = {
 const STAGE_HINT: Record<string, string> = {
   missing: 'Cashea lo vendió y todavía no hay pedido en Odoo',
   draft: 'Pedido en borrador en Odoo con Estado en WMS asignado, o confirmado que todavía no pasó al almacén (sin Estado en WMS ni despacho). Excluye cotizaciones vacías sin WMS y Yucas.',
-  confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
+  confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 24 h (excluye «Entrega en Oficina», que pasa a Retiro en oficina; los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
   preparing: 'En preparación en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
+  office_pickup: 'Retiro en oficina: pedidos de «Entrega en Oficina» ya listos en WMS (Listo para Despachar, con stock) esperando a que el cliente los retire (últimos 7 días). Los sombreados en aguamarina ya figuran como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
   yucas: 'Yucas de Ventas: pedidos de Por confirmar (con WMS), En preparación o Sin despacho (últimos 7 días) sin inventario suficiente en (0114) ONLINE.',
-  yucas_almacen: 'Yucas de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 24 horas (entre 24 h y 7 días) sin salir despachados.',
+  yucas_almacen: 'Yucas de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 24 horas (entre 24 h y 7 días) sin salir despachados. Excluye «Entrega en Oficina» listos en espera de retiro.',
   shipped_today: 'Salieron hoy con guía',
   notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
   stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
 };
-type KpiCardId = 'pending' | 'missing' | 'draft' | 'preparing' | 'confirmed' | 'yucas' | 'yucas_almacen' | 'shipped_today';
+type KpiCardId = 'pending' | 'missing' | 'draft' | 'preparing' | 'confirmed' | 'office_pickup' | 'yucas' | 'yucas_almacen' | 'shipped_today';
 const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string; note?: string; align?: 'left' | 'right' }> = {
   pending: {
     title: 'Pedidos pendientes',
     origin: 'Odoo (almacén (0114) ONLINE), Cashea (app, web y link) y Shopify (tiendas Cubitt y Casio), sincronizados cada minuto.',
-    rule: 'Suma exacta de: Ventas (Falta en Odoo + Por confirmar + Yucas sin stock) + Almacén (En preparación + Sin despacho + Yucas +24 h).',
+    rule: 'Suma exacta de: Ventas (Falta en Odoo + Por confirmar + Yucas sin stock) + Almacén (En preparación + Sin despacho + Retiro en oficina + Yucas +24 h).',
     note: 'Solo cuenta pedidos con menos de 7 días en su etapa actual; los más viejos se separan en «Más de 7 días».',
     align: 'left',
   },
@@ -99,14 +100,21 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
   confirmed: {
     title: 'Sin despacho (≤ 24 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» con menos de 24 horas sin salir despachados. Los confirmados sin Estado en WMS ni despacho todavía no están en el almacén: van en «Por confirmar».',
+    rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» con menos de 24 horas sin salir despachados. Excluye «Entrega en Oficina» (van a Retiro en oficina). Los confirmados sin Estado en WMS ni despacho todavía no están en el almacén: van en «Por confirmar».',
     note: 'Los que superan 24 horas pasan automáticamente a «Yucas (+24 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
+    align: 'right',
+  },
+  office_pickup: {
+    title: 'Retiro en oficina (en espera)',
+    origin: 'sale.order + «Estado en WMS» + logistics.dispatch (agencia «Entrega en Oficina») cruzado con Cashea.',
+    rule: 'Pedidos de «Entrega en Oficina» con stock disponible y en «Listo para Despachar» (últimos 7 días): el pedido ya está listo y solo espera que el cliente lo retire.',
+    note: 'No cuentan como «Yucas (+24 h)». Los sombreados en aguamarina ya aparecen como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
     align: 'right',
   },
   yucas_almacen: {
     title: 'Yucas · Almacén (+24 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos con stock disponible en «En preparación» o «Sin despacho» que ya superaron 24 horas (entre 24 h y 7 días) sin salir con despacho.',
+    rule: 'Pedidos con stock disponible en «En preparación» o «Sin despacho» que ya superaron 24 horas (entre 24 h y 7 días) sin salir con despacho. Excluye «Entrega en Oficina» ya listos en espera de retiro.',
     note: 'Responsable: Almacén. Se separan automáticamente de En preparación y Sin despacho al cumplir 1 día para revisarlos y destrabarlos rápido.',
     align: 'right',
   },
@@ -138,7 +146,7 @@ export const CHANNEL_LABEL: Record<string, string> = {
   otro: 'Otro',
 };
 const PENDING: OrderStage[] = ['missing', 'draft', 'preparing', 'confirmed'];
-const PENDING_SUMMARY: Array<OrderStage | 'yucas' | 'yucas_almacen'> = ['missing', 'draft', 'yucas', 'preparing', 'confirmed', 'yucas_almacen'];
+const PENDING_SUMMARY: Array<OrderStage | 'yucas' | 'office_pickup' | 'yucas_almacen'> = ['missing', 'draft', 'yucas', 'preparing', 'confirmed', 'office_pickup', 'yucas_almacen'];
 // «Pedidos» in the name: the number was read as conversations waiting for an advisor (cliente, 9-dic-2026)
 const PENDING_LABEL = 'Pedidos pendientes';
 const TABS: { key: OrderStageFilter; label: string }[] = [
@@ -148,6 +156,7 @@ const TABS: { key: OrderStageFilter; label: string }[] = [
   { key: 'yucas', label: 'Yucas (sin stock)' },
   { key: 'preparing', label: STAGE_LABEL.preparing },
   { key: 'confirmed', label: STAGE_LABEL.confirmed },
+  { key: 'office_pickup', label: 'Retiro en oficina' },
   { key: 'yucas_almacen', label: 'Yucas (+24 h)' },
   { key: 'shipped_today', label: 'Listos hoy' },
   { key: 'shipped', label: 'Enviados' },
@@ -269,6 +278,8 @@ export function PedidosView() {
   const late = PENDING_SUMMARY.reduce((a, k) => a + (counts.get(k)?.over_48h ?? 0), 0);
   const yucasCount = counts.get('yucas');
   const yucasAge = yucasCount?.oldest ? minutesSince(yucasCount.oldest, now) : 0;
+  const officePickupCount = counts.get('office_pickup');
+  const officePickupAge = officePickupCount?.oldest ? minutesSince(officePickupCount.oldest, now) : 0;
   const yucasAlmCount = counts.get('yucas_almacen');
   const yucasAlmAge = yucasAlmCount?.oldest ? minutesSince(yucasAlmCount.oldest, now) : 0;
   const rows = list.data?.rows ?? [];
@@ -445,6 +456,30 @@ export function PedidosView() {
                   <div
                     role="button"
                     tabIndex={0}
+                    className={`kpi ${stage === 'office_pickup' ? 'on' : ''}`}
+                    onClick={() => setStage('office_pickup')}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setStage('office_pickup'))}
+                    aria-pressed={stage === 'office_pickup'}
+                  >
+                    <span className="oq-kpi-h">
+                      <span className="k">Retiro en oficina</span>
+                      <KpiInfo id="office_pickup" openId={infoCard} setOpenId={setInfoCard} />
+                    </span>
+                    <span className="v">{fmt(officePickupCount?.n ?? 0)}</span>
+                    <span className="oq-sub">
+                      {officePickupCount?.n ? `En espera · más antiguo: ${waitTxt(officePickupAge)}` : 'Sin pedidos en espera'}
+                    </span>
+                    {officePickupCount?.cashea_delivered ? (
+                      <span className="oq-sub oq-cashea-sub" title="Ya figuran como entregados en Cashea; solo falta actualizar el despacho en Odoo">
+                        {fmt(officePickupCount.cashea_delivered)} entregado{officePickupCount.cashea_delivered === 1 ? '' : 's'} en Cashea · actualizar Odoo
+                      </span>
+                    ) : officePickupCount?.n ? (
+                      <span className="oq-sub oq-24h">En espera de retiro</span>
+                    ) : null}
+                  </div>
+                  <div
+                    role="button"
+                    tabIndex={0}
                     className={`kpi ${stage === 'yucas_almacen' ? 'on' : ''}`}
                     onClick={() => setStage('yucas_almacen')}
                     onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setStage('yucas_almacen'))}
@@ -494,6 +529,7 @@ export function PedidosView() {
             <button key={t.key} aria-pressed={!dq && stage === t.key} onClick={() => setStage(t.key)} title={STAGE_HINT[t.key]}>
               {t.label}
               {t.key === 'yucas' && yucasCount?.n ? <span className="oq-tabn bad">{fmt(yucasCount.n)}</span> : null}
+              {t.key === 'office_pickup' && officePickupCount?.n ? <span className="oq-tabn cashea">{fmt(officePickupCount.n)}</span> : null}
               {t.key === 'yucas_almacen' && yucasAlmCount?.n ? <span className="oq-tabn bad">{fmt(yucasAlmCount.n)}</span> : null}
               {t.key === 'stale' && counts.get('stale')?.n ? <span className="oq-tabn">{fmt(counts.get('stale')!.n)}</span> : null}
             </button>
@@ -534,6 +570,16 @@ export function PedidosView() {
         </p>
       ) : null}
       {!dq && stage === 'yucas' ? <p className="faint oq-note">{STAGE_HINT.yucas}</p> : null}
+      {!dq && stage === 'office_pickup' ? (
+        <p className="faint oq-note oq-scope">
+          <span>{STAGE_HINT.office_pickup}</span>
+          {officePickupCount?.cashea_delivered ? (
+            <span className="pill cashea-done">
+              {fmt(officePickupCount.cashea_delivered)} ya entregado{officePickupCount.cashea_delivered === 1 ? '' : 's'} en Cashea · falta actualizar en Odoo
+            </span>
+          ) : null}
+        </p>
+      ) : null}
       {!dq && stage === 'yucas_almacen' ? <p className="faint oq-note">{STAGE_HINT.yucas_almacen}</p> : null}
       {!dq && stage === 'stale' ? <p className="faint oq-note">{STAGE_HINT.stale}</p> : null}
 
@@ -586,8 +632,21 @@ export function PedidosView() {
                 const m = minutesSince(r.stage_since, now);
                 const pending = PENDING.includes(r.stage) && stage !== 'stale';
                 const closed = isClosedInSearch(r.stage, searchingAll ? 'all' : 'tab');
+                const casheaDeliveredPendingOdoo = stage === 'office_pickup' && !searchingAll && r.cashea_delivery === 'DELIVERED';
                 return (
-                  <tr key={r.key} className={[open?.key === r.key ? 'on' : '', closed ? 'oq-closed' : ''].filter(Boolean).join(' ')} onClick={() => setOpen(r)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setOpen(r)}>
+                  <tr
+                    key={r.key}
+                    className={[
+                      open?.key === r.key ? 'on' : '',
+                      closed ? 'oq-closed' : '',
+                      casheaDeliveredPendingOdoo ? 'oq-cashea-delivered' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onClick={() => setOpen(r)}
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && setOpen(r)}
+                  >
                     <td>
                       <div className="oq-ref">
                         {r.urgent ? <span className="pill bad">Urgente</span> : null}
@@ -625,6 +684,11 @@ export function PedidosView() {
                         {r.stock_blocked ? (
                           <span className="pill bad" title={`Yuca: sin stock reservado en Odoo (${r.stock_avail ?? 'Sin reserva'})`}>
                             Yuca{r.stock_avail && r.stock_avail !== 'Disponible' ? ` · ${r.stock_avail}` : ''}
+                          </span>
+                        ) : null}
+                        {casheaDeliveredPendingOdoo ? (
+                          <span className="pill cashea-done" title="En Cashea ya aparece como Entregado (DELIVERED), pero en Odoo el despacho sigue pendiente. Solo falta actualizar en Odoo.">
+                            Entregado en Cashea · actualizar Odoo
                           </span>
                         ) : null}
                       </div>
@@ -1057,19 +1121,20 @@ const xdate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-VE
 /** One row per order, with what the table shows plus the contact and shipping data. */
 function ordersSheet(rows: OrderQueueRow[]) {
   const head: Cell[] = [
-    'Pedido Odoo', 'Ref. tienda', 'Cashea', 'Marca', 'Canal', 'Etapa', 'Yuca (sin stock)', 'En la etapa desde', 'Fecha del pedido', 'Cliente', 'Cédula', 'Teléfono', 'Correo',
+    'Pedido Odoo', 'Ref. tienda', 'Cashea', 'Marca', 'Canal', 'Etapa', 'Yuca (sin stock)', 'Entrega en Cashea', 'En la etapa desde', 'Fecha del pedido', 'Cliente', 'Cédula', 'Teléfono', 'Correo',
     'Monto', 'Moneda', 'Pago (tienda)', 'Pagado', 'Despacho', 'Agencia', 'Guía', 'Estado del envío', 'Urgente', 'Dirección', 'Conversación', 'Estado conversación',
     'Asesor', 'Aviso MRW', 'Aviso enviado', 'Guía del aviso', 'Respondió el aviso',
   ];
   const body: Cell[][] = rows.map((r) => [
     r.odoo_name, r.client_ref, r.cashea_order_id != null ? String(r.cashea_order_id) : null, r.brand, CHANNEL_LABEL[r.channel] ?? r.channel, STAGE_LABEL[r.stage] ?? r.stage,
     r.stock_blocked ? (r.stock_avail ? `Sí (${r.stock_avail})` : 'Sí') : null,
+    r.cashea_delivery === 'DELIVERED' ? 'Entregado (actualizar Odoo)' : r.cashea_delivery,
     xdate(r.stage_since), xdate(r.ordered_at), r.customer_name, r.customer_vat, r.phone, r.email,
     r.amount != null ? Number(r.amount) : null, r.currency, r.shop_financial_status ? (FIN_LABEL[r.shop_financial_status] ?? r.shop_financial_status) : null,
     r.paid == null ? null : r.paid ? 'Sí' : 'No', r.dispatch_name, r.agency, r.tracking_code, r.tracking_status, r.urgent ? 'Sí' : null, r.delivery_address,
     r.conversation_number != null ? `#${r.conversation_number}` : null, r.conversation_status, r.assignee_name,
     r.notice_status ? (NOTICE_TXT[r.notice_status] ?? r.notice_status) : null, xdate(r.notice_at), r.notice_guide, r.notice_replied == null ? null : r.notice_replied ? 'Sí' : 'No',
   ]);
-  return { name: 'Pedidos', rows: [head, ...body], widths: [12, 12, 12, 8, 14, 15, 18, 16, 16, 26, 12, 15, 24, 10, 8, 14, 8, 12, 12, 18, 16, 8, 40, 12, 14, 18, 18, 16, 18, 10] };
+  return { name: 'Pedidos', rows: [head, ...body], widths: [12, 12, 12, 8, 14, 15, 18, 22, 16, 16, 26, 12, 15, 24, 10, 8, 14, 8, 12, 12, 18, 16, 8, 40, 12, 14, 18, 18, 16, 18, 10] };
 }
 const NOTICE_TXT: Record<string, string> = { pending: 'Esperando guía', sent: 'Enviado', delivered: 'Entregado', read: 'Leído', failed: 'Falló', skipped: 'No enviado' };

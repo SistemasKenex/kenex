@@ -5,7 +5,7 @@
 import { supabase } from '../supabase/client';
 
 export type OrderStage = 'missing' | 'draft' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
-export type OrderStageFilter = 'pending' | 'yucas' | 'yucas_almacen' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
+export type OrderStageFilter = 'pending' | 'yucas' | 'office_pickup' | 'yucas_almacen' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
 
 export interface OrderQueueRow {
   key: string;
@@ -54,14 +54,17 @@ export interface OrderQueueRow {
   stock_avail: string | null;
   /** 0550: the search matched these products of the order («VIVA 2 · Rose Gold ×1, …»); null otherwise */
   match_products?: string | null;
+  /** 0588: Cashea delivery_status (TO_DELIVER | DELIVERED) para destacar en Retiro en oficina los ya entregados en Cashea */
+  cashea_delivery?: string | null;
 }
 
 export interface OrderStageCount {
-  stage: OrderStage | 'yucas' | 'yucas_almacen' | 'shipped_today' | 'stale';
+  stage: OrderStage | 'yucas' | 'office_pickup' | 'yucas_almacen' | 'shipped_today' | 'stale';
   n: number;
   oldest: string | null;
   over_48h: number;
   last_24h: number;
+  cashea_delivered?: number;
 }
 
 export interface OrderQueueFilters {
@@ -146,7 +149,13 @@ export async function fetchOrderQueueAll(
 export async function fetchOrderSummary(country: string, brand: string | null, channel: string | null): Promise<OrderStageCount[]> {
   const { data, error } = await rpc('orders_queue_summary', { p_country: country, p_brand: brand, p_channel: channel });
   if (error) throw error;
-  return ((data ?? []) as OrderStageCount[]).map((r) => ({ ...r, n: Number(r.n), over_48h: Number(r.over_48h), last_24h: Number(r.last_24h ?? 0) }));
+  return ((data ?? []) as OrderStageCount[]).map((r) => ({
+    ...r,
+    n: Number(r.n),
+    over_48h: Number(r.over_48h),
+    last_24h: Number(r.last_24h ?? 0),
+    cashea_delivered: Number(r.cashea_delivered ?? 0),
+  }));
 }
 
 export interface OrderQueueMeta {

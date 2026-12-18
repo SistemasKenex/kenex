@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 18-dic: Retiro en oficina separado de Yucas de almacén (0588)
+
+Gabriel (18-dic): en `/pedidos` dentro de Almacén → «Yucas (+24 h)» aparecían pedidos con despacho «Entrega en Oficina» que ya están listos esperando a que el cliente retire; pidió separarlos en una tarjeta/pestaña aparte («Retiro en oficina») y sombrear ahí los que ya aparecen entregados en Cashea (`DELIVERED`) pero siguen pendientes en Odoo.
+- **0588** (aplicada con `supa_sql.py`): `public.order_is_office_pickup(q)` (`stage = 'confirmed'`, `stage_since >= now() - 7d`, `not order_is_yuca(q)`, `lower(trim(coalesce(agency,''))) = 'entrega en oficina'`). `order_is_warehouse_yuca(q)` los excluye; los de Entrega en Oficina que siguen en `Preparación` permanecen en «En preparación» (y siguen siendo yuca de almacén si pasan 24 h sin empacar).
+- `orders_queue_summary` agrega etapa `office_pickup` y columna `cashea_delivered`; `orders_queue_page` agrega `p_stage = 'office_pickup'`, excluye `office_pickup` de `confirmed` y `yucas_almacen`, y expone `cashea_delivery` (el envoltorio `orders_queue` conserva su firma legada). `tv_almacen_feed` agrega `pending_dispatch.office_pickup` y los saca de `pending_dispatch.total`/`confirmed`/`orders`.
+- Pantalla: nueva tarjeta y pestaña «Retiro en oficina» en Almacén (`PedidosView.tsx`), filas con `cashea_delivery = 'DELIVERED'` sombreadas en aguamarina (`.oq-cashea-delivered`) con etiqueta «Entregado en Cashea · actualizar Odoo» y columna «Entrega en Cashea» en el Excel; `/tv/almacen` muestra `Ofic N` en el encabezado del riel derecho.
+- Prueba: `supabase/tests/0588_pedidos_retiro_en_oficina_test.sql` (`TEST_0588_OK`, 10 aserciones incluida paridad exacta de los 7 estados activos vs Pendientes).
+
 ### 17-dic: cobros de taller fuera de Pedidos (0586, PEN-15804) y buscador por pestaña (PEN-15802)
 
 Jesmir (PEN-15804): en «Por confirmar» aparecen pedidos de la caja de soporte técnico cuyo artículo es «Pago taller» o «Repa taller». Jeyker (PEN-15802): «hay varios cancelados que […] siguen apareciendo en Yukas».
