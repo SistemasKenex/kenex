@@ -68,7 +68,8 @@ export function SalesByChannel({ country, brand }: { country: string; brand: str
   const [draft, setDraft] = useState<DayRange | null>(null);
   const [open, setOpen] = useState(false);
   const a = useAsync(() => fetchSalesByChannel(country, range, brand), [country, brand, range.from, range.to], null);
-  const d = a.data;
+  // only the figures of the days on screen: while another period loads, its old figures are not shown under the new title
+  const d = a.data && a.data.from === range.from && a.data.to === range.to ? a.data : null;
   const rows = d?.rows ?? [];
   const brands = brand ? [brand] : [...BRANDS];
   const total = sum(rows, () => true);
@@ -137,7 +138,7 @@ export function SalesByChannel({ country, brand }: { country: string; brand: str
         ) : null}
       </div>
       {a.error ? <ErrorState compact error={`No se pudieron cargar las ventas de ${title}: ${a.error}`} onRetry={a.reload} /> : null}
-      {!d && a.loading ? <Loading inline label="Cargando ventas…" /> : null}
+      {!d && !a.error ? <Loading inline label="Cargando ventas…" /> : null}
       {d && !total.n && !a.loading && !a.error ? <Empty icon="receipt" title="No entró ningún pedido en este periodo" /> : null}
       {d && total.n && !a.error ? (
         <div className={a.loading ? 'sales-ch-tiles busy' : 'sales-ch-tiles'} role="list" aria-label={`Ventas por canal y marca · ${title}`} aria-busy={a.loading}>

@@ -307,7 +307,7 @@ export async function fetchTopProducts(country: string, days: number, brand: str
   if (error) throw error;
   return data as TopProducts;
 }
-/** Sales of a period per channel (Odoo origin: Cashea, Shopify…) and brand, in US$ (0584, PEN-15791). days 0 = today. */
+/** Sales of a period per channel (Odoo origin: Cashea, Shopify…) and brand, in US$ (0584, PEN-15791; any days since 0589). */
 export interface SalesByChannel {
   /** the days asked for, YYYY-MM-DD, and the instants they span (midnight to midnight in the country's timezone) */
   from: string;
