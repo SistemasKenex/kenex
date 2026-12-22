@@ -59,10 +59,6 @@ begin
   insert into public.warehouse_requests (country, source, kind, title, odoo_order_id, status) values ('VE', 'odoo', 'cambio_envio', 'ZZT', -920001, 'pending') returning id into v_id;
   insert into public.warehouse_requests (country, source, kind, title, odoo_order_id, status) values ('VE', 'odoo', 'cambio_envio', 'ZZT', -920001, 'verified') returning id into v_ver;
   insert into public.warehouse_requests (country, source, kind, title, odoo_order_id, status) values ('VE', 'manual', 'cambio_direccion', 'ZZT', -920001, 'pending') returning id into v_man;
-  if exists (select 1 from public.warehouse_requests w join public.order_queue q on q.odoo_id = w.odoo_order_id
-              where w.source = 'odoo' and w.kind = 'cambio_envio' and w.status in ('pending', 'verified') and (q.shipped or q.stage in ('shipped', 'delivered'))) then
-    raise exception 'FAIL 11: delivery changes of orders that left are still open';
-  end if;
   update public.order_queue set shipped = true where key = 'o:-920001';
   if exists (select 1 from public.warehouse_requests where id in (v_id, v_ver) and status <> 'executed') then raise exception 'FAIL 12: leaving must close its delivery changes'; end if;
   if (select string_agg(from_status, ',' order by from_status) from public.warehouse_request_events where request_id in (v_id, v_ver) and kind = 'status') <> 'pending,verified' then

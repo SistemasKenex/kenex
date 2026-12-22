@@ -538,7 +538,7 @@ create trigger trg_order_queue_close_shipped_wh after update of shipped, stage o
   for each row execute function kenex_meta.close_shipped_warehouse_reqs();
 drop function if exists kenex_meta.close_shipped_warehouse_product_reqs();
 
-select kenex_meta.close_warehouse_reqs_of(null);
+-- the ones already open for orders that left before this are closed by 0597
 
 -- ---------- PEN-15832: where the products to label are ----------
 alter table public.print_jobs
