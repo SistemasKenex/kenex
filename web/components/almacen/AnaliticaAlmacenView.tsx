@@ -409,7 +409,7 @@ function DashboardBody({ d }: { d: WarehouseAnalytics }) {
             <div>
               <h3>Top quiebres de inventario (ONLINE)</h3>
               <p className="faint">
-                Productos con mayor déficit en almacén (0114) ONLINE frente a los pedidos pendientes{k.stock_at ? ` · al ${dateTime(k.stock_at)}` : ''}.
+                Productos con mayor déficit en almacén (0114) ONLINE frente a los pedidos confirmados que faltan por entregar{k.stock_at ? ` · al ${dateTime(k.stock_at)}` : ''}.
               </p>
             </div>
             <Link className="btn xs" href="/pedidos">

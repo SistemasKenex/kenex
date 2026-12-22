@@ -49,7 +49,10 @@ const STATUS_TABS: { key: WarehouseFilters['status']; label: string }[] = [
 export function AlmacenView() {
   const s = useSession();
   const toast = useToast();
-  const urlTab = useSearchParams().get('tab');
+  const params = useSearchParams();
+  const urlTab = params.get('tab');
+  // ?cat=cambio_envio: Pedidos links to the open changes of address or agency (PEN-15835)
+  const urlCat = params.get('cat');
   const [status, setStatus] = useState<WarehouseFilters['status']>('open');
   const [dir, setDir] = useState<'to_almacen' | 'to_ventas'>('to_almacen');
   const [tab, setTab] = useState<'requests' | 'local' | 'print'>(urlTab === 'local' ? 'local' : urlTab === 'print' ? 'print' : 'requests');
@@ -59,7 +62,7 @@ export function AlmacenView() {
     else if (urlTab === 'print') setTab('print');
   }, [urlTab]);
 
-  const [cat, setCat] = useState<WarehouseOpsCat | null>(null);
+  const [cat, setCat] = useState<WarehouseOpsCat | null>(urlCat && urlCat in WH_CAT_MAP ? (urlCat as WarehouseOpsCat) : null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
@@ -280,7 +283,7 @@ export function AlmacenView() {
     return (
       <div className="page wh">
         {header}
-        <PrintJobsPanel country={s.country} />
+        <PrintJobsPanel country={s.country} onChanged={printCount.reload} />
       </div>
     );
   }

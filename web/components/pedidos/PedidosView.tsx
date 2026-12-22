@@ -15,6 +15,7 @@ import { StockAlert } from './StockAlert';
 import { TopProducts } from './TopProducts';
 import { SalesByChannel } from './SalesByChannel';
 import { OrderRequests } from '../almacen/OrderRequests';
+import { fetchOpenDeliveryChanges, warehouseOpsChanges, type WarehouseRequest } from '@/lib/data/warehouse';
 import { ResolveMissingModal, ResolvedMissingPanel } from './ResolveMissing';
 import { BrandTag, Empty, ErrorState, Loading, Pager, SortTh, useToast, type SortDir } from '../ui';
 import { PAGE_SIZES, usePageSize } from '@/lib/pageSizePref';
@@ -54,7 +55,7 @@ const STAGE_HINT: Record<string, string> = {
   confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 24 h (excluye «Entrega en Oficina», que pasa a Retiro en oficina; los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
   preparing: 'En preparación en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
   office_pickup: 'Retiro en oficina: pedidos de «Entrega en Oficina» ya listos en WMS (Listo para Despachar, con stock) esperando a que el cliente los retire (últimos 7 días). Los sombreados en aguamarina ya figuran como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
-  yucas: 'Yucas de Ventas: pedidos de Por confirmar (con WMS), En preparación o Sin despacho (últimos 7 días) sin inventario suficiente en (0114) ONLINE.',
+  yucas: 'Yucas de Ventas: pedidos ya confirmados (sin pasar al almacén, En preparación o Sin despacho; últimos 7 días) sin inventario reservado en (0114) ONLINE. Las cotizaciones no cuentan: siguen en «Por confirmar».',
   yucas_almacen: 'Yucas de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 24 horas (entre 24 h y 7 días) sin salir despachados. Excluye «Entrega en Oficina» listos en espera de retiro.',
   shipped_today: 'Salieron hoy con guía',
   notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
@@ -79,15 +80,15 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
   draft: {
     title: 'Por confirmar',
     origin: 'Pedidos de venta (sale.order) en Odoo del almacén (0114) ONLINE.',
-    rule: 'Pedidos en estado Borrador (draft), Enviado (sent) o Preventa (presale) de los últimos 7 días que ya tienen Estado en WMS, y pedidos confirmados que todavía no pasaron al almacén (sin Estado en WMS ni despacho); aún no han salido y tienen stock en ONLINE.',
-    note: 'Excluye cotizaciones en borrador sin Estado en WMS (en armado) y Yucas sin stock. Responsable: Ventas (completar el pedido y pasarlo al almacén).',
+    rule: 'Pedidos en estado Borrador (draft), Enviado (sent) o Preventa (presale) de los últimos 7 días que ya tienen Estado en WMS, y pedidos confirmados que todavía no pasaron al almacén (sin Estado en WMS ni despacho) y tienen stock en ONLINE. Las cotizaciones se quedan aquí aunque falte stock.',
+    note: 'Excluye cotizaciones en borrador sin Estado en WMS (en armado) y los confirmados sin stock, que van a Yucas. Responsable: Ventas (completar el pedido y pasarlo al almacén).',
     align: 'left',
   },
   yucas: {
     title: 'Yucas · Ventas (sin stock)',
     origin: 'Transferencias de salida abiertas (stock.picking) e inventario (product.product) del almacén (0114) ONLINE en Odoo, actualizados cada minuto.',
-    rule: 'Pedidos en «Por confirmar» (con Estado en WMS) con stock libre en ONLINE menor a la cantidad pedida, o confirmados («Por confirmar» sin pasar al almacén, «En preparación» o «Sin despacho») cuya entrega abierta en Odoo no tiene stock reservado (últimos 7 días).',
-    note: 'Responsable: Ventas (contactar al cliente, ofrecer reemplazo o gestionar reposición). Excluye cotizaciones en borrador sin Estado en WMS.',
+    rule: 'Pedidos confirmados (sin pasar al almacén, «En preparación» o «Sin despacho») cuya entrega abierta en Odoo no tiene stock reservado (últimos 7 días).',
+    note: 'Responsable: Ventas (contactar al cliente, ofrecer reemplazo o gestionar reposición). Una cotización no es Yuca hasta que se confirma.',
     align: 'left',
   },
   preparing: {
@@ -249,6 +250,7 @@ export function PedidosView() {
   // the queue shrank under the current page (orders left the tab while it refreshed): back to page 1
   if (!list.loading && !list.error && shownPage > 0 && list.data && !list.data.rows.length) setPage(0);
   const summary = useAsync(() => fetchOrderSummary(s.country, brand, channel || null), [s.country, brand, channel], []);
+  const delivery = useAsync(() => fetchOpenDeliveryChanges(s.country, brand), [s.country, brand], new Map());
   const meta = useAsync(() => fetchOrderQueueMeta(s.country), [s.country], null);
 
   // the guardian updates order_queue_meta once per sync (every minute): refetch quietly, at most every 20 s
@@ -259,6 +261,7 @@ export function PedidosView() {
       last.current = Date.now();
       list.reload();
       summary.reload();
+      delivery.reload();
       meta.reload();
     };
     const wait = 20_000 - (Date.now() - last.current);
@@ -353,6 +356,7 @@ export function PedidosView() {
             onClick={() => {
               list.reload();
               summary.reload();
+              delivery.reload();
               meta.reload();
             }}
             aria-label="Actualizar pedidos"
@@ -547,6 +551,12 @@ export function PedidosView() {
           <Icon name="bag" size="sm" />
           Productos
         </button>
+        {delivery.data?.size && s.can('almacen', 'view') ? (
+          <Link className="btn sm" href="/almacen?cat=cambio_envio" title="Pedidos sin salir a los que les cambiaron la dirección, la agencia o el embalaje">
+            <Icon name="pin" size="sm" />
+            Cambios de entrega <span className="tnum">{fmt(delivery.data.size)}</span>
+          </Link>
+        ) : null}
         <button className="btn sm" onClick={exportXlsx} disabled={exporting != null} title="Descarga en Excel todos los pedidos del filtro actual (etapa, canal, marca y búsqueda)">
           <Icon name="download" size="sm" />
           {exporting != null ? `Exportando… ${exporting ? fmt(exporting) : ''}` : 'Excel'}
@@ -695,6 +705,7 @@ export function PedidosView() {
                       <div className={`oq-small oq-age ${pending ? ageClass(m) : ''}`}>{pending ? `hace ${waitTxt(m)}` : dateTime(r.stage_since)}</div>
                     </td>
                     <td>
+                      <DeliveryChangePill req={r.odoo_id ? delivery.data?.get(r.odoo_id) : undefined} />
                       {r.agency || r.tracking_code ? (
                         <>
                           <div>{r.agency ?? '—'}</div>
@@ -1095,6 +1106,22 @@ const NOTICE_PILL: Record<string, { label: string; cls: string }> = {
   skipped: { label: 'Aviso no enviado', cls: 'line' },
 };
 /** Shipping notice of the order (0492): sent / delivered / read / failed, and whether the customer answered. */
+/** The address or agency changed after the order was confirmed: seen in the list, with what changed on hover (PEN-15835). */
+function DeliveryChangePill({ req }: { req: WarehouseRequest | undefined }) {
+  if (!req) return null;
+  const what = warehouseOpsChanges(req)
+    .map((c) => `${c.label}: ${c.before ? `${c.before} → ` : ''}${c.after || '—'}`)
+    .join('\n');
+  const reviewed = req.status === 'verified';
+  return (
+    <div>
+      <span className={`pill ${reviewed ? 'info' : 'warn'}`} title={what || req.detail || req.title}>
+        <Icon name={reviewed ? 'check' : 'pin'} size="xs" />
+        {reviewed ? 'Cambio de entrega verificado' : 'Cambió la entrega'}
+      </span>
+    </div>
+  );
+}
 function NoticePill({ r }: { r: OrderQueueRow }) {
   if (!r.notice_status) return null;
   const p = NOTICE_PILL[r.notice_status] ?? { label: r.notice_status, cls: 'line' };

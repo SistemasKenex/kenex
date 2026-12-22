@@ -12,7 +12,17 @@ export interface PrintItem {
   attrs: { key: string; value: string }[];
   preview: string | null;
 }
+/** Where the products to label are (0592, PEN-15832): almacén hands them over, the labeling area returns them done. */
+export type LabelStatus = 'pending' | 'in_labeling' | 'labeled';
+export const LABEL_STATUS: Record<LabelStatus, { label: string; pill: string }> = {
+  pending: { label: 'Por entregar', pill: 'warn' },
+  in_labeling: { label: 'En rotulación', pill: 'info' },
+  labeled: { label: 'Rotulado', pill: 'ok' },
+};
 export interface PrintJob {
+  label_status: LabelStatus;
+  label_status_at: string | null;
+  label_status_by: string | null;
   odoo_id: number;
   brand: string | null;
   order_name: string | null;
@@ -36,6 +46,12 @@ export async function fetchPrintJobs(country: string, pending: boolean): Promise
   return (data ?? []) as PrintJob[];
 }
 
+/** Orders still to be labeled (the ones already labeled only wait for their dispatch). */
 export async function fetchPrintJobsCount(country: string): Promise<number> {
-  return (await fetchPrintJobs(country, true)).length;
+  return (await fetchPrintJobs(country, true)).filter((j) => j.label_status !== 'labeled').length;
+}
+
+export async function setLabelStatus(odooId: number, status: LabelStatus): Promise<void> {
+  const { error } = await rpc('print_job_set_label_status', { p_odoo_id: odooId, p_status: status });
+  if (error) throw error;
 }

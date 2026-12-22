@@ -92,6 +92,14 @@ export async function fetchWarehouseRequests(country: string, f: WarehouseFilter
   return (data ?? []) as unknown as WarehouseRequest[];
 }
 
+/** Open changes of address, agency or packaging by Odoo order, the most recent of each one (PEN-15835). */
+export async function fetchOpenDeliveryChanges(country: string, brand: string | null): Promise<Map<number, WarehouseRequest>> {
+  const rows = await fetchWarehouseRequests(country, { status: 'open', source: 'all', direction: 'to_almacen', brand, q: '' }, 1000);
+  const out = new Map<number, WarehouseRequest>();
+  for (const r of rows) if (r.odoo_order_id && !out.has(r.odoo_order_id) && warehouseOpsCategory(r) === 'cambio_envio') out.set(r.odoo_order_id, r);
+  return out;
+}
+
 export async function fetchWarehouseCounts(country: string, direction?: 'to_almacen' | 'to_ventas'): Promise<Record<string, number>> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- p_direction is newer than database.types.ts
   const { data, error } = await (supabase().rpc as any)('warehouse_request_counts', { p_country: country, p_direction: direction ?? null });

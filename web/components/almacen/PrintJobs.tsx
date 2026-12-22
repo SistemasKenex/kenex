@@ -1,12 +1,15 @@
 'use client';
 // Almacén → «Impresión» (0521, Gabriel 9-dic): orders with the printing service (personalization / sublimation) and, for
 // each product, what to print: the text, font and preview the client chose in Shopify, or the note of an Odoo order.
+// PEN-15832: each order says whether its products were handed to the labeling area and whether they are already labeled.
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon';
-import { BrandTag, Empty, ErrorState, Loading } from '../ui';
+import { BrandTag, Empty, ErrorState, Loading, useToast } from '../ui';
+import { useSession } from '@/lib/session';
+import { useNames } from '@/lib/data/profiles';
 import { useAsync, useDebounced } from '@/lib/hooks';
-import { dateTime, fmt, norm } from '@/lib/format';
-import { fetchPrintJobs, type PrintJob } from '@/lib/data/print_jobs';
+import { dateTime, errMsg, fmt, norm } from '@/lib/format';
+import { fetchPrintJobs, LABEL_STATUS, setLabelStatus, type LabelStatus, type PrintJob } from '@/lib/data/print_jobs';
 import type { OrderStage } from '@/lib/data/orders';
 import { STAGE_LABEL, STAGE_PILL } from '../pedidos/PedidosView';
 
@@ -14,7 +17,21 @@ const matches = (j: PrintJob, q: string) =>
   !q ||
   norm([j.order_name, j.client_ref, j.customer_name, j.note, ...j.items.flatMap((i) => [i.product, i.sku, ...i.attrs.map((a) => a.value)])].filter(Boolean).join(' ')).includes(norm(q));
 
-export function PrintJobsPanel({ country }: { country: string }) {
+const LABEL_KEYS = Object.keys(LABEL_STATUS) as LabelStatus[];
+/** What the person does next with the products of an order, and how to go back one step. */
+const NEXT: Record<LabelStatus, { to: LabelStatus; label: string; icon: 'send' | 'check' } | null> = {
+  pending: { to: 'in_labeling', label: 'Entregar a rotulación', icon: 'send' },
+  in_labeling: { to: 'labeled', label: 'Marcar rotulado', icon: 'check' },
+  labeled: null,
+};
+const BACK: Record<LabelStatus, LabelStatus | null> = { pending: null, in_labeling: 'pending', labeled: 'in_labeling' };
+
+export function PrintJobsPanel({ country, onChanged }: { country: string; onChanged?: () => void }) {
+  const s = useSession();
+  const toast = useToast();
+  const canEdit = s.can('almacen', 'edit');
+  const [label, setLabel] = useState<LabelStatus | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [pending, setPending] = useState(true);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
@@ -24,7 +41,22 @@ export function PrintJobsPanel({ country }: { country: string }) {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stable reload handle
   }, []);
-  const rows = useMemo(() => (list.data ?? []).filter((j) => matches(j, dq)), [list.data, dq]);
+  const found = useMemo(() => (list.data ?? []).filter((j) => matches(j, dq)), [list.data, dq]);
+  const rows = label ? found.filter((j) => j.label_status === label) : found;
+  const names = useNames((list.data ?? []).map((j) => j.label_status_by), country);
+  const move = async (j: PrintJob, to: LabelStatus) => {
+    setBusyId(j.odoo_id);
+    try {
+      await setLabelStatus(j.odoo_id, to);
+      toast(`${j.order_name ?? 'Pedido'}: ${LABEL_STATUS[to].label}`);
+      list.reload();
+      onChanged?.();
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <>
@@ -36,6 +68,16 @@ export function PrintJobsPanel({ country }: { country: string }) {
           <button aria-pressed={!pending} onClick={() => setPending(false)}>
             Todas (45 días)
           </button>
+        </div>
+        <div className="seg" role="group" aria-label="Rotulación">
+          <button aria-pressed={label === null} onClick={() => setLabel(null)}>
+            Rotulación: todas
+          </button>
+          {LABEL_KEYS.map((k) => (
+            <button key={k} aria-pressed={label === k} onClick={() => setLabel(k)}>
+              {LABEL_STATUS[k].label} <span className="tnum faint">{fmt(found.filter((j) => j.label_status === k).length)}</span>
+            </button>
+          ))}
         </div>
         <label className="input-icon" style={{ flex: 1, minWidth: 220 }}>
           <Icon name="search" size="sm" />
@@ -51,7 +93,9 @@ export function PrintJobsPanel({ country }: { country: string }) {
         <Loading />
       ) : !rows.length ? (
         <Empty icon="edit" title="Sin impresiones">
-          {pending ? 'No hay pedidos con servicio de impresión por hacer.' : 'No hay pedidos con impresión en los últimos 45 días.'}
+          {label || dq
+            ? 'Ningún pedido coincide con este filtro.'
+            : pending ? 'No hay pedidos con servicio de impresión por hacer.' : 'No hay pedidos con impresión en los últimos 45 días.'}
         </Empty>
       ) : (
         <div className="print-jobs" style={{ display: 'grid', gap: 10 }}>
@@ -66,6 +110,31 @@ export function PrintJobsPanel({ country }: { country: string }) {
                 <span style={{ flex: 1 }} />
                 {j.customer_name ? <span>{j.customer_name}</span> : null}
                 <span className="faint" style={{ fontSize: 12 }}>{j.ordered_at ? dateTime(j.ordered_at) : ''}</span>
+              </div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 8 }} data-testid={`label-${j.odoo_id}`}>
+                <span className={`pill ${LABEL_STATUS[j.label_status].pill}`}>{LABEL_STATUS[j.label_status].label}</span>
+                {j.label_status_at ? (
+                  <span className="faint" style={{ fontSize: 12 }}>
+                    {[names(j.label_status_by), dateTime(j.label_status_at)].filter(Boolean).join(' · ')}
+                  </span>
+                ) : null}
+                {canEdit ? (
+                  <>
+                    <span style={{ flex: 1 }} />
+                    {BACK[j.label_status] ? (
+                      <button type="button" className="btn sm ghost" disabled={busyId === j.odoo_id} onClick={() => move(j, BACK[j.label_status]!)} title={`Volver a «${LABEL_STATUS[BACK[j.label_status]!].label}»`}>
+                        <Icon name="undo" size="xs" />
+                        Deshacer
+                      </button>
+                    ) : null}
+                    {NEXT[j.label_status] ? (
+                      <button type="button" className="btn sm pri" disabled={busyId === j.odoo_id} onClick={() => move(j, NEXT[j.label_status]!.to)}>
+                        <Icon name={NEXT[j.label_status]!.icon} size="xs" />
+                        {busyId === j.odoo_id ? 'Guardando…' : NEXT[j.label_status]!.label}
+                      </button>
+                    ) : null}
+                  </>
+                ) : null}
               </div>
               {j.items.length ? (
                 <table className="t">
