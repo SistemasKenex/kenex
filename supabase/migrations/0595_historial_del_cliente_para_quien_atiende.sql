@@ -2,7 +2,9 @@
 -- «No deja consultar el historial de lo que señala el cliente». The customer quoted messages of a case that belonged to
 -- another advisor, so whoever had the new one could not read them.
 -- Read only and narrow: while the person holds an open conversation, the EARLIER cases of the same customer, country and
--- brand. Messages, their files and the list of cases. conversations keeps its policy (inbox lists, counts and every write
+-- brand, once that customer has written in it (creating an empty chat for someone does not open their history). What was
+-- said with the customer, its files and the list of cases; internal notes and events stay with who sees the case.
+-- conversations keeps its policy (inbox lists, counts and every write
 -- check do not change), and the access ends when the chat is closed or passed on.
 
 begin;
@@ -19,6 +21,8 @@ returns setof uuid language sql stable security definer set search_path = '' as 
    where auth.uid() is not null
      and mine.assignee_user_id = auth.uid() and mine.status in ('open', 'pending', 'snoozed')
      and app.can(mine.country, 'conversaciones', 'view') and app.brand_ok(mine.country, mine.brand)
+     -- only the channels write inbound messages: nobody can fake this from the app
+     and exists (select 1 from public.messages i where i.conversation_id = mine.id and i.direction = 'in')
 $$;
 revoke all on function app.held_history_ids() from public, anon;
 grant execute on function app.held_history_ids() to authenticated, service_role;
@@ -27,7 +31,7 @@ grant execute on function app.held_history_ids() to authenticated, service_role;
 alter policy messages_select on public.messages using (
   (country = any ((select app.countries_see_all())::text[]))
   or app.can_see_conversation_with((select app.my_scope()), (select auth.uid()), (select app.my_queue_ids()), conversation_id)
-  or conversation_id in (select app.held_history_ids()));
+  or (not is_private and conversation_id in (select app.held_history_ids())));
 alter policy media_select on public.media using (
   (country = any ((select app.countries_see_all())::text[]))
   or app.can_see_conversation_with((select app.my_scope()), (select auth.uid()), (select app.my_queue_ids()), conversation_id)

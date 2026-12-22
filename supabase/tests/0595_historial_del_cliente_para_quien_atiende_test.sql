@@ -28,6 +28,9 @@ begin
     insert into public.messages (conversation_id, country, direction, author_type, kind, body) values (x, 'VE', 'in', 'contact', 'image', 'ZZT') returning id into m;
     insert into public.media (message_id, conversation_id, country, kind, storage_path) values (m, x, 'VE', 'image', 'whatsapp/' || x || '/zzt.jpg');
   end loop;
+  -- internal note of the old case
+  insert into public.messages (conversation_id, country, direction, author_type, author_id, kind, is_private, body)
+  values ((select id from t_ids where k = 'old'), 'VE', 'out', 'user', v_b, 'note', true, 'ZZT note');
 end $$;
 
 create function pg_temp.sees(p_user text) returns text language plpgsql as $$
@@ -61,7 +64,14 @@ begin
   exception when insufficient_privilege then null; end;
   begin perform public.move_stage((select id from t_ids where k = 'old'), 'in_review', 'user'); raise exception 'FAIL 4: the old case can be moved';
   exception when insufficient_privilege then null; end;
+  if exists (select 1 from public.messages where conversation_id = (select id from t_ids where k = 'old') and is_private) then raise exception 'FAIL 8: internal notes of the old case are open'; end if;
   reset role;
+  -- a chat where the customer has not written does not open their history
+  delete from public.media where conversation_id = (select id from t_ids where k = 'mine');
+  delete from public.messages where conversation_id = (select id from t_ids where k = 'mine');
+  v := pg_temp.sees('a'); if v not like '%old:00000%' then raise exception 'FAIL 9: an empty chat opens the history: %', v; end if;
+  insert into public.messages (conversation_id, country, direction, author_type, kind, body) values ((select id from t_ids where k = 'mine'), 'VE', 'in', 'contact', 'text', 'ZZT');
+  v := pg_temp.sees('a'); if v not like '%old:11110%' then raise exception 'FAIL 10: history closed after the customer wrote: %', v; end if;
   -- closed or passed on: the access ends
   update public.conversations set status = 'resolved' where id = (select id from t_ids where k = 'mine');
   v := pg_temp.sees('a'); if v not like '%old:00000%' then raise exception 'FAIL 5: closed chat still opens the history: %', v; end if;
