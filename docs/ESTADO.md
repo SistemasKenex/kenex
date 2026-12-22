@@ -10,9 +10,9 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### 22-dic, tarde: búsqueda, TV y cambios de Odoo (0599–0601, PEN-15859 y PEN-15860) · SIN APLICAR
+### 22-dic, tarde: búsqueda, TV y cambios de Odoo (0599–0601, PEN-15859 y PEN-15860) · APLICADAS el 22-dic
 
-Rama `fix/busqueda-tv-y-solicitudes`. Solo base de datos: no hay que publicar el front ni funciones. Aplicar en orden con `supa_sql.py` (0599 → 0600 → 0601).
+Aplicadas con `supa_sql.py` (12:47, hora de Ecuador). Solo base de datos: el front y las funciones no cambian. Las 17 pruebas de `supabase/tests` pasan contra producción.
 
 - **0599, cambios de Odoo** (PEN-15860): `motor_warehouse_odoo_upsert` fallaba al unir un segundo cambio a una solicitud sin mensajes (`array_agg` de cero filas = NULL) y detenía la pasada completa hasta vencer los 20 minutos de `merge_minutes`; entonces el cambio entraba como otra solicitud.
 - **0600, búsqueda, TV y avisos** (PEN-15859): los mensajes se buscan por el índice de texto sin RLS (`app.search_message_cands`, solo ids) y los permisos se aplican del más nuevo al más viejo hasta completar el límite; los contactos salen por parecido (`app.search_contact_matches`, reemplaza a `search_contact_cands`, que cortaba en 300 antes de mirar permisos). `order_is_yuca`, `order_is_office_pickup` y `order_is_warehouse_yuca` pasan a plpgsql con las mismas condiciones. Los avisos de pedido cuentan los envíos de 24 h una vez (antes 4.692 veces, 10 s de CPU cada 2 minutos).
