@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { Avatar, Chan, ErrorState, Loading, Modal, Vert, useToast } from '../ui';
-import { MessageItem, ReplyQuote, replyRefOf } from './MessageItem';
+import { MessageItem, ReplyQuote, replyRefOf, showMessage } from './MessageItem';
 import { useSession } from '@/lib/session';
 import { useAsync, useNow } from '@/lib/hooks';
 import { useMessageBroadcast } from '@/lib/realtime';
@@ -13,6 +13,7 @@ import {
   fetchLatestHandoff,
   fetchMediaFor,
   fetchMessages,
+  fetchMessagesByIds,
   fetchContactCases,
   type CaseInfo,
   fetchNewerMessages,
@@ -24,8 +25,6 @@ import {
   sendReply,
   fetchConversationChannels,
   fetchFollowups,
-  type PendingImage,
-  type ReplyFileKind,
   closeConversation,
   reopenConversation,
   takeConversation,
@@ -39,37 +38,10 @@ import { AssigneePicker } from './AssigneePicker';
 import { useQuickReplies } from './QuickReplies';
 import { unfilledVariables } from '@/lib/quickReplies';
 import { DictationButton } from './Dictation';
-import { prepareImage } from '../public/Media';
-import { uuid } from '@/lib/format';
+import { AttachmentTray, useAttachments } from './Attachments';
+import { FILE_ACCEPT, fileKindOf } from '@/lib/attachments';
 import { dateLabel, dateTime, errMsg, minutesSince, waitTxt } from '@/lib/format';
 
-const DOC_MIMES = [
-  'application/pdf',
-  'application/msword',
-  'application/vnd.ms-excel',
-  'text/plain',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-];
-const FILE_ACCEPT = `image/*,video/mp4,video/3gpp,${DOC_MIMES.join(',')},.pdf,.doc,.docx,.xls,.xlsx`;
-function fileKindOf(f: File): ReplyFileKind | null {
-  if (f.type.startsWith('image/')) return 'image';
-  if (f.type === 'video/mp4' || f.type === 'video/3gpp') return 'video';
-  if (DOC_MIMES.includes(f.type)) return 'document';
-  return null;
-}
-
-/** Image waiting in the composer. `pending` survives failures so a retry reuses the upload and the client_msg_id. */
-interface ComposerImage {
-  blob: Blob;
-  url: string;
-  /** 9-dic: PDF/Office document or MP4 video besides images (WhatsApp only) */
-  kind: ReplyFileKind;
-  name: string;
-  pending: PendingImage;
-  progress: number | null;
-  failed: boolean;
-}
 import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, caseMotive, contactLabel, handoffReasonLabel, intentLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
@@ -131,8 +103,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [img, setImg] = useState<ComposerImage | null>(null);
-  const [preparing, setPreparing] = useState(false);
+  const att = useAttachments(conv.channel_kind, (m) => toast(m, 'err'));
+  const hasFiles = att.files.length > 0;
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [stageMove, setStageMove] = useState<StageWithPipeline | null>(null);
@@ -306,6 +278,9 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       }
       addMedia(p.rows);
     } catch (e) {
+      // a jump asks for the next page by itself: without this a failing connection would retry forever
+      setJump(null);
+      setJumpMsg(null);
       toast(errMsg(e), 'err');
     } finally {
       setLoadingOlder(false);
@@ -316,15 +291,17 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const topRef = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  // PEN-15846: a quoted message that is not loaded yet (older, or from an earlier case): page back until it shows
+  const [jumpMsg, setJumpMsg] = useState<Message | null>(null);
   useEffect(() => {
     const el = topRef.current;
     const root = scroller.current;
-    if (!el || !root || loading || loadingOlder || jump || cases.loading || typeof IntersectionObserver === 'undefined') return;
+    if (!el || !root || loading || loadingOlder || jump || jumpMsg || cases.loading || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((e) => e[0]?.isIntersecting && loadOlder(), { root, rootMargin: '160px 0px 0px 0px' });
     io.observe(el);
     return () => io.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loadOlder reads exactly these paging states
-  }, [loading, loadingOlder, cursor, pastIdx, pastCursor, nextPast?.id, msgs.length, jump, cases.loading]);
+  }, [loading, loadingOlder, cursor, pastIdx, pastCursor, nextPast?.id, msgs.length, jump, jumpMsg, cases.loading]);
 
   // The side panel asks to go to a case of this contact (event, since Thread and SidePanel are siblings).
   useEffect(() => {
@@ -349,14 +326,55 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       // no earlier case shown: the current one is the whole thread
       stickBottom.current = true;
       root.scrollTop = root.scrollHeight;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- the jump is a one-shot request answered here
       setJump(null);
     } else if (jump !== conv.id && (idx < 0 || idx < pastIdx)) {
       toast('Ese caso no tiene mensajes para mostrar.', 'err');
       setJump(null);
-    } else loadOlder();
+    } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the jump is a one-shot request: pages back until it shows
+      loadOlder();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-check after every page that loads
   }, [jump, msgs, loading, loadingOlder, cases.loading, cursor, pastIdx]);
+  const goToMessage = async (id: string) => {
+    if (showMessage(id) || jumpMsg) return;
+    try {
+      const m = quoted[id] ?? (await fetchMessagesByIds([id]))[0];
+      if (m && (m.conversation_id === conv.id || pastCases.some((c) => c.id === m.conversation_id))) setJumpMsg(m);
+      else toast('Ese mensaje ya no está disponible.', 'err');
+    } catch (e) {
+      toast(errMsg(e), 'err');
+    }
+  };
+  useEffect(() => {
+    if (!jumpMsg || loading || loadingOlder || cases.loading) return;
+    if (showMessage(jumpMsg.id)) {
+      stickBottom.current = false;
+      setJumpMsg(null);
+    } else if (!cursor && !nextPast) {
+      toast('Ese mensaje ya no está disponible.', 'err');
+      setJumpMsg(null);
+    } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the jump is a one-shot request: pages back until it shows
+      loadOlder();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-check after every page that loads
+  }, [jumpMsg, msgs, loading, loadingOlder, cases.loading, cursor, pastIdx]);
+  // Quoted messages outside the loaded stretch: read once, so the quote shows its photo without scrolling up
+  const [quoted, setQuoted] = useState<Record<string, Message>>({});
+  const askedQuotes = useRef(new Set<string>());
+  useEffect(() => {
+    const have = new Set(msgs.map((m) => m.id));
+    const missing = [...new Set(msgs.map((m) => replyRefOf(m.payload)?.id))].filter((id): id is string => !!id && !have.has(id) && !askedQuotes.current.has(id));
+    if (!missing.length) return;
+    missing.forEach((id) => askedQuotes.current.add(id));
+    fetchMessagesByIds(missing)
+      .then((rows) => {
+        setQuoted((x) => ({ ...x, ...Object.fromEntries(rows.map((m) => [m.id, m])) }));
+        addMedia(rows);
+      })
+      .catch(() => missing.forEach((id) => askedQuotes.current.delete(id))); // the quote keeps its text; asked again with the next messages
+  }, [msgs]);
   useEffect(() => {
     if (!flash) return;
     const t = setTimeout(() => setFlash(null), 2000);
@@ -464,73 +482,37 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const reactivate = () => act(() => reopenConversation(conv.id), { status: 'open', snoozed_until: null }, 'Conversación reactivada · seguimientos cancelados');
 
 
-  // ---------- image replies ----------
-  const clearImg = useCallback(() => {
-    setImg((x) => {
-      if (x) URL.revokeObjectURL(x.url);
-      return null;
-    });
-  }, []);
-  // a different conversation never inherits the image of the previous one
-  useEffect(() => clearImg, [conv.id, clearImg]);
-  const pickImage = async (file: File | null | undefined) => {
-    if (!file || sending) return;
-    const kind = fileKindOf(file);
-    if (kind !== 'image') {
-      if (!kind) return toast('Formato no admitido: imagen, PDF, Word, Excel o video MP4.', 'err');
-      if (conv.channel_kind !== 'whatsapp') return toast('Los documentos y videos solo se envían por WhatsApp.', 'err');
-      const max = kind === 'video' ? 16 : 25;
-      if (file.size > max * 1024 * 1024) return toast(kind === 'video' ? 'El video pesa más de 16 MB (límite de WhatsApp).' : 'El documento pesa más de 25 MB.', 'err');
-      setImg((x) => {
-        if (x) URL.revokeObjectURL(x.url);
-        return { blob: file, url: kind === 'video' ? URL.createObjectURL(file) : '', kind, name: file.name, pending: { clientMsgId: uuid(), storagePath: null }, progress: null, failed: false };
-      });
-      setMode('reply');
-      return;
-    }
-    setPreparing(true);
-    try {
-      const blob = await prepareImage(file);
-      setImg((x) => {
-        if (x) URL.revokeObjectURL(x.url);
-        return { blob, url: URL.createObjectURL(blob), kind: 'image', name: file.name, pending: { clientMsgId: uuid(), storagePath: null }, progress: null, failed: false };
-      });
-      setMode('reply');
-    } catch (e) {
-      toast(errMsg(e), 'err');
-    } finally {
-      setPreparing(false);
-    }
+  // ---------- replies (text, or files with an optional comment) ----------
+  const attach = async (files: File[]) => {
+    if (sending) return;
+    if (await att.add(files)) setMode('reply');
   };
-  const sendImage = async () => {
-    if (!img || sending) return;
-    const caption = text.trim();
+  const sendFiles = async (caption: string) => {
     setSending(true);
-    setImg({ ...img, progress: 0, failed: false });
-    try {
-      await sendImageReply(conv.id, img.blob, caption, img.pending, (f) => setImg((x) => (x ? { ...x, progress: f } : x)), img.kind, img.name, viaOther, quoteId);
-      clearImg();
-      setReplyTo(null);
-      setText('');
+    const { sent, total, failed } = await att.sendAll(async (f, first, onProgress) => {
+      await sendImageReply(conv.id, f.blob, first ? caption : '', f.pending, onProgress, f.kind, f.name, viaOther, first ? quoteId : null);
+      if (first) {
+        // the comment and the quote went with this one; what the advisor typed meanwhile stays
+        setReplyTo(null);
+        setText((x) => (x.trim() === caption ? '' : x));
+      }
       stickBottom.current = true;
       catchUp();
-    } catch (e) {
-      setImg((x) => (x ? { ...x, progress: null, failed: true } : x));
-      toast(`No se envió ${img.kind === 'image' ? 'la imagen' : img.kind === 'video' ? 'el video' : 'el documento'}: ${errMsg(e)}`, 'err');
-    } finally {
-      setSending(false);
-    }
+    });
+    setSending(false);
+    if (failed) toast(`${total > 1 ? `Salieron ${sent} de ${total}. ` : ''}No se envió ${failed.file.name || 'el archivo'}: ${errMsg(failed.error)}`, 'err');
   };
 
   const send = async () => {
-    if (mode === 'reply' && img) return sendImage();
     const t = text.trim();
-    if (!t || sending) return;
+    const files = mode === 'reply' && hasFiles;
+    if ((!t && !files) || sending) return;
     const unfilled = mode === 'reply' ? unfilledVariables(t) : [];
     if (unfilled.length) {
       toast(`Completa ${unfilled.map((k) => `{${k}}`).join(', ')} antes de enviar: el cliente lo vería tal cual`, 'err');
       return;
     }
+    if (files) return sendFiles(t);
     setSending(true);
     try {
       if (mode === 'note') {
@@ -591,7 +573,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   // Quoted message resolved from what is loaded in the thread (the reply_to snapshot has no media)
   const quotedOf = (m: Message) => {
     const id = replyRefOf(m.payload)?.id;
-    const q = id ? msgById.get(id) : undefined;
+    const q = id ? (msgById.get(id) ?? quoted[id]) : undefined;
     return q ? { m: q, media: media[q.id] } : undefined;
   };
   // Day separators
@@ -851,7 +833,9 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           {cursor || nextPast ? (
             <div className="older" ref={topRef}>
               <button className="btn xs ghost" onClick={loadOlder} disabled={loadingOlder}>
-                {loadingOlder
+                {jumpMsg
+                  ? 'Buscando el mensaje citado…'
+                  : loadingOlder
                   ? 'Cargando…'
                   : cursor || pastCursor
                     ? 'Ver mensajes anteriores'
@@ -900,6 +884,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                   quoted={quotedOf(x.m)}
                   authorName={x.m.author_type === 'user' ? names(x.m.author_id) : null}
                   onReply={canQuote(x.m) ? startReply : undefined}
+                  onGoTo={goToMessage}
                 />
               </div>
             ),
@@ -951,10 +936,10 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             onDrop={(e) => {
               setDragOver(false);
               if (mode !== 'reply' || !windowOpen) return;
-              const f = [...e.dataTransfer.files].find((x) => fileKindOf(x));
-              if (!f) return;
+              const dropped = [...e.dataTransfer.files];
+              if (!dropped.length) return;
               e.preventDefault();
-              pickImage(f);
+              attach(dropped);
             }}
           >
             {mode === 'reply' && replyTo ? (
@@ -974,48 +959,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                 />
               </div>
             ) : null}
-            {mode === 'reply' && (img || preparing) ? (
-              <div className={`cimg ${img?.failed ? 'failed' : ''}`} data-testid="composer-image">
-                {img?.kind === 'video' ? (
-                  <video src={img.url} muted preload="metadata" aria-label="Video por enviar" />
-                ) : img?.kind === 'document' ? (
-                  <span className="ph">
-                    <Icon name="file" />
-                  </span>
-                ) : img ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- local blob preview
-                  <img src={img.url} alt="Imagen por enviar" />
-                ) : (
-                  <span className="ph">
-                    <Icon name="image" />
-                  </span>
-                )}
-                <div className="ci">
-                  <b>
-                    {preparing
-                      ? 'Preparando imagen…'
-                      : img?.failed
-                        ? 'No se envió · pulsa Enviar para reintentar'
-                        : img?.progress != null
-                          ? `Subiendo… ${Math.round(img.progress * 100)} %`
-                          : img?.kind === 'image'
-                            ? 'Imagen lista'
-                            : `${img?.name ?? 'Archivo'} · ${((img?.blob.size ?? 0) / 1048576).toFixed(1)} MB`}
-                  </b>
-                  <span className="faint">El texto de abajo va como comentario (opcional).</span>
-                  {img?.progress != null ? (
-                    <span className="cbar" role="progressbar" aria-label="Subiendo imagen" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(img.progress * 100)}>
-                      <i style={{ width: `${Math.round(img.progress * 100)}%` }} />
-                    </span>
-                  ) : null}
-                </div>
-                {img && !sending ? (
-                  <button type="button" className="iconbtn" onClick={clearImg} aria-label="Quitar adjunto" title="Quitar adjunto">
-                    <Icon name="x" size="sm" />
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
+            {mode === 'reply' ? <AttachmentTray files={att.files} preparing={att.preparing} sending={sending} onRemove={att.remove} /> : null}
             <label className="sr" htmlFor="ta">
               {mode === 'note' ? 'Nota interna' : 'Respuesta'}
             </label>
@@ -1042,14 +986,14 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               }}
               onPaste={(e) => {
                 if (mode !== 'reply' || !windowOpen) return;
-                const f = [...e.clipboardData.files].find((x) => x.type.startsWith('image/'));
-                if (!f) return;
+                const pasted = [...e.clipboardData.files].filter((x) => fileKindOf(x) === 'image');
+                if (!pasted.length) return;
                 e.preventDefault();
-                pickImage(f);
+                attach(pasted);
               }}
               placeholder={
-                mode === 'reply' && img
-                  ? `Comentario ${img.kind === 'image' ? 'de la imagen' : img.kind === 'video' ? 'del video' : 'del documento'} (opcional)…`
+                mode === 'reply' && hasFiles
+                  ? 'Comentario (opcional)…'
                   : mode === 'note'
                   ? 'Nota interna: solo la ve el equipo.'
                   : windowOpen
@@ -1065,9 +1009,9 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                     type="button"
                     className="iconbtn"
                     onClick={() => fileInput.current?.click()}
-                    disabled={!windowOpen || sending || preparing}
-                    aria-label="Adjuntar imagen, PDF o video"
-                    title="Adjuntar imagen, PDF, Word, Excel o video MP4 (también puedes pegar o arrastrar)"
+                    disabled={!windowOpen || sending || att.preparing}
+                    aria-label="Adjuntar imágenes, PDF o video"
+                    title="Adjuntar una o varias imágenes, PDF, Word, Excel o video MP4 (también puedes pegar o arrastrar)"
                   >
                     <Icon name="clip" size="sm" />
                   </button>
@@ -1075,12 +1019,13 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                     ref={fileInput}
                     type="file"
                     accept={FILE_ACCEPT}
+                    multiple
                     hidden
                     data-testid="composer-file"
                     onChange={(e) => {
-                      const f = e.target.files?.[0];
+                      const picked = [...(e.target.files ?? [])];
                       e.target.value = '';
-                      pickImage(f);
+                      attach(picked);
                     }}
                   />
                 </>
@@ -1108,7 +1053,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
               <button
                 className={`btn sm ${mode === 'note' ? 'notebtn' : 'pri'}`}
                 onClick={send}
-                disabled={sending || preparing || dictating || (mode === 'reply' && img ? false : !text.trim()) || (mode === 'reply' && !windowOpen)}
+                disabled={sending || att.preparing || dictating || (mode === 'reply' && hasFiles ? false : !text.trim()) || (mode === 'reply' && !windowOpen)}
                 title={dictating ? 'Detén el dictado para enviar' : undefined}
               >
                 <Icon name={mode === 'note' ? 'note' : 'send'} size="sm" />

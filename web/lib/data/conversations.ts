@@ -144,32 +144,21 @@ export interface CaseInfo
   /** Reason of the latest AI handoff of the case, when there was one. */
   handoff_reason: string | null;
 }
-/** Every case of the contact this person can see (RLS: any channel, any brand), newest first, current one included.
- *  The thread pages into them as the advisor scrolls up; the side panel lists them (one thread per customer, PEN-15679). */
+/** Every case of the contact this person can see, newest first, current one included. Besides their own, whoever holds an
+ *  open case reads the earlier ones of that customer (0595). The thread pages into them as the advisor scrolls up; the
+ *  side panel lists them (one thread per customer, PEN-15679). */
 export async function fetchContactCases(contactId: string): Promise<CaseInfo[]> {
-  const sb = supabase();
-  const { data, error } = await sb
-    .from('conversations')
-    .select('id, number, status, created_at, last_message_at, channel_kind, intent, summary, assignee_user_id, handled_by')
-    .eq('contact_id', contactId)
-    .order('created_at', { ascending: false })
-    .limit(100);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- function newer than the generated types
+  const { data, error } = await (supabase() as any).rpc('contact_cases', { p_contact_id: contactId });
   if (error) throw error;
-  const rows = (data ?? []) as Omit<CaseInfo, 'handoff_reason'>[];
-  const reasons = new Map<string, string | null>();
-  if (rows.length) {
-    // best effort: the separator falls back to intent / summary without it
-    const h = await sb
-      .from('handoffs')
-      .select('conversation_id, reason')
-      .in(
-        'conversation_id',
-        rows.map((r) => r.id),
-      )
-      .order('created_at', { ascending: false });
-    for (const x of (h.data ?? []) as { conversation_id: string; reason: string | null }[]) if (!reasons.has(x.conversation_id)) reasons.set(x.conversation_id, x.reason);
-  }
-  return rows.map((r) => ({ ...r, handoff_reason: reasons.get(r.id) ?? null }));
+  return (data ?? []) as CaseInfo[];
+}
+/** Specific messages (the ones quoted by others); those this person cannot read are simply absent. */
+export async function fetchMessagesByIds(ids: string[]): Promise<Message[]> {
+  if (!ids.length) return [];
+  const { data, error } = await supabase().from('messages').select('*').in('id', ids);
+  if (error) throw error;
+  return (data ?? []) as Message[];
 }
 /** Messages at or after `sinceIso` (catch-up when the conversation row changes; messages is partitioned and Realtime
  *  postgres_changes does not deliver partitioned tables, see docs/CAMBIOS-CONTRATO.md · Admin). */

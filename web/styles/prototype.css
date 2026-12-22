@@ -985,12 +985,18 @@ a.cpname:hover{color:var(--p600)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* inbox composer: image reply (5-dic) */
 .cbox.drop{border-color:var(--p600);box-shadow:0 0 0 3px rgba(72,90,224,.18);background:var(--sunk)}
-.cbox .cimg{display:flex;align-items:center;gap:10px;padding:8px 10px 0}
-.cbox .cimg img,.cbox .cimg video,.cbox .cimg .ph{width:56px;height:56px;border-radius:var(--r-sm,8px);object-fit:cover;flex:none;background:var(--sunk);display:grid;place-items:center;border:1px solid var(--line)}
-.cbox .cimg .ci{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;font-size:12.5px}
-.cbox .cimg.failed .ci b{color:var(--bad,#c62828)}
-.cbox .cimg .cbar{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:3px}
-.cbox .cimg .cbar i{display:block;height:100%;background:var(--p600);transition:width .15s}
+.cbox .catt{display:flex;flex-direction:column;gap:6px;padding:8px 10px 0;font-size:12.5px;min-width:0}
+.cbox .catt-list{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none;max-height:136px;overflow-y:auto}
+.cbox .catt-list li{position:relative;width:60px;height:60px;border-radius:var(--r-sm,8px);border:1px solid var(--line);background:var(--sunk);overflow:hidden}
+.cbox .catt-list li.failed{border-color:var(--bad,#c62828);box-shadow:0 0 0 1px var(--bad,#c62828)}
+.cbox .catt-list img,.cbox .catt-list video,.cbox .catt-list .ph{width:100%;height:100%;object-fit:cover;display:grid;place-items:center}
+.cbox .catt-x{position:absolute;top:2px;right:2px;width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;cursor:pointer}
+.cbox .catt-x:hover,.cbox .catt-x:focus-visible{background:#000}
+.cbox .catt .cbar{position:absolute;left:4px;right:4px;bottom:4px;height:4px;border-radius:2px;background:rgba(255,255,255,.75);overflow:hidden}
+.cbox .catt .cbar i{display:block;height:100%;background:var(--p600);transition:width .15s}
+.cbox .catt-t{display:flex;flex-wrap:wrap;gap:2px 8px;min-width:0}
+.cbox .catt-t b{overflow-wrap:anywhere}
+.cbox .catt-t.failed b{color:var(--bad,#c62828)}
 /* delete leads (0436) */
 .list-meta.pickbar{background:var(--p50);color:var(--text)}
 .cv .pickbox{display:grid;place-items:center;width:22px;height:22px;margin:5px;border-radius:6px;border:2px solid var(--line);background:var(--surface);color:#fff}

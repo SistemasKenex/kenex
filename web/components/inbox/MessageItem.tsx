@@ -338,19 +338,21 @@ function useQuoteThumb(src: QuotedSource | undefined): string | null {
   if (cardUrl) return cardUrl;
   return path && signed?.path === path ? signed.url : null;
 }
-/** Quoted message (WhatsApp style): click takes you to it when it is loaded in the thread. */
-export function ReplyQuote({ r, onClose, source }: { r: ReplyRef; onClose?: () => void; source?: QuotedSource }) {
+/** Scrolls to a message of the thread and highlights it; false when it is not loaded. */
+export function showMessage(id: string): boolean {
+  const el = document.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
+  if (!el) return false;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash');
+  void el.offsetWidth; // restart the highlight
+  el.classList.add('flash');
+  return true;
+}
+/** Quoted message (WhatsApp style): click takes you to it; the thread loads it first when it is further up. */
+export function ReplyQuote({ r, onClose, onGoTo, source }: { r: ReplyRef; onClose?: () => void; onGoTo?: (id: string) => void; source?: QuotedSource }) {
   const k = r.kind ? KIND_LABEL[r.kind] : undefined;
   const thumb = useQuoteThumb(source);
   const text = r.text?.trim() || k?.label || (r.author ? 'Mensaje' : 'Un mensaje que ya no está cargado');
-  const go = () => {
-    const el = r.id ? document.querySelector<HTMLElement>(`[data-msg="${r.id}"]`) : null;
-    if (!el) return;
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    el.classList.remove('flash');
-    void el.offsetWidth; // restart the highlight
-    el.classList.add('flash');
-  };
   const textBlock = (
     <>
       <b>{replyAuthor(r)}</b>
@@ -376,7 +378,7 @@ export function ReplyQuote({ r, onClose, source }: { r: ReplyRef; onClose?: () =
       {onClose ? (
         <div className={`rq-in${thumb ? ' th' : ''}`}>{body}</div>
       ) : (
-        <button type="button" className={`rq-in${thumb ? ' th' : ''}`} onClick={go} title={r.id ? 'Ir al mensaje citado' : undefined}>
+        <button type="button" className={`rq-in${thumb ? ' th' : ''}`} onClick={() => r.id && onGoTo?.(r.id)} title={r.id ? 'Ir al mensaje citado' : undefined}>
           {body}
         </button>
       )}
@@ -444,7 +446,7 @@ function LinkifiedText({ text }: { text: string | null | undefined }) {
   return <>{parts}</>;
 }
 
-export function MessageItem({ m, media, authorName, onReply, quoted }: { m: Message; media?: Media; authorName?: string | null; onReply?: (m: Message) => void; quoted?: QuotedSource }) {
+export function MessageItem({ m, media, authorName, onReply, onGoTo, quoted }: { m: Message; media?: Media; authorName?: string | null; onReply?: (m: Message) => void; onGoTo?: (id: string) => void; quoted?: QuotedSource }) {
   const time = clockTime(m.created_at);
   const checkout = checkoutOf(m.payload);
   if (isCartEvent(m.payload)) {
@@ -493,7 +495,7 @@ export function MessageItem({ m, media, authorName, onReply, quoted }: { m: Mess
     <span className="unsent" style={{ fontStyle: 'italic', opacity: 0.7 }}>El cliente anuló este mensaje</span>
   ) : (
     <>
-      {quote ? <ReplyQuote r={quote} source={quoted} /> : null}
+      {quote ? <ReplyQuote r={quote} source={quoted} onGoTo={onGoTo} /> : null}
       {isMedia ? <MediaBlock m={m} media={media} /> : <span style={{ whiteSpace: 'pre-wrap' }}><LinkifiedText text={m.body} /></span>}
     </>
   );
