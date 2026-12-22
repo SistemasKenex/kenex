@@ -705,7 +705,7 @@ export function PedidosView() {
                       <div className={`oq-small oq-age ${pending ? ageClass(m) : ''}`}>{pending ? `hace ${waitTxt(m)}` : dateTime(r.stage_since)}</div>
                     </td>
                     <td>
-                      <DeliveryChangePill req={r.odoo_id ? delivery.data?.get(r.odoo_id) : undefined} />
+                      <DeliveryChangePill req={r.odoo_id && PENDING.includes(r.stage) ? delivery.data?.get(r.odoo_id) : undefined} />
                       {r.agency || r.tracking_code ? (
                         <>
                           <div>{r.agency ?? '—'}</div>

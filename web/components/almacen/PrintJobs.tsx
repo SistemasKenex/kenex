@@ -79,7 +79,7 @@ export function PrintJobsPanel({ country, onChanged }: { country: string; onChan
             </button>
           ))}
         </div>
-        <label className="input-icon" style={{ flex: 1, minWidth: 220 }}>
+        <label className="lp-search wh-search">
           <Icon name="search" size="sm" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pedido, cliente, producto, texto…" aria-label="Buscar" />
         </label>

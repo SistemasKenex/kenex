@@ -73,13 +73,17 @@ export interface WarehouseFilters {
   direction?: 'to_almacen' | 'to_ventas';
   brand: string | null;
   q: string;
+  kinds?: string[];
 }
+/** Every open request fits: with 300, a pile of cancellations pushed older address changes out of the list (PEN-15835). */
+const LIMIT = 1000;
 
 const COLS =
   'id, number, country, brand, source, direction, kind, status, title, detail, order_ref, odoo_order_id, odoo_model, odoo_res_id, odoo_author, changes, notes, conversation_id, created_by, status_by, status_at, created_at, updated_at';
 
-export async function fetchWarehouseRequests(country: string, f: WarehouseFilters, limit = 300): Promise<WarehouseRequest[]> {
-  let q = supabase().from('warehouse_requests').select(COLS).eq('country', country).order('created_at', { ascending: false }).limit(limit);
+export async function fetchWarehouseRequests(country: string, f: WarehouseFilters): Promise<WarehouseRequest[]> {
+  let q = supabase().from('warehouse_requests').select(COLS).eq('country', country).order('created_at', { ascending: false }).limit(f.status === 'open' ? LIMIT : 300);
+  if (f.kinds) q = q.in('kind', f.kinds);
   if (f.status === 'open') q = q.in('status', ['pending', 'verified']);
   else if (f.status !== 'all') q = q.eq('status', f.status);
   if (f.source !== 'all') q = q.eq('source', f.source);
@@ -92,9 +96,10 @@ export async function fetchWarehouseRequests(country: string, f: WarehouseFilter
   return (data ?? []) as unknown as WarehouseRequest[];
 }
 
+const DELIVERY_KINDS = ['cambio_envio', 'embalaje_urgente', 'cambio_direccion', 'urgente'];
 /** Open changes of address, agency or packaging by Odoo order, the most recent of each one (PEN-15835). */
 export async function fetchOpenDeliveryChanges(country: string, brand: string | null): Promise<Map<number, WarehouseRequest>> {
-  const rows = await fetchWarehouseRequests(country, { status: 'open', source: 'all', direction: 'to_almacen', brand, q: '' }, 1000);
+  const rows = await fetchWarehouseRequests(country, { status: 'open', source: 'all', direction: 'to_almacen', brand, q: '', kinds: DELIVERY_KINDS });
   const out = new Map<number, WarehouseRequest>();
   for (const r of rows) if (r.odoo_order_id && !out.has(r.odoo_order_id) && warehouseOpsCategory(r) === 'cambio_envio') out.set(r.odoo_order_id, r);
   return out;

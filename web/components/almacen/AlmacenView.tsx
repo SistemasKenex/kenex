@@ -46,6 +46,9 @@ const STATUS_TABS: { key: WarehouseFilters['status']; label: string }[] = [
   { key: 'all', label: 'Todas' },
 ];
 
+/** Cards drawn at a time: hundreds of open requests at once freeze a phone in the warehouse. */
+const CARDS_STEP = 90;
+
 export function AlmacenView() {
   const s = useSession();
   const toast = useToast();
@@ -63,6 +66,7 @@ export function AlmacenView() {
   }, [urlTab]);
 
   const [cat, setCat] = useState<WarehouseOpsCat | null>(urlCat && urlCat in WH_CAT_MAP ? (urlCat as WarehouseOpsCat) : null);
+  const [limit, setLimit] = useState(CARDS_STEP);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
@@ -418,7 +422,7 @@ export function AlmacenView() {
       {/* Tarjetas operativas de 1 toque */}
       {rows.length ? (
         <div className="wh-grid">
-          {rows.map(({ r, cat: cKey, opsChanges }) => {
+          {rows.slice(0, limit).map(({ r, cat: cKey, opsChanges }) => {
             const meta = WH_CAT_MAP[cKey];
             const editable = canEditFor(r);
             const busy = busyId === r.id;
@@ -485,6 +489,13 @@ export function AlmacenView() {
               </article>
             );
           })}
+        </div>
+      ) : null}
+      {rows.length > limit ? (
+        <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+          <button type="button" className="btn" onClick={() => setLimit((n) => n + CARDS_STEP)}>
+            Ver más <span className="tnum faint">{fmt(rows.length - limit)} por mostrar</span>
+          </button>
         </div>
       ) : null}
 
