@@ -30,7 +30,8 @@ begin
   end loop;
   -- internal note of the old case
   insert into public.messages (conversation_id, country, direction, author_type, author_id, kind, is_private, body)
-  values ((select id from t_ids where k = 'old'), 'VE', 'out', 'user', v_b, 'note', true, 'ZZT note');
+  values ((select id from t_ids where k = 'old'), 'VE', 'out', 'user', v_b, 'note', true, 'ZZT note') returning id into m;
+  insert into public.media (message_id, conversation_id, country, kind, storage_path) select m, id, 'VE', 'image', 'whatsapp/' || id || '/note.jpg' from t_ids where k = 'old';
 end $$;
 
 create function pg_temp.sees(p_user text) returns text language plpgsql as $$
@@ -65,6 +66,7 @@ begin
   begin perform public.move_stage((select id from t_ids where k = 'old'), 'in_review', 'user'); raise exception 'FAIL 4: the old case can be moved';
   exception when insufficient_privilege then null; end;
   if exists (select 1 from public.messages where conversation_id = (select id from t_ids where k = 'old') and is_private) then raise exception 'FAIL 8: internal notes of the old case are open'; end if;
+  if app.can_read_media('whatsapp/' || (select id from t_ids where k = 'old') || '/note.jpg') then raise exception 'FAIL 11: files of internal notes are open'; end if;
   reset role;
   -- a chat where the customer has not written does not open their history
   delete from public.media where conversation_id = (select id from t_ids where k = 'mine');

@@ -1317,8 +1317,8 @@ Deno.test("PEN-15739: a manual payment keeps its own handoff (pago_asistido) ove
 
 Deno.test("wholesale: recognizes a customer who says they buy wholesale", async () => {
   const { declaresWholesale } = await import("./prompt.ts");
-  for (const yes of ["Hola, soy cliente al mayor que requiere garantia", "compro al por mayor", "Somos mayoristas", "soy revendedora de cubitt", "Mi compra fue al MAYOR"]) assert(declaresWholesale(yes), yes);
-  for (const no of ["no soy cliente al mayor", "no compro al por mayor, es para mí", "Lo compré en Distribuidora Rower", "es para una persona mayor", "se lo regalé al mayor de mis hijos", "necesito garantía", "mi hermano mayor lo compró"]) assertFalse(declaresWholesale(no), no);
+  for (const yes of ["Hola, soy cliente al mayor que requiere garantia", "compro al por mayor", "Somos mayoristas", "soy revendedora de cubitt", "Mi compra fue al MAYOR", "compré 20 relojes al mayor", "necesito garantía al mayor"]) assert(declaresWholesale(yes), yes);
+  for (const no of ["¿venden al mayor?", "tienen precios al mayor?", "quiero comprar al mayor", "¿cuánto es el mínimo para mayoristas?", "no soy cliente al mayor", "no compro al por mayor, es para mí", "Lo compré en Distribuidora Rower", "es para una persona mayor", "se lo regalé al mayor de mis hijos", "necesito garantía", "mi hermano mayor lo compró"]) assertFalse(declaresWholesale(no), no);
 });
 
 Deno.test("wholesale: a warranty chat goes to a person flagged as wholesale", async () => {

@@ -35,7 +35,8 @@ alter policy messages_select on public.messages using (
 alter policy media_select on public.media using (
   (country = any ((select app.countries_see_all())::text[]))
   or app.can_see_conversation_with((select app.my_scope()), (select auth.uid()), (select app.my_queue_ids()), conversation_id)
-  or conversation_id in (select app.held_history_ids()));
+  -- its message must be readable too: files of internal notes stay out
+  or (conversation_id in (select app.held_history_ids()) and exists (select 1 from public.messages m where m.id = media.message_id)));
 
 CREATE OR REPLACE FUNCTION app.can_read_media(p_name text)
  RETURNS boolean
@@ -52,7 +53,9 @@ begin
                     when 'whatsapp' then split_part(p_name, '/', 2)
                     else null end;
   if v_conv ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-    return app.can_see_conversation(v_conv::uuid) or v_conv::uuid in (select app.held_history_ids());
+    return app.can_see_conversation(v_conv::uuid) or (v_conv::uuid in (select app.held_history_ids())
+      and not exists (select 1 from public.media md join public.messages m on m.id = md.message_id
+                       where md.conversation_id = v_conv::uuid and md.storage_path = p_name and (m.is_private or m.kind = 'note')));
   end if;
   -- any other path in the media bucket: people who see the whole country's conversations
   return app.is_platform_admin() or cardinality(app.countries_can('conversaciones', 'see_others')) > 0;

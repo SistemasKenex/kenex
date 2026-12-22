@@ -277,11 +277,12 @@ export function asksForPerson(text: string): boolean {
     /\b(atencion humana|hablar con humano|persona real|agente humano)\b/.test(f);
 }
 
-/** The customer says they buy wholesale (PEN-15838). "al mayor de mis hijos" or "no compro al mayor" do not count. */
+/** The customer says they ARE a wholesale buyer (PEN-15838). Asking whether we sell wholesale, or denying it, does not count. */
 export function declaresWholesale(text: string): boolean {
-  const f = foldText(text)
-    .replace(/\b(no|ni|nunca|tampoco)\s+(\w+\s+){0,3}?(al (por )?mayor|(un |una )?(mayorista|revendedor)(e?s|as?)?)\b/g, " ");
-  return /\bal (por )?mayor\b(?!\s+(de (mis|tus|sus|los|las|nuestros|edad)|del grupo)\b)/.test(f) || /\b(mayoristas?|revendedor(es|as?)?)\b/.test(f);
+  const f = foldText(text).replace(/\b(no|ni|nunca|tampoco)\s+(\w+\s+){0,3}?(al (por )?mayor|mayoristas?|revendedor(es|as?)?)\b/g, " ");
+  const who = "(al (por )?mayor|mayoristas?|revendedor(es|as?)?)\\b(?! de (mis|tus|sus|los|las|nuestros|edad)\\b)";
+  return new RegExp(`\\b(soy|somos|clientes?|garantias?( de| para)?|(mi|mis|nuestro|nuestra|nuestros|nuestras) (compra|pedido|factura)s?( fue| fueron| es| son)?)( \\w+){0,2}? ${who}`).test(f) ||
+    new RegExp(`\\b(compro|compre|compramos)( \\w+){0,4}? ${who}`).test(f);
 }
 
 /** The reply already tells the customer a person takes over (so a forced handoff need not repeat it). */

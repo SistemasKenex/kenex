@@ -16,6 +16,25 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function kenex_meta.only_attends_label(uuid, text, text) from public, anon, authenticated;
 
+-- Puts the conversation in the first open stage of a funnel, with its event in the history. False when it has none.
+create or replace function kenex_meta.start_funnel(p_conversation_id uuid, p_vertical text, p_actor text, p_actor_id uuid, p_reason text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare c public.conversations%rowtype; v_stage uuid; v_key text; v_from_key text;
+begin
+  select * into c from public.conversations where id = p_conversation_id;
+  select s.id, s.key into v_stage, v_key
+    from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id
+   where p.country = c.country and p.vertical = p_vertical and p.active and s.active and s.kind = 'open'
+   order by s.position limit 1;
+  if v_stage is null then return false; end if;
+  select s.key into v_from_key from public.pipeline_stages s where s.id = c.stage_id;
+  update public.conversations set vertical = p_vertical, stage_id = v_stage, stage_entered_at = now(), stage_actor = p_actor where id = c.id;
+  insert into public.stage_events (conversation_id, country, from_stage, to_stage, from_key, to_key, actor, actor_id, reason)
+  values (c.id, c.country, c.stage_id, v_stage, v_from_key, v_key, p_actor, p_actor_id, p_reason);
+  return true;
+end $$;
+revoke all on function kenex_meta.start_funnel(uuid, text, text, uuid, text) from public, anon, authenticated;
+
 -- When the person does not work the queue of the conversation, moves it to the one of theirs that fits best (the funnel of
 -- the intent first). People without queues (supervision) change nothing. Returns the queue it ends in.
 create or replace function kenex_meta.move_to_member_queue(p_conversation_id uuid, p_user_id uuid)
@@ -23,7 +42,6 @@ returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   c public.conversations%rowtype;
   q public.queues%rowtype;
-  v_stage uuid; v_key text; v_from_key text;
   v_topic text;
 begin
   select * into c from public.conversations where id = p_conversation_id;
@@ -47,20 +65,8 @@ begin
     return q.id;
   end if;
   -- another funnel: it starts in that funnel's first open stage; a person decided it, so the AI does not take it back (0451)
-  select s.id, s.key into v_stage, v_key
-    from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id
-   where p.country = c.country and p.vertical = q.vertical and p.active and s.active and s.kind = 'open'
-   order by s.position limit 1;
-  if v_stage is null then
-    update public.conversations set queue_id = q.id, vertical = q.vertical where id = c.id;
-    return q.id;
-  end if;
-  select s.key into v_from_key from public.pipeline_stages s where s.id = c.stage_id;
-  update public.conversations
-     set queue_id = q.id, vertical = q.vertical, stage_id = v_stage, stage_entered_at = now(), stage_actor = 'user'
-   where id = c.id;
-  insert into public.stage_events (conversation_id, country, from_stage, to_stage, from_key, to_key, actor, actor_id, reason)
-  values (c.id, c.country, c.stage_id, v_stage, v_from_key, v_key, 'user', auth.uid(), 'Pasada a un asesor de otro equipo');
+  update public.conversations set queue_id = q.id, vertical = q.vertical where id = c.id;
+  perform kenex_meta.start_funnel(c.id, q.vertical, 'user', auth.uid(), 'Pasada a un asesor de otro equipo');
   return q.id;
 end $$;
 revoke all on function kenex_meta.move_to_member_queue(uuid, uuid) from public, anon, authenticated;
@@ -238,7 +244,8 @@ begin
    where id = c.id;
   if p_user_id is not null then
     -- 0594: the case goes to the team of who receives it; in the old queue it came back to that team by itself
-    v_queue := kenex_meta.move_to_member_queue(c.id, p_user_id);
+    -- who takes it for themselves (a supervisor helping out) leaves it where it was
+    v_queue := case when p_user_id = auth.uid() then c.queue_id else kenex_meta.move_to_member_queue(c.id, p_user_id) end;
     update public.queue_members set last_assigned_at = now()
      where queue_id = v_queue and user_id = p_user_id;
   else
@@ -431,6 +438,11 @@ begin
       update public.conversations set vertical = case when stage_actor = 'user' then vertical else coalesce(v_vertical, vertical) end, queue_id = coalesce(v_queue, queue_id), agent_due_at = null,
              human_replied_at = null
        where id = c.id;
+      -- 0594: the stage Nova chose this turn may be of the other funnel; the case starts in the one that attends it
+      if exists (select 1 from public.conversations x join public.pipeline_stages s on s.id = x.stage_id join public.pipelines pl on pl.id = s.pipeline_id
+                  where x.id = c.id and x.stage_actor is distinct from 'user' and pl.vertical is distinct from x.vertical) then
+        perform kenex_meta.start_funnel(c.id, (select x.vertical from public.conversations x where x.id = c.id), 'ai', null, 'Traspaso al equipo que lo atiende');
+      end if;
       -- 0594: the customer said they buy wholesale: label before the assignment, which reads it
       if coalesce((p->>'wholesale')::boolean, false) then perform kenex_meta.add_auto_label(c.id, 'mayor'); end if;
       v_assigned := public.assign_conversation(c.id, 'ai_handoff');

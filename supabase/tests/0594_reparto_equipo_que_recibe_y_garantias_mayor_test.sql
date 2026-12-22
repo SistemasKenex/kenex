@@ -59,6 +59,18 @@ begin
          'run', '{"outcome":"handoff"}'::jsonb, 'handoff', '{"reason":"garantia_reclamo","summary":"ZZT"}'::jsonb));
   select * into c from public.conversations where id = v_c[4];
   if c.queue_id <> v_p or c.vertical <> 'pedidos' then raise exception 'FAIL 6: an invoice question went to queue % / %', c.queue_id, c.vertical; end if;
+  -- the same when Nova had just put it in a stage of Garantías
+  declare x uuid; ct uuid; v_k text; begin
+    insert into public.contacts (country, name) values ('VE', 'ZZT9') returning id into ct;
+    insert into public.conversations (country, brand, inbox_id, contact_id, channel_kind, status, handled_by)
+    select country, brand, inbox_id, ct, channel_kind, 'open', 'ai' from public.conversations where id = v_c[4] returning id into x;
+    select s.key into v_k from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id where p.country = 'VE' and p.vertical = 'garantias' and p.active and s.active and s.kind = 'open' order by s.position limit 1;
+    perform public.motor_save_turn(jsonb_build_object('conversation_id', x, 'vertical', 'garantias', 'intent', 'pedido.cambio', 'stage', jsonb_build_object('key', v_k, 'vertical', 'garantias'),
+           'run', '{"outcome":"handoff"}'::jsonb, 'handoff', '{"reason":"garantia_reclamo","summary":"ZZT"}'::jsonb));
+    if (select co.vertical || ':' || p.vertical from public.conversations co join public.pipeline_stages s on s.id = co.stage_id join public.pipelines p on p.id = s.pipeline_id where co.id = x) is distinct from 'pedidos:pedidos' then
+      raise exception 'FAIL 16: the case is in Pedidos with a stage of Garantías';
+    end if;
+  end;
 
   -- PEN-15836 (b): passed by hand from Garantías to someone of Pedidos/Ventas
   update public.conversations set intent = 'pedido.factura' where id = v_c[3];
@@ -84,6 +96,14 @@ begin
     perform public.reassign_conversation(v_c[6], v_nobody);
     if (select queue_id::text || vertical from public.conversations where id = v_c[6]) <> v_g::text || 'garantias' then raise exception 'FAIL 13: a person without queues must not move it'; end if;
   end if;
+  -- who takes it for themselves leaves it in its queue
+  declare v_claims text := current_setting('request.jwt.claims', true); begin
+    update public.conversations set assignee_user_id = v_orders where id = v_c[6];
+    perform set_config('request.jwt.claims', json_build_object('sub', v_orders, 'role', 'authenticated')::text, true);
+    perform public.reassign_conversation(v_c[6], v_orders);
+    if (select queue_id from public.conversations where id = v_c[6]) <> v_g then raise exception 'FAIL 17: taking it for oneself moved it'; end if;
+    perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
+  end;
   perform public.reassign_conversation(v_c[6], null);
   if (select queue_id::text || coalesce(assignee_user_id::text, '-') from public.conversations where id = v_c[6]) <> v_g::text || '-' then raise exception 'FAIL 14: back to the queue'; end if;
   if has_function_privilege('authenticated', 'kenex_meta.move_to_member_queue(uuid,uuid)', 'execute') then raise exception 'FAIL 15: open privileges'; end if;
