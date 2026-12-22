@@ -5,7 +5,7 @@ grant select on t_ids to authenticated, anon;
 do $$
 declare
   v_a uuid := (select m.user_id from public.memberships m join public.roles r on r.id = m.role_id join public.profiles p on p.id = m.user_id
-                where r.key = 'agent' and m.active and p.active and not coalesce(p.is_platform_admin, false) and m.brands = array['cubitt'] and m.verticals = array['garantias'] and m.labels is null limit 1);
+                where r.key = 'agent' and m.active and p.active and not coalesce(p.is_platform_admin, false) and m.brands = array['cubitt'] and m.verticals = array['garantias'] and m.labels @> array['cashea', 'servicio'] limit 1);
   v_b uuid := (select m.user_id from public.memberships m join public.roles r on r.id = m.role_id join public.profiles p on p.id = m.user_id
                 where r.key = 'agent' and m.active and p.active and m.brands = array['cubitt'] and m.verticals = array['garantias'] and m.labels = array['mayor'] limit 1);
   v_i uuid := (select id from public.inboxes where country = 'VE' and brand = 'cubitt' limit 1);

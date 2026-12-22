@@ -10,7 +10,7 @@ declare
   v_c uuid[]; v_ct uuid; c public.conversations; r jsonb; i int; v uuid;
 begin
   select qm.user_id into v_retail from public.queue_members qm join public.memberships m on m.user_id = qm.user_id and m.active
-   where qm.queue_id = v_g and qm.active and m.role = 'agent' and m.brands = array['cubitt'] and m.verticals = array['garantias'] and m.labels is null limit 1;
+   where qm.queue_id = v_g and qm.active and m.role = 'agent' and m.brands = array['cubitt'] and m.verticals = array['garantias'] and m.labels @> array['cashea', 'servicio'] limit 1;
   select qm.user_id into v_whole from public.queue_members qm join public.memberships m on m.user_id = qm.user_id and m.active
    where qm.queue_id = v_g and qm.active and m.verticals = array['garantias'] and m.labels = array['mayor'] limit 1;
   select qm.user_id into v_orders from public.queue_members qm join public.memberships m on m.user_id = qm.user_id and m.active
