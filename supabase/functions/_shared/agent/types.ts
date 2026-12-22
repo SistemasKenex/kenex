@@ -133,7 +133,7 @@ export interface TurnInput {
   humanNextOpen?: string | null; // "el lunes 7 de diciembre a partir de las 9:00 a. m." (null when open)
   /** Already handed off to a person who has not replied yet: the AI keeps answering meanwhile (0430). */
   waitingForHuman?: boolean;
-  humanHolidays?: string[]; // upcoming holidays without service
+  humanHolidays?: string[]; // upcoming days without service or with their own hours
   /** Current conversation cart (conversation_cart_items), mirror prices. */
   cart?: Array<{ title: string; variant_title: string | null; qty: number; price_usd: number | null; variant_gid: string }>;
   campaign?: string | null; // campaign the customer is replying to
@@ -222,6 +222,8 @@ export interface TurnResult {
   products: string[];
   orderRefs: string[];
   handoff: { reason: HandoffReason; summary: string } | null;
+  /** warranty handoff of a customer who said they buy wholesale: motor_save_turn labels the chat «Al mayor» (0594) */
+  wholesale?: boolean;
   identity: IdentityState;
   guardFlags: string[];
   toolCalls: ToolCallLog[];

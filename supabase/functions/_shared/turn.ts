@@ -441,6 +441,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
       handoff: r.handoff && images.length
         ? { ...r.handoff, summary: `${r.handoff.summary}\nFotos del cliente en la conversación: ${images.map((i) => i.label).join("; ")}.`.slice(0, 1500) }
         : r.handoff,
+      wholesale: r.wholesale ?? false,
       identity: r.identity,
       vertical: r.outcome === "error" ? null : r.vertical,
       intent: r.outcome === "error" ? null : r.intent,

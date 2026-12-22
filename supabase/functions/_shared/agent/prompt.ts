@@ -277,6 +277,13 @@ export function asksForPerson(text: string): boolean {
     /\b(atencion humana|hablar con humano|persona real|agente humano)\b/.test(f);
 }
 
+/** The customer says they buy wholesale (PEN-15838). "al mayor de mis hijos" or "no compro al mayor" do not count. */
+export function declaresWholesale(text: string): boolean {
+  const f = foldText(text)
+    .replace(/\b(no|ni|nunca|tampoco)\s+(\w+\s+){0,3}?(al (por )?mayor|(un |una )?(mayorista|revendedor)(e?s|as?)?)\b/g, " ");
+  return /\bal (por )?mayor\b(?!\s+(de (mis|tus|sus|los|las|nuestros|edad)|del grupo)\b)/.test(f) || /\b(mayoristas?|revendedor(es|as?)?)\b/.test(f);
+}
+
 /** The reply already tells the customer a person takes over (so a forced handoff need not repeat it). */
 export function mentionsHandoff(text: string): boolean {
   return /\b(te paso con|te comunico con|te transfiero|(una persona|un asesor|una asesora|un especialista)\b[^.]{0,80}\b(retomar|escribir|contactar|responder|atender|revisar))/i

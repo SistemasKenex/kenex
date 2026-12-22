@@ -1312,3 +1312,54 @@ Deno.test("PEN-15739: a manual payment keeps its own handoff (pago_asistido) ove
     assert(r.handoff!.summary.includes("Pago Móvil"), r.handoff!.summary);
   }
 });
+
+// ── PEN-15838: wholesale customers in Garantías ──
+
+Deno.test("wholesale: recognizes a customer who says they buy wholesale", async () => {
+  const { declaresWholesale } = await import("./prompt.ts");
+  for (const yes of ["Hola, soy cliente al mayor que requiere garantia", "compro al por mayor", "Somos mayoristas", "soy revendedora de cubitt", "Mi compra fue al MAYOR"]) assert(declaresWholesale(yes), yes);
+  for (const no of ["no soy cliente al mayor", "no compro al por mayor, es para mí", "Lo compré en Distribuidora Rower", "es para una persona mayor", "se lo regalé al mayor de mis hijos", "necesito garantía", "mi hermano mayor lo compró"]) assertFalse(declaresWholesale(no), no);
+});
+
+Deno.test("wholesale: a warranty chat goes to a person flagged as wholesale", async () => {
+  const reply = final({ text: "Claro, cuéntame qué pasó con el reloj.", vertical: "garantias", intent: "garantia.requisitos", stage: "ventas.advising" });
+  const r = await new HaikuAgentEngine({ client: fakeClient([reply]) }).runTurn(input("Hola, soy cliente al mayor que requiere garantia"), ports(), PROFILE);
+  assertEquals(r.vertical, "garantias");
+  assertEquals(r.handoff?.reason, "garantia_reclamo");
+  assertEquals(r.wholesale, true);
+  assert(r.handoff!.summary.startsWith("Cliente al mayor."));
+  // said earlier in the chat: still wholesale
+  const later = await new HaikuAgentEngine({ client: fakeClient([reply]) }).runTurn(
+    input("mi reloj no enciende, quiero hacer valida la garantia", { history: [{ author: "customer", text: "soy mayorista", at: "" }] }), ports(), PROFILE);
+  assertEquals(later.wholesale, true);
+});
+
+Deno.test("wholesale: retail warranties and wholesale sales are not flagged", async () => {
+  const claim = await new HaikuAgentEngine({ client: fakeClient([final({ text: "Lamento lo de tu reloj.", vertical: "garantias", intent: "garantia.reclamo" })]) })
+    .runTurn(input("mi reloj no enciende, quiero hacer valida la garantia"), ports(), PROFILE);
+  assertEquals(claim.handoff?.reason, "garantia_reclamo");
+  assertFalse(!!claim.wholesale);
+  const sale = await new HaikuAgentEngine({ client: fakeClient([final({ text: "Te cuento cómo comprar al mayor.", vertical: "ventas", intent: "ventas.disponibilidad" })]) })
+    .runTurn(input("quiero comprar al mayor", { history: [{ author: "agent", text: "hola", at: "" }] }), ports(), PROFILE);
+  assertFalse(!!sale.wholesale);
+  assertEquals(sale.handoff, null);
+});
+
+Deno.test("hours: a special day tells until when there is service (PEN-15844)", async () => {
+  const { hoursText } = await import("./hours.ts");
+  const h = hoursText({
+    timezone: "America/Caracas", open_now: true, next_open: null, next_open_local: null, schedule: [{ weekday: 4, open: "09:00", close: "22:00" }],
+    holidays: [
+      { date: "2026-12-24", name: "Nochebuena", open: null, close: "15:00" },
+      { date: "2026-12-25", name: "Navidad", open: null, close: null },
+      { date: "2026-12-31", name: "Fin de año", open: "10:00", close: "14:00" },
+      { date: "2027-01-02", name: "Inventario", open: "11:00", close: null },
+    ],
+  }, new Date("2026-12-22T14:00:00Z"))!;
+  assertEquals(h.holidays, [
+    "24 de diciembre de 2026: Nochebuena (atención hasta las 3:00 p. m.)",
+    "25 de diciembre de 2026: Navidad (sin atención)",
+    "31 de diciembre de 2026: Fin de año (atención de 10:00 a. m. a 2:00 p. m.)",
+    "2 de enero de 2027: Inventario (atención desde las 11:00 a. m.)",
+  ]);
+});

@@ -15,7 +15,7 @@ import { allowedPromoCodes, announcementEvidence } from "./announcements.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } from "./output.ts";
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
-import { asksForPerson, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, priorTeamTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
+import { asksForPerson, declaresWholesale, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, priorTeamTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { OFFICE_PICKUP_MARK, OFFICE_PICKUP_MESSAGES, pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
@@ -419,7 +419,9 @@ export class HaikuAgentEngine implements AgentEngine {
       }
       vertical = "pedidos";
     }
-    if (!handoff && output.mode === "reply" && warrantyClaim) {
+    // Wholesale warranties have their own person (PEN-15838): any warranty matter of a wholesale customer is handed off.
+    const saysWholesale = [...input.history.filter((h) => h.author === "customer").map((h) => h.text), inboundText(input)].some(declaresWholesale);
+    if (!handoff && output.mode === "reply" && (warrantyClaim || (saysWholesale && vertical === "garantias"))) {
       handoff = { reason: "garantia_reclamo", summary: `El cliente pide garantía, cambio o reporta un defecto. Último mensaje: ${lastCustomer}` };
       guardFlags.push("forced_handoff_warranty");
       vertical = "garantias";
@@ -486,6 +488,9 @@ export class HaikuAgentEngine implements AgentEngine {
       state.cartCheckout = await cartSummary(ports.cart).catch(() => null);
     }
 
+    const wholesale = saysWholesale && vertical === "garantias" && handoff?.reason === "garantia_reclamo";
+    if (handoff && wholesale) handoff = { ...handoff, summary: `Cliente al mayor. ${handoff.summary}`.slice(0, 1200) };
+
     const stage = output.stage ?? state.stage;
     return {
       ...base(),
@@ -506,6 +511,7 @@ export class HaikuAgentEngine implements AgentEngine {
       products: catalogProductsOnly(output.products, state, input),
       orderRefs: output.orderRefs,
       handoff,
+      wholesale,
       stopReason,
     };
   }
