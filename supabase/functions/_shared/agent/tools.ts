@@ -1323,7 +1323,7 @@ export class ToolExecutor {
       horario_atencion: this.input.humanHours,
       hay_personas_ahora: this.input.humanAvailableNow ?? null,
       proxima_atencion: this.input.humanNextOpen ?? null,
-      feriados_sin_atencion: this.input.humanHolidays?.length ? this.input.humanHolidays : undefined,
+      dias_especiales: this.input.humanHolidays?.length ? this.input.humanHolidays : undefined,
     };
   }
 

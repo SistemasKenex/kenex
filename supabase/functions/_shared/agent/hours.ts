@@ -7,7 +7,8 @@ export interface HoursInfo {
   next_open: string | null; // timestamptz
   next_open_local: string | null; // "YYYY-MM-DDTHH:MM" in the country's zone
   schedule: Array<{ weekday: number; open: string; close: string }>;
-  holidays: Array<{ date: string; name: string }>;
+  /** days with their own hours (0593): both limits null = closed all day; one limit = the other side stays as usual */
+  holidays: Array<{ date: string; name: string; open?: string | null; close?: string | null }>;
 }
 
 export interface HoursText {
@@ -67,6 +68,14 @@ function nextOpenText(local: string, now: Date, tz: string): string {
   return `el ${DAY[isoDow]} ${da} de ${MONTH[mo - 1]} ${at}`;
 }
 
+/** What a special day means for the customer: closed, or the limit that changes that day. */
+function specialDayText(open: string | null | undefined, close: string | null | undefined): string {
+  if (open && close) return `atención de ${time12(open)} a ${time12(close)}`;
+  if (close) return `atención hasta las ${time12(close)}`;
+  if (open) return `atención desde las ${time12(open)}`;
+  return "sin atención";
+}
+
 export function hoursText(info: HoursInfo | null | undefined, now: Date): HoursText | null {
   if (!info || !Array.isArray(info.schedule) || !info.schedule.length) return null;
   const tz = info.timezone || "America/Caracas";
@@ -77,7 +86,7 @@ export function hoursText(info: HoursInfo | null | undefined, now: Date): HoursT
     nextOpen: !info.open_now && info.next_open_local ? nextOpenText(info.next_open_local, now, tz) : null,
     holidays: (info.holidays ?? []).map((h) => {
       const [y, m, d] = String(h.date).split("-").map(Number);
-      return `${d} de ${MONTH[m - 1]} de ${y}: ${h.name} (sin atención)`;
+      return `${d} de ${MONTH[m - 1]} de ${y}: ${h.name} (${specialDayText(h.open, h.close)})`;
     }),
   };
 }
