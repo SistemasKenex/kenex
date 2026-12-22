@@ -257,3 +257,11 @@ La persona que atiende (conversación tomada, IA en pausa) puede responder con u
 - `{conversation_id, client_msg_id, text}` (texto) no cambia.
 
 **WhatsApp / Instagram (`flushOutbox`):** el outbox guarda `{kind:'image', body, payload:{storage_path}}`, no una URL; la firma (24 h) se crea al enviar, así un reintento nunca manda un link vencido. WhatsApp: `type:'image'` con `caption`. Instagram: adjunto `image` y, si hay comentario, un segundo mensaje de texto (IG no admite pie de foto). Sin probar con Meta real (faltan tokens). Las funciones que también vacían el outbox (`meta-webhook`, `agent-turn`) deben redesplegarse con este `_shared/meta.ts` antes de activar los canales.
+
+## Pendientes del 22-dic (0592–0596) · 22-dic-2026
+
+- `business_hours_info.holidays[]` suma `open` y `close` (`"HH:MM"` o null). Ambos null = cerrado todo el día.
+- `motor_save_turn(p)` acepta `p.wholesale` (boolean): etiqueta el chat `mayor` antes de asignarlo.
+- `print_jobs_list` devuelve `label_status`, `label_status_at` y `label_status_by`. RPC `print_job_set_label_status(p_odoo_id int, p_status text)` con `pending`, `in_labeling` o `labeled`.
+- RPC `contact_cases(p_contact_id uuid)`: casos del contacto que la persona puede leer, con `handoff_reason`. Reemplaza la lectura directa de `conversations` + `handoffs` en el hilo y la ficha.
+- `messages`, `media` y los archivos del bucket `media` se leen también por `app.held_history_ids()`; `conversations` no cambia.

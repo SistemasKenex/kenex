@@ -10,6 +10,18 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 22-dic: pendientes de Delia, Andrés, Kevin y Jesmir (0592–0596) · SIN APLICAR
+
+Rama `fix/pendientes-22dic`. **Orden de publicación:** aplicar 0592 → 0596 con `python3 -I scripts/supa_sql.py`, después publicar el front (usa `contact_cases`, `print_job_set_label_status` y `label_status`) y desplegar `agent-turn` (`--no-verify-jwt`). 0593 antes del 24-dic a las 3 p. m.
+
+- **0592, Almacén y Pedidos.** «Top quiebres» y el aviso de quiebre solo cuentan pedidos confirmados sin entregar, con tope en lo que Odoo reserva (`app.committed_stock_demand`; PEN-15833). Las bolsas no entran en «Más vendidos» (`app.is_bag_line`; PEN-15837). Una cotización ya no es Yuca: **revierte la decisión de 0573** (PEN-15843). Los cambios de entrega de pedidos que ya salieron se cierran solos, también los viejos (unas 670 abiertas; PEN-15835). Rotulación: `print_jobs.label_status` (por entregar → en rotulación → rotulado), historial en `print_job_events`, RPC con permiso `almacen·edit` (PEN-15832).
+- **0593, horario por fecha** (PEN-15844): `business_holidays.open_time/close_time`; los dos vacíos = cerrado, uno solo = ese límite cambia y el otro sigue igual. 24-dic hasta las 3 p. m., 25-dic cerrado. Nova lo recibe en `dias_especiales`. En Novedades ya está cargado el aviso (22-dic).
+- **0594, reparto** (PEN-15836, PEN-15838): al pasar un chat a una persona, el caso va a su cola y su embudo; el reclamo de garantía sobre un pedido va a Pedidos. Garantía de cliente al mayor: Nova lo detecta (`declaresWholesale`), traspasa, pone la etiqueta `mayor` y el reparto prefiere a quien solo atiende esa etiqueta. **Configuración al publicar:** quitar «Al mayor» de las etiquetas de Jailis Medina en Usuarios.
+- **0595, historial** (PEN-15846): quien tiene abierto el chat de un cliente lee sus casos anteriores del mismo país y marca, solo si el cliente ya escribió en ese chat, sin notas internas y sin poder editar. Tocar una cita lleva al mensaje aunque esté en un caso anterior.
+- **0596, listas de Almacén.** Las políticas de `warehouse_requests`, `print_jobs` y `order_queue` recalculaban los permisos en cada fila: a Delia la lista le tardaba 8,9 s y la API corta a los 8. Ahora 16 ms, con las mismas filas visibles. Regla: en una política RLS, toda función de permisos va como `(select …)` sin argumentos de la fila.
+- **Inbox** (PEN-15828): hasta 10 archivos por envío; salen en orden, el comentario va con el primero, y si uno falla se detiene ahí y «Enviar» sigue desde ese.
+- Pruebas: `scripts/sql_test.sh supabase/tests/059N_….sql supabase/migrations/059N_….sql`. La de 0590 falla por dos pedidos de prueba que quedaron en producción el 18-dic (`odoo_id` -959001 y -959002); pendiente borrarlos.
+
 ### 18-dic: «Ventas por canal» dice cuántos ya pasaron a preparación (0590, PEN-15813) · SIN APLICAR
 
 Jesmir (18-dic): «Quisiera ver por día además de la cantidad que va ingresando por canal, cuantas de esas ya se mandaron a preparación».
