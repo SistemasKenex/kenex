@@ -31,7 +31,7 @@ grant execute on function app.held_history_ids() to authenticated, service_role;
 alter policy messages_select on public.messages using (
   (country = any ((select app.countries_see_all())::text[]))
   or app.can_see_conversation_with((select app.my_scope()), (select auth.uid()), (select app.my_queue_ids()), conversation_id)
-  or (not is_private and conversation_id in (select app.held_history_ids())));
+  or (not is_private and kind <> 'note' and conversation_id in (select app.held_history_ids())));
 alter policy media_select on public.media using (
   (country = any ((select app.countries_see_all())::text[]))
   or app.can_see_conversation_with((select app.my_scope()), (select auth.uid()), (select app.my_queue_ids()), conversation_id)
