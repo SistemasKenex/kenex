@@ -67,6 +67,8 @@ begin
   exception when insufficient_privilege then null; end;
   if exists (select 1 from public.messages where conversation_id = (select id from t_ids where k = 'old') and is_private) then raise exception 'FAIL 8: internal notes of the old case are open'; end if;
   if app.can_read_media('whatsapp/' || (select id from t_ids where k = 'old') || '/note.jpg') then raise exception 'FAIL 11: files of internal notes are open'; end if;
+  -- 0598: a file no visible message carries stays closed
+  if app.can_read_media('whatsapp/' || (select id from t_ids where k = 'old') || '/unsent.jpg') then raise exception 'FAIL 12: a file without a message is open'; end if;
   reset role;
   -- a chat where the customer has not written does not open their history
   delete from public.media where conversation_id = (select id from t_ids where k = 'mine');
