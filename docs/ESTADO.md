@@ -10,13 +10,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### 23-dic: la sincronización de Pedidos volvía a agotarse por tiempo (0602, PEN-15874) · SIN APLICAR
+### 23-dic: la sincronización de Pedidos volvía a agotarse por tiempo (0602, PEN-15874) · APLICADA el 23-dic
 
 - **Qué pasaba:** `order_queue_sync_cashea` superaba por ratos los 8 s del rol de la API (22-dic desde las 21:54 UTC: 60 de 60 intentos fallidos entre las 22 y las 23; el 23-dic, 31 de 60 entre las 14 y las 15). Mientras falla no entran pedidos de Cashea que aún no están en Odoo ni cambia su estado; lo de Odoo sí entra.
 - **Causa:** `cashea_order_dropped_by_api` buscaba, por cada orden sin refrescar, otra más vieja y refrescada. El índice de 0587 abarataba cada búsqueda, pero no evitaba repetirla: 1,8 millones de páginas por pasada cuando casi ninguna refrescada es más vieja. Varía según qué parte de los 15 días acaba de refrescar el barrido profundo.
 - **0602:** la fecha de la orden refrescada más vieja se lee una vez por marca y se compara. Misma regla, mismos resultados. Se elimina `cashea_order_dropped_by_api`, que solo usaba la sincronización y estaba abierta a `anon`. También acelera «Devolver a la cola» (`orders_missing_reopen`).
 - **Medido en transacciones revertidas:** 0,17 s con los datos reales y 0,9 s en el peor caso de la prueba.
-- **Orden de salida:** aplicar 0602 con `supa_sql.py` → comprobar que `order_queue_meta.synced_at` avanza cada minuto. No cambian el front ni las funciones.
+- Aplicada con `supa_sql.py` (10:13, hora de Ecuador). En 30 minutos de uso real avanzó en cada pasada, sin errores (0,6 s de media, 2,2 s como máximo), y entraron los 3 pedidos que faltaban. No cambian el front ni las funciones.
 - La prueba de 0597 falla hoy sin relación con esto: comprueba un cierre único y hay 2 cambios de entrega abiertos de pedidos que figuran como despachados (S72202 y SCU31095).
 
 ### 22-dic, tarde: búsqueda, TV y cambios de Odoo (0599–0601, PEN-15859 y PEN-15860) · APLICADAS el 22-dic
