@@ -6,6 +6,7 @@
 --
 -- Rule: a quotation listed today in «Por confirmar» with a product whose forecast in (0114) ONLINE does not cover the
 -- quantity ordered (the figure the seller sees in Odoo). A quotation is not part of that forecast, so it must cover it whole.
+-- The TV feed is read without signing in, so it only says «Falta inventario»; the product codes stay in /pedidos.
 begin;
 set local lock_timeout = '4s';
 
@@ -337,7 +338,7 @@ begin
            o.amount, o.currency, o.ordered_at, o.stage, o.stage_since,
            o.dispatch_name, o.tracking_status, o.shipped, o.agency, o.urgent,
            o.is_yuca as stock_blocked,
-           case when o.is_yuca and o.stage = 'draft' and o.stock_avail is null then 'Stock insuficiente' else coalesce(o.shortage, o.stock_avail) end as stock_avail,
+           case when o.is_yuca and o.stage = 'draft' and o.stock_avail is null then 'Stock insuficiente' when o.shortage is not null then 'Falta inventario' else o.stock_avail end as stock_avail,
            cv.number::bigint as conversation_number,
            public.tv_short_name(pr.full_name) as assignee_name
       from o

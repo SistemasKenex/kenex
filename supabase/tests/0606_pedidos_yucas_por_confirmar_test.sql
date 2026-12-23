@@ -53,8 +53,10 @@ begin
   v := public.tv_pedidos_feed('VE', null, 'yucas_draft', 250);
   if (select (x->>'n')::bigint from jsonb_array_elements(v->'summary') x where x->>'stage' = 'yucas_draft')
      <> (select x.n from public.orders_queue_summary('VE', null, null) x where x.stage = 'yucas_draft') then raise exception 'FAIL 6: the TV counts something else'; end if;
-  if not exists (select 1 from jsonb_array_elements(v->'orders') o where o->>'key' = 'o:-960001' and o->>'stock_avail' = 'Falta ZZT-NONE')
+  if not exists (select 1 from jsonb_array_elements(v->'orders') o where o->>'key' = 'o:-960001' and o->>'stock_avail' = 'Falta inventario')
      or exists (select 1 from jsonb_array_elements(v->'orders') o where o->>'key' in ('o:-960002', 'o:-960004')) then raise exception 'FAIL 7: TV list'; end if;
+  -- the TV is read without signing in: no product codes
+  if v::text like '%ZZT-NONE%' then raise exception 'FAIL 7b: the TV shows product codes'; end if;
   if exists (select 1 from jsonb_array_elements(public.tv_pedidos_feed('VE', null, 'draft', 250)->'orders') o where o->>'key' = 'o:-960001') then raise exception 'FAIL 8: TV draft list'; end if;
 
   if has_function_privilege('anon', 'app.order_draft_shortage(public.order_queue)', 'execute')
