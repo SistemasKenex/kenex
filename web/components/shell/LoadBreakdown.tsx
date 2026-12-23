@@ -7,7 +7,7 @@ import type { TeamBreakdown } from '@/lib/data/admin';
 
 const CANAL: Record<string, string> = { cashea: 'Cashea', web: 'Shopify', odoo: 'Odoo', sin: 'Sin canal' };
 const ORDER_CANAL = ['cashea', 'web', 'odoo', 'sin'];
-const ORDER_EMB = ['ventas', 'pedidos', 'garantias', 'info', 'sin'];
+const ORDER_EMB = ['ventas', 'pedidos', 'garantias', 'garantias_mayor', 'info', 'sin'];
 
 function Chips({ data, order, label }: { data: TeamBreakdown['canal']; order: string[]; label: (k: string) => string }) {
   const keys = Object.keys(data).sort((a, b) => order.indexOf(a) - order.indexOf(b));

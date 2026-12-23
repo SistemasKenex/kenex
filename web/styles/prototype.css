@@ -16,7 +16,7 @@
   --font:"DM Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --nav-w:224px;
-  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#c2418e;
   --seq1:#cce3fd; --seq2:#9dc8f7; --seq3:#6aabf1; --seq4:#338ced; --seq5:#2370cd; --seq6:#1757ac; --seq7:#0e3d7e;
   color-scheme:light;
 }
@@ -30,7 +30,7 @@
   --wa:#4ADE80; --ig:#F472B6; --web:#7DD3FC;
   --note-bg:#2C2610; --note-line:#6B5A22;
   --glass:rgba(24,24,27,.8);
-  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#db63a9;
   --seq1:#1a2a44; --seq2:#163a6a; --seq3:#1757ac; --seq4:#2370cd; --seq5:#338ced; --seq6:#6aabf1; --seq7:#b6d5f8;
   color-scheme:dark;
 }
@@ -150,7 +150,7 @@ kbd{font-family:var(--font);font-size:10.5px;font-weight:600;border:1px solid va
 .brandtag{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:1px 5px;border-radius:4px;border:1px solid var(--line);color:var(--text-2)}
 .vert{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;color:var(--text-2);white-space:nowrap}
 .vert i{width:7px;height:7px;border-radius:2px;display:inline-block}
-.v-ventas i{background:var(--s1)} .v-postventa i{background:var(--s2)} .v-garantia i{background:var(--s3)} .v-info i{background:var(--s4)}
+.v-ventas i{background:var(--s1)} .v-postventa i{background:var(--s2)} .v-garantia i{background:var(--s3)} .v-garantia-mayor i{background:var(--s5)} .v-info i{background:var(--s4)}
 .toggle{position:relative;width:34px;height:20px;border-radius:99px;border:0;background:#C4C4CC;flex:none;transition:background .18s var(--ease);padding:0}
 .toggle::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .18s var(--ease)}
 .toggle[aria-checked="true"]{background:var(--ok)}
@@ -473,7 +473,7 @@ table.t input[type=checkbox]{width:15px;height:15px;accent-color:var(--p600)}
 .stg{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--text-2);white-space:nowrap;flex:none}
 .stg .dots{display:inline-flex;gap:2px}
 .stg .dots i{width:5px;height:5px;border-radius:50%;background:var(--line);display:block}
-.stg.v-ventas .dots i.on{background:var(--s1)} .stg.v-postventa .dots i.on{background:var(--s2)} .stg.v-garantia .dots i.on{background:var(--s3)} .stg.v-info .dots i.on{background:var(--s4)}
+.stg.v-ventas .dots i.on{background:var(--s1)} .stg.v-postventa .dots i.on{background:var(--s2)} .stg.v-garantia .dots i.on{background:var(--s3)} .stg.v-garantia-mayor .dots i.on{background:var(--s5)} .stg.v-info .dots i.on{background:var(--s4)}
 .stg.lost{color:var(--bad)}
 .stepbar{padding:7px 16px 8px;background:var(--surface);border-bottom:1px solid var(--line-2)}
 .stepbar .sbh{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12.5px;min-width:0}

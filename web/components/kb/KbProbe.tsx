@@ -6,8 +6,8 @@ import { useSession } from '@/lib/session';
 import { kbSearch } from '@/lib/data/kb';
 import { Markdown } from '@/lib/markdown';
 import { errMsg, fmt } from '@/lib/format';
-import { VERTICAL_SHORT } from '@/lib/labels';
-import { VERTICALS, type KbSearchRow, type Vertical } from '@/lib/types';
+import { KB_TOPIC_LABEL } from '@/lib/labels';
+import { KB_TOPICS, type KbSearchRow, type KbTopic } from '@/lib/types';
 
 const EXAMPLES = ['¿Cuánto dura la garantía?', '¿Puedo pagar con Cashea?', 'mi reloj no enciende', '¿Dónde están las tiendas?'];
 
@@ -15,7 +15,7 @@ const EXAMPLES = ['¿Cuánto dura la garantía?', '¿Puedo pagar con Cashea?', '
 export function KbProbe({ onClose, onOpen }: { onClose: () => void; onOpen: (docId: string, sectionId: string) => void }) {
   const s = useSession();
   const [q, setQ] = useState('');
-  const [vertical, setVertical] = useState<Vertical | ''>('');
+  const [vertical, setVertical] = useState<KbTopic | ''>('');
   const [brand, setBrand] = useState<string>(s.brand === 'all' ? 'cubitt' : s.brand);
   const [rows, setRows] = useState<KbSearchRow[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,11 +62,11 @@ export function KbProbe({ onClose, onOpen }: { onClose: () => void; onOpen: (doc
               <option value="cubitt">Cubitt</option>
               <option value="casio">Casio</option>
             </select>
-            <select className="sel" style={{ width: 150 }} value={vertical} onChange={(e) => setVertical(e.target.value as Vertical | '')} aria-label="Vertical">
+            <select className="sel" style={{ width: 150 }} value={vertical} onChange={(e) => setVertical(e.target.value as KbTopic | '')} aria-label="Vertical">
               <option value="">Cualquier vertical</option>
-              {VERTICALS.map((v) => (
+              {KB_TOPICS.map((v) => (
                 <option key={v} value={v}>
-                  {VERTICAL_SHORT[v]}
+                  {KB_TOPIC_LABEL[v]}
                 </option>
               ))}
             </select>

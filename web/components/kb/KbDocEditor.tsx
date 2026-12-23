@@ -21,7 +21,8 @@ import {
 import { Markdown } from '@/lib/markdown';
 import { diffLines } from '@/lib/diff';
 import { dateTime, errMsg, fmt } from '@/lib/format';
-import { VERTICALS, type KbAsset, type KbAudience, type KbDocument, type KbSection, type KbSectionStatus, type KbSectionVersion, type KbStatus, type Vertical } from '@/lib/types';
+import { KB_TOPIC_LABEL } from '@/lib/labels';
+import { KB_TOPICS, type KbAsset, type KbAudience, type KbDocument, type KbSection, type KbSectionStatus, type KbSectionVersion, type KbStatus, type KbTopic } from '@/lib/types';
 import { AUDIENCE_LABEL, KB_STATUS_LABEL, KB_STATUS_PILL, SECTION_STATUS_LABEL, useBeforeUnload } from './shared';
 
 interface Props {
@@ -189,7 +190,7 @@ function DocHeader({ doc, editable, onStatus, sections }: { doc: KbDocument; edi
         <h2>{doc.title}</h2>
         <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
           <span className={`pill ${KB_STATUS_PILL[doc.status]}`}>{KB_STATUS_LABEL[doc.status]}</span>
-          {doc.vertical && (VERTICALS as readonly string[]).includes(doc.vertical) ? <Vert v={doc.vertical as Vertical} /> : null}
+          {doc.vertical && (KB_TOPICS as readonly string[]).includes(doc.vertical) ? <Vert v={doc.vertical as KbTopic} label={KB_TOPIC_LABEL[doc.vertical as KbTopic]} /> : null}
           {doc.brand ? <BrandTag brand={doc.brand} /> : <span className="tag">Ambas marcas</span>}
           <span className="tag">{doc.country ?? 'Todos los países'}</span>
           <span className="faint" style={{ fontSize: 12 }}>

@@ -1317,8 +1317,8 @@ Deno.test("PEN-15739: a manual payment keeps its own handoff (pago_asistido) ove
 
 Deno.test("wholesale: recognizes a customer who says they buy wholesale", async () => {
   const { declaresWholesale } = await import("./prompt.ts");
-  for (const yes of ["Hola, soy cliente al mayor que requiere garantia", "compro al por mayor", "Somos mayoristas", "soy revendedora de cubitt", "Mi compra fue al MAYOR", "compré 20 relojes al mayor", "necesito garantía al mayor"]) assert(declaresWholesale(yes), yes);
-  for (const no of ["¿venden al mayor?", "tienen precios al mayor?", "quiero comprar al mayor", "¿cuánto es el mínimo para mayoristas?", "no soy cliente al mayor", "no compro al por mayor, es para mí", "Lo compré en Distribuidora Rower", "es para una persona mayor", "se lo regalé al mayor de mis hijos", "necesito garantía", "mi hermano mayor lo compró"]) assertFalse(declaresWholesale(no), no);
+  for (const yes of ["Hola, soy cliente al mayor que requiere garantia", "compro al por mayor", "Somos mayoristas", "soy revendedora de cubitt", "Mi compra fue al MAYOR", "compré 20 relojes al mayor", "necesito garantía al mayor", "quiero hablar con una persona de al mayor", "me pasas con el asesor de garantías al mayor?"]) assert(declaresWholesale(yes), yes);
+  for (const no of ["¿venden al mayor?", "tienen precios al mayor?", "quiero comprar al mayor", "¿cuánto es el mínimo para mayoristas?", "no soy cliente al mayor", "no compro al por mayor, es para mí", "Lo compré en Distribuidora Rower", "es para una persona mayor", "se lo regalé al mayor de mis hijos", "necesito garantía", "mi hermano mayor lo compró", "quiero hablar con una persona", "una persona mayor lo usa", "quiero hablar con alguien para comprar al mayor", "hay alguien que venda al mayor?", "quiero un asesor para precios al mayor", "me comunicas con el departamento de ventas al mayor?"]) assertFalse(declaresWholesale(no), no);
 });
 
 Deno.test("wholesale: a warranty chat goes to a person flagged as wholesale", async () => {
@@ -1332,6 +1332,18 @@ Deno.test("wholesale: a warranty chat goes to a person flagged as wholesale", as
   const later = await new HaikuAgentEngine({ client: fakeClient([reply]) }).runTurn(
     input("mi reloj no enciende, quiero hacer valida la garantia", { history: [{ author: "customer", text: "soy mayorista", at: "" }] }), ports(), PROFILE);
   assertEquals(later.wholesale, true);
+  // the model hands off with another reason (the customer asked for a person): still wholesale
+  const person = await new HaikuAgentEngine({ client: fakeClient([final({ text: "Te paso con una persona del equipo.", vertical: "garantias", intent: "garantia.requisitos",
+    handoff: { needed: true, reason: "pide_persona", summary: "Pide una persona." } })]) })
+    .runTurn(input("soy cliente al mayor, quiero hablar con una persona"), ports(), PROFILE);
+  assertEquals(person.handoff?.reason, "pide_persona");
+  assertEquals(person.wholesale, true);
+  // parts and repairs stay with the service team
+  const parts = await new HaikuAgentEngine({ client: fakeClient([final({ text: "Te paso con el equipo de servicio técnico.", vertical: "garantias", intent: "otro",
+    handoff: { needed: true, reason: "repuesto_o_servicio", summary: "Busca una correa." } })]) })
+    .runTurn(input("soy mayorista, necesito una correa de repuesto"), ports(), PROFILE);
+  assertEquals(parts.handoff?.reason, "repuesto_o_servicio");
+  assertFalse(!!parts.wholesale);
 });
 
 Deno.test("wholesale: retail warranties and wholesale sales are not flagged", async () => {

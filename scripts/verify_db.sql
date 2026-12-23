@@ -9,7 +9,7 @@ begin
   select id into v_agent from auth.users where email = 'asesor.ve@kenex.test';
   select id into v_admin from auth.users where email = 'admin@kenex.test';
   select id into v_q_cubitt from public.queues where country='VE' and name = 'VE · Cubitt · Ventas';
-  select id into v_q_gar from public.queues where country='VE' and name = 'VE · Garantías';
+  select id into v_q_gar from public.queues where country='VE' and name = 'VE · Garantías retail';
   select i.id into v_inbox from public.inboxes i join public.channel_accounts ca on ca.id=i.channel_account_id
    where ca.country='VE' and ca.brand='cubitt' and ca.kind='webchat';
 

@@ -222,7 +222,7 @@ export interface TurnResult {
   products: string[];
   orderRefs: string[];
   handoff: { reason: HandoffReason; summary: string } | null;
-  /** warranty handoff of a customer who said they buy wholesale: motor_save_turn labels the chat «Al mayor» (0594) */
+  /** warranty handoff of a customer who said they buy wholesale: motor_save_turn sends it to «Garantías al mayor» with its label (0604) */
   wholesale?: boolean;
   identity: IdentityState;
   guardFlags: string[];

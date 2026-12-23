@@ -488,7 +488,9 @@ export class HaikuAgentEngine implements AgentEngine {
       state.cartCheckout = await cartSummary(ports.cart).catch(() => null);
     }
 
-    const wholesale = saysWholesale && vertical === "garantias" && handoff?.reason === "garantia_reclamo";
+    // Every reason counts (a wholesale customer with a warranty may just ask for a person); parts stay with the service team.
+    const wholesale = saysWholesale && !!handoff && handoff.reason !== "repuesto_o_servicio" &&
+      (vertical === "garantias" || (handoff.reason === "garantia_reclamo" && !output.intent.startsWith("pedido.")));
     if (handoff && wholesale) handoff = { ...handoff, summary: `Cliente al mayor. ${handoff.summary}`.slice(0, 1200) };
 
     const stage = output.stage ?? state.stage;

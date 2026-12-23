@@ -7,8 +7,8 @@ import { useSession } from '@/lib/session';
 import { useDebounced, useKeyset } from '@/lib/hooks';
 import { createKbDocument, fetchKbDocuments, type DocCursor } from '@/lib/data/kb';
 import { errMsg, norm } from '@/lib/format';
-import { VERTICAL_LABEL, VERTICAL_SHORT } from '@/lib/labels';
-import { VERTICALS, type KbDocument, type KbStatus, type Vertical } from '@/lib/types';
+import { KB_TOPIC_LABEL } from '@/lib/labels';
+import { KB_TOPICS, type KbDocument, type KbStatus, type KbTopic } from '@/lib/types';
 import { KbDocEditor } from './KbDocEditor';
 import { KbProbe } from './KbProbe';
 import { KB_STATUS_LABEL, KB_STATUS_PILL } from './shared';
@@ -24,7 +24,7 @@ export function KbView() {
   const creatable = s.can('conocimiento', 'create');
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
-  const [vertical, setVertical] = useState<Vertical | ''>('');
+  const [vertical, setVertical] = useState<KbTopic | ''>('');
   const [status, setStatus] = useState<KbStatus | ''>('');
   const [creating, setCreating] = useState(false);
   const [probe, setProbe] = useState(false);
@@ -62,11 +62,11 @@ export function KbView() {
           </div>
           <input className="inp" placeholder="Buscar por título…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar documentos" />
           <div className="row" style={{ gap: 6 }}>
-            <select className="sel" style={{ height: 32, fontSize: 12.5, flex: 1, minWidth: 0, width: 'auto' }} value={vertical} onChange={(e) => setVertical(e.target.value as Vertical | '')} aria-label="Vertical">
+            <select className="sel" style={{ height: 32, fontSize: 12.5, flex: 1, minWidth: 0, width: 'auto' }} value={vertical} onChange={(e) => setVertical(e.target.value as KbTopic | '')} aria-label="Vertical">
               <option value="">Todas las verticales</option>
-              {VERTICALS.map((v) => (
+              {KB_TOPICS.map((v) => (
                 <option key={v} value={v}>
-                  {VERTICAL_SHORT[v]}
+                  {KB_TOPIC_LABEL[v]}
                 </option>
               ))}
             </select>
@@ -93,7 +93,7 @@ export function KbView() {
               <b>{d.title}</b>
               <div className="meta row wrap" style={{ gap: 4 }}>
                 <span className={`pill ${KB_STATUS_PILL[d.status]}`}>{KB_STATUS_LABEL[d.status]}</span>
-                {d.vertical && (VERTICALS as readonly string[]).includes(d.vertical) ? <Vert v={d.vertical as Vertical} /> : null}
+                {d.vertical && (KB_TOPICS as readonly string[]).includes(d.vertical) ? <Vert v={d.vertical as KbTopic} label={KB_TOPIC_LABEL[d.vertical as KbTopic]} /> : null}
                 {d.brand ? <BrandTag brand={d.brand} /> : <span className="tag">Ambas marcas</span>}
                 <span className="tag">{d.country ?? 'Todos los países'}</span>
               </div>
@@ -155,7 +155,7 @@ function NewDocModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const s = useSession();
   const toast = useToast();
   const [title, setTitle] = useState('');
-  const [vertical, setVertical] = useState<Vertical>('info');
+  const [vertical, setVertical] = useState<KbTopic>('info');
   const [brand, setBrand] = useState<string>(s.brand === 'all' ? '' : s.brand);
   const [scope, setScope] = useState<'country' | 'all'>('country');
   const [description, setDescription] = useState('');
@@ -191,10 +191,10 @@ function NewDocModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
         <div className="form-grid">
           <div className="fld">
             <label htmlFor="nd-v">Vertical</label>
-            <select id="nd-v" className="sel" value={vertical} onChange={(e) => setVertical(e.target.value as Vertical)}>
-              {VERTICALS.map((v) => (
+            <select id="nd-v" className="sel" value={vertical} onChange={(e) => setVertical(e.target.value as KbTopic)}>
+              {KB_TOPICS.map((v) => (
                 <option key={v} value={v}>
-                  {VERTICAL_LABEL[v]}
+                  {KB_TOPIC_LABEL[v]}
                 </option>
               ))}
             </select>

@@ -7,8 +7,12 @@ export type ISODate = string; // timestamptz as returned by PostgREST
 export type Json = string | number | boolean | null | { [k: string]: Json | undefined } | Json[];
 
 // ---------- Closed values (check constraints) ----------
-export const VERTICALS = ['ventas', 'pedidos', 'garantias', 'info'] as const;
+/** Funnels. Warranties have two (0604): `garantias` is retail. */
+export const VERTICALS = ['ventas', 'pedidos', 'garantias', 'garantias_mayor', 'info'] as const;
 export type Vertical = (typeof VERTICALS)[number];
+/** Topics of the knowledge base: both warranty funnels share one. */
+export const KB_TOPICS = ['ventas', 'pedidos', 'garantias', 'info'] as const;
+export type KbTopic = (typeof KB_TOPICS)[number];
 export const CHANNEL_KINDS = ['whatsapp', 'instagram', 'webchat'] as const;
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];
 export const ROLES = ['admin', 'supervisor', 'agent', 'campaigns'] as const;
@@ -902,7 +906,7 @@ export interface Analytics {
     by_brand: { k: string; won: number; won_usd: number; links: number; orders: number; orders_usd: number }[];
     top_products: { k: string; qty: number; usd: number | null }[];
   };
-  service: { vertical: 'pedidos' | 'garantias'; stages: AnalyticsStage[] | null }[];
+  service: { vertical: 'pedidos' | 'garantias' | 'garantias_mayor'; stages: AnalyticsStage[] | null }[];
   topics: {
     intents: AnalyticsKN[];
     offered: (AnalyticsKN & { convs: number; usd: number | null })[];

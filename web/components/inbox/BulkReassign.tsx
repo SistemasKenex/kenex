@@ -87,9 +87,11 @@ export function BulkReassignModal({ ids, advisors: given, onClose, onDone }: { i
 
 /** «Cerrar» varias a la vez (Gabriel, 9-dic): Ventas pide Ganada/Perdida y Garantías aprobada/rechazada, una vez para todas
  *  las de ese embudo; Pedidos e Información cierran solas (Resuelta / Respondida). Mismas reglas que «Cerrar conversación». */
+const WARRANTY_CLOSE = [{ key: 'closed_approved', name: 'Cerrada · aprobada' }, { key: 'closed_rejected', name: 'Cerrada · rechazada' }];
 const CHOICES: Record<string, { label: string; opts: { key: string; name: string; lost?: boolean }[] }> = {
   ventas: { label: 'Ventas', opts: [{ key: 'won', name: 'Ganada' }, { key: 'lost', name: 'Perdida', lost: true }] },
-  garantias: { label: 'Garantías', opts: [{ key: 'closed_approved', name: 'Cerrada · aprobada' }, { key: 'closed_rejected', name: 'Cerrada · rechazada' }] },
+  garantias: { label: 'Garantías retail', opts: WARRANTY_CLOSE },
+  garantias_mayor: { label: 'Garantías al mayor', opts: WARRANTY_CLOSE },
 };
 export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string; vertical: string | null }[]; onClose: () => void; onDone: () => void }) {
   const toast = useToast();

@@ -282,7 +282,9 @@ export function declaresWholesale(text: string): boolean {
   const f = foldText(text).replace(/\b(no|ni|nunca|tampoco)\s+(\w+\s+){0,3}?(al (por )?mayor|mayoristas?|revendedor(es|as?)?)\b/g, " ");
   const who = "(al (por )?mayor|mayoristas?|revendedor(es|as?)?)\\b(?! de (mis|tus|sus|los|las|nuestros|edad)\\b)";
   return new RegExp(`\\b(soy|somos|clientes?|garantias?( de| para)?|(mi|mis|nuestro|nuestra|nuestros|nuestras) (compra|pedido|factura)s?( fue| fueron| es| son)?)( \\w+){0,2}? ${who}`).test(f) ||
-    new RegExp(`\\b(compro|compre|compramos)( \\w+){0,4}? ${who}`).test(f);
+    new RegExp(`\\b(compro|compre|compramos)( \\w+){0,4}? ${who}`).test(f) ||
+    // asks for the wholesale team: "quiero hablar con una persona de al mayor"
+    /\b(persona|alguien|asesor(a|es)?|equipo)( del?)?( garantias?)?( del?)? al (por )?mayor\b/.test(f);
 }
 
 /** The reply already tells the customer a person takes over (so a forced handoff need not repeat it). */

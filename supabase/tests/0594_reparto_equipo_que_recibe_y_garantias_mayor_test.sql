@@ -1,33 +1,33 @@
--- Test of 0594 (PEN-15836, PEN-15838). Inside a transaction that is always rolled back:
+-- Test of 0594 (PEN-15836). Wholesale warranties (PEN-15838) have their own funnel since 0604: see its test. Inside a transaction that is always rolled back:
 --   scripts/sql_test.sh supabase/tests/0594_reparto_equipo_que_recibe_y_garantias_mayor_test.sql [supabase/migrations/0594_….sql]
 -- Uses the real team by role (never by name) with webchat conversations, so nothing is queued for WhatsApp.
 do $$
 declare
   v_g uuid := (select id from public.queues where country = 'VE' and vertical = 'garantias' and active limit 1);
   v_p uuid := (select id from public.queues where country = 'VE' and vertical = 'pedidos' and active limit 1);
-  v_retail uuid; v_whole uuid; v_orders uuid; v_nobody uuid;
+  v_retail uuid; v_second uuid; v_orders uuid; v_nobody uuid;
   v_inbox uuid := (select id from public.inboxes where country = 'VE' and brand = 'cubitt' order by (ai_mode = 'live') desc limit 1);
   v_c uuid[]; v_ct uuid; c public.conversations; r jsonb; i int; v uuid;
 begin
   select qm.user_id into v_retail from public.queue_members qm join public.memberships m on m.user_id = qm.user_id and m.active
    where qm.queue_id = v_g and qm.active and m.role = 'agent' and m.brands = array['cubitt'] and m.verticals = array['garantias'] and m.labels @> array['cashea', 'servicio'] limit 1;
-  select qm.user_id into v_whole from public.queue_members qm join public.memberships m on m.user_id = qm.user_id and m.active
-   where qm.queue_id = v_g and qm.active and m.verticals = array['garantias'] and m.labels = array['mayor'] limit 1;
+  select qm.user_id into v_second from public.queue_members qm join public.memberships m on m.user_id = qm.user_id and m.active
+   where qm.queue_id = v_g and qm.active and qm.user_id <> v_retail and m.verticals @> array['garantias'] and m.brands is null limit 1;
   select qm.user_id into v_orders from public.queue_members qm join public.memberships m on m.user_id = qm.user_id and m.active
    where qm.queue_id = v_p and qm.active and 'cubitt' = any (m.brands) and m.verticals @> array['pedidos', 'ventas']
      and exists (select 1 from public.queue_members q2 join public.queues q on q.id = q2.queue_id where q2.user_id = qm.user_id and q2.active and q.vertical = 'ventas' and q.brand = 'cubitt')
      and not exists (select 1 from public.queue_members q2 where q2.queue_id = v_g and q2.user_id = qm.user_id and q2.active) limit 1;
   select p.id into v_nobody from public.profiles p join public.memberships m on m.user_id = p.id and m.active and m.role = 'admin'
    where p.active and not exists (select 1 from public.queue_members q where q.user_id = p.id and q.active) limit 1;
-  if v_retail is null or v_whole is null or v_orders is null or v_inbox is null then raise exception 'SETUP: team not found % % % %', v_retail, v_whole, v_orders, v_inbox; end if;
+  if v_retail is null or v_second is null or v_orders is null or v_inbox is null then raise exception 'SETUP: team not found % % % %', v_retail, v_second, v_orders, v_inbox; end if;
   -- both warranty advisors are free; the rest of the queue is out of the turn
-  update public.queue_members set active = false where queue_id in (v_g, v_p) and user_id not in (v_retail, v_whole, v_orders);
-  insert into public.user_presence (user_id, status, last_seen_at) values (v_retail, 'online', now()), (v_whole, 'online', now()), (v_orders, 'online', now())
+  update public.queue_members set active = false where queue_id in (v_g, v_p) and user_id not in (v_retail, v_second, v_orders);
+  insert into public.user_presence (user_id, status, last_seen_at) values (v_retail, 'online', now()), (v_second, 'online', now()), (v_orders, 'online', now())
   on conflict (user_id) do update set status = 'online', last_seen_at = now();
-  delete from public.shifts where user_id in (v_retail, v_whole, v_orders);
-  delete from public.absences where user_id in (v_retail, v_whole, v_orders);
-  delete from public.advisor_idle_marks where user_id in (v_retail, v_whole, v_orders);
-  update public.memberships set max_concurrent = 500 where user_id in (v_retail, v_whole, v_orders);
+  delete from public.shifts where user_id in (v_retail, v_second, v_orders);
+  delete from public.absences where user_id in (v_retail, v_second, v_orders);
+  delete from public.advisor_idle_marks where user_id in (v_retail, v_second, v_orders);
+  update public.memberships set max_concurrent = 500 where user_id in (v_retail, v_second, v_orders);
   perform set_config('request.jwt.claims', '', true);
 
   for i in 1..7 loop
@@ -36,18 +36,7 @@ begin
     v_c := v_c || v;
   end loop;
 
-  -- PEN-15838: wholesale → who only attends wholesale, every time, also when the other one is next in turn
-  update public.queue_members set last_assigned_at = case when user_id = v_whole then now() else '2020-01-01' end where queue_id = v_g;
-  for i in 1..2 loop
-    r := public.motor_save_turn(jsonb_build_object('conversation_id', v_c[i], 'vertical', 'garantias', 'intent', 'garantia.reclamo', 'wholesale', true,
-           'run', '{"outcome":"handoff"}'::jsonb, 'handoff', '{"reason":"garantia_reclamo","summary":"ZZT"}'::jsonb));
-    if (r->>'assigned_to')::uuid is distinct from v_whole then raise exception 'FAIL 1.%: wholesale warranty went to %, expected %', i, r->>'assigned_to', v_whole; end if;
-  end loop;
-  if not exists (select 1 from public.conversations where id = v_c[1] and 'mayor' = any (labels)) then raise exception 'FAIL 2: label «Al mayor» missing'; end if;
-  -- even if the retail advisor answered this customer before
-  insert into public.messages (conversation_id, country, direction, author_type, author_id, kind, body) values (v_c[7], 'VE', 'out', 'user', v_retail, 'text', 'ZZT');
-  update public.conversations set labels = array['mayor'], vertical = 'garantias', queue_id = v_g, handled_by = 'human' where id = v_c[7];
-  if public.assign_conversation(v_c[7], 'new') is distinct from v_whole then raise exception 'FAIL 3: the last advisor went before the wholesale one'; end if;
+  update public.queue_members set last_assigned_at = case when user_id = v_retail then '2020-01-01' else now() end where queue_id = v_g;
   -- retail → retail
   r := public.motor_save_turn(jsonb_build_object('conversation_id', v_c[3], 'vertical', 'garantias', 'intent', 'garantia.reclamo',
          'run', '{"outcome":"handoff"}'::jsonb, 'handoff', '{"reason":"garantia_reclamo","summary":"ZZT"}'::jsonb));
@@ -82,7 +71,7 @@ begin
   end if;
   if not exists (select 1 from public.assignment_events where conversation_id = v_c[3] and user_id = v_orders and queue_id = v_p and reason = 'manual') then raise exception 'FAIL 9: event without the new queue'; end if;
   -- the customer writes again: it does not go back to Garantías
-  if public.assign_conversation(v_c[3], 'reassign_idle') in (v_retail, v_whole) then raise exception 'FAIL 10: it went back to Garantías'; end if;
+  if public.assign_conversation(v_c[3], 'reassign_idle') in (v_retail, v_second) then raise exception 'FAIL 10: it went back to Garantías'; end if;
   -- a sales matter goes to Ventas
   update public.conversations set vertical = 'garantias', queue_id = v_g, handled_by = 'human', assignee_user_id = v_retail, intent = 'ventas.asesoria' where id = v_c[5];
   perform public.reassign_conversation(v_c[5], v_orders);
@@ -90,7 +79,7 @@ begin
 
   -- what already worked: same queue, supervision without queues, back to the queue
   update public.conversations set vertical = 'garantias', queue_id = v_g, handled_by = 'human', assignee_user_id = v_retail where id = v_c[6];
-  perform public.reassign_conversation(v_c[6], v_whole);
+  perform public.reassign_conversation(v_c[6], v_second);
   if (select queue_id from public.conversations where id = v_c[6]) <> v_g then raise exception 'FAIL 12: same team, same queue'; end if;
   if v_nobody is not null then
     perform public.reassign_conversation(v_c[6], v_nobody);

@@ -1233,7 +1233,8 @@ function Ventas({ a }: { a: Analytics }) {
 // ───────────────────────── Postventa y garantías ─────────────────────────
 const SERVICE_TITLE: Record<string, string> = {
   pedidos: 'Pedidos (postventa)',
-  garantias: 'Garantías',
+  garantias: 'Garantías retail',
+  garantias_mayor: 'Garantías al mayor',
 };
 function Postventa({ a }: { a: Analytics }) {
   const so = a.service_orders ?? { n: 0, convs: 0 };

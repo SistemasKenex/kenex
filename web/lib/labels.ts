@@ -1,15 +1,18 @@
-import type { AiMode, AiOutcome, ChannelKind, Conversation, ConversationStatus, MessageKind, ProductCardPayload, Role, StageKind, Vertical } from './types';
+import type { AiMode, AiOutcome, ChannelKind, Conversation, ConversationStatus, KbTopic, MessageKind, ProductCardPayload, Role, StageKind, Vertical } from './types';
 
 export const VERTICAL_LABEL: Record<Vertical, string> = {
   ventas: 'Ventas',
   pedidos: 'Pedidos y postventa',
-  garantias: 'Garantías',
+  garantias: 'Garantías retail',
+  garantias_mayor: 'Garantías al mayor',
   info: 'Información',
 };
-export const VERTICAL_SHORT: Record<Vertical, string> = { ventas: 'Ventas', pedidos: 'Pedidos', garantias: 'Garantías', info: 'Información' };
-/** CSS class from the prototype (.v-ventas, .v-postventa, .v-garantia, .v-info). */
-export const VERTICAL_CLASS: Record<Vertical, string> = { ventas: 'v-ventas', pedidos: 'v-postventa', garantias: 'v-garantia', info: 'v-info' };
-export const VERTICAL_SOURCE: Record<Vertical, string> = { ventas: 'Shopify', pedidos: 'Odoo', garantias: 'Odoo + KB', info: 'KB' };
+export const VERTICAL_SHORT: Record<Vertical, string> = { ventas: 'Ventas', pedidos: 'Pedidos', garantias: 'Garantías retail', garantias_mayor: 'Garantías al mayor', info: 'Información' };
+/** Knowledge base topics: warranties are one topic for both funnels. */
+export const KB_TOPIC_LABEL: Record<KbTopic, string> = { ventas: 'Ventas', pedidos: 'Pedidos y postventa', garantias: 'Garantías', info: 'Información' };
+/** CSS class from the prototype (.v-ventas, .v-postventa, .v-garantia, .v-garantia-mayor, .v-info). */
+export const VERTICAL_CLASS: Record<Vertical, string> = { ventas: 'v-ventas', pedidos: 'v-postventa', garantias: 'v-garantia', garantias_mayor: 'v-garantia-mayor', info: 'v-info' };
+export const VERTICAL_SOURCE: Record<Vertical, string> = { ventas: 'Shopify', pedidos: 'Odoo', garantias: 'Odoo + KB', garantias_mayor: 'Odoo + KB', info: 'KB' };
 
 export const CHANNEL_LABEL: Record<ChannelKind, string> = { whatsapp: 'WhatsApp', instagram: 'Instagram', webchat: 'Chat web' };
 /** Prototype classes: .chan.wa / .chan.ig / .chan.web */

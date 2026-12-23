@@ -122,7 +122,7 @@ async function loadRole(v: unknown): Promise<RoleRow> {
   if (!data) throw new HttpError(400, "Ese rol ya no existe.");
   return data as RoleRow;
 }
-const VERTICALS = ["ventas", "pedidos", "garantias", "info"];
+const VERTICALS = ["ventas", "pedidos", "garantias", "garantias_mayor", "info"];
 function parseList(v: unknown, allowed: string[] | null, label: string): string[] | null | undefined {
   if (v === undefined) return undefined;
   if (v === null) return null;

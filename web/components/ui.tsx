@@ -29,12 +29,12 @@ export function Chan({ kind, title = true }: { kind: ChannelKind; title?: boolea
   );
 }
 
-export function Vert({ v, dotOnly }: { v: Vertical | null | undefined; dotOnly?: boolean }) {
+export function Vert({ v, dotOnly, label }: { v: Vertical | null | undefined; dotOnly?: boolean; label?: string }) {
   if (!v || !VERTICAL_CLASS[v]) return null;
   return (
     <span className={`vert ${VERTICAL_CLASS[v]}`} style={dotOnly ? { gap: 0 } : undefined}>
       <i />
-      {dotOnly ? null : VERTICAL_LABEL[v]}
+      {dotOnly ? null : (label ?? VERTICAL_LABEL[v])}
     </span>
   );
 }

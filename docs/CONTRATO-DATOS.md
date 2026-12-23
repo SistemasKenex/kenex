@@ -33,7 +33,7 @@ Kenex/
 - Toda tabla operativa lleva `country text not null references countries(code)`; `brand text references brands(code)` donde aplique (null = ambas marcas o no aplica).
 - `created_at timestamptz not null default now()`; `updated_at` donde se edita.
 - Valores cerrados con `check` (no enums de Postgres, para poder ampliarlos sin migraciones pesadas).
-- `vertical` ∈ `ventas | pedidos | garantias | info`.
+- `vertical` ∈ `ventas | pedidos | garantias (retail) | garantias_mayor | info` (0604; `kb_documents` y `learned_rules` siguen con cuatro, sin `garantias_mayor`).
 - `channel_kind` ∈ `whatsapp | instagram | webchat`.
 - Esquema `public` para tablas de la app; `kenex_meta` para control interno; funciones auxiliares de RLS en esquema `app`.
 

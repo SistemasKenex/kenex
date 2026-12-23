@@ -198,7 +198,7 @@ Deno.serve(async (req) => {
       const waId = waDigits(body.phone);
       if (!waId) throw new HttpError(400, "Ese número no es válido (+58 412 1234567)");
       const name = s(body.name, 120) || null;
-      const vertical = ["ventas", "pedidos", "garantias", "info"].includes(body.vertical) ? body.vertical : "ventas";
+      const vertical = ["ventas", "pedidos", "garantias", "garantias_mayor", "info"].includes(body.vertical) ? body.vertical : "ventas";
       const order = body.order && typeof body.order === "object" && s(body.order.ref, 60)
         ? { ref: s(body.order.ref, 60), odoo_order_id: Number.isInteger(body.order.odoo_order_id) ? body.order.odoo_order_id : null }
         : null;

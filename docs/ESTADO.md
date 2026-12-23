@@ -10,6 +10,17 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 23-dic: dos embudos de garantías, retail y al mayor (0603–0604, PEN-15838)
+
+- **Pedido (Andrés, 22-dic):** un embudo «Garantías al mayor» para Johan y uno «Garantías retail» para Jailis. Sustituye la separación por etiqueta de 0594.
+- **Embudos:** `garantias` pasa a llamarse «Garantías retail» (mismos casos e historial) y nace `garantias_mayor`, «Garantías al mayor», con las mismas etapas y su cola «VE · Garantías al mayor». 0603 solo amplía las restricciones; 0604 hace el resto.
+- **Nova** sigue conociendo un solo tema, `garantias`: `motor_context` se lo da así y `motor_save_turn` elige el embudo (`kenex_meta.warranty_funnel`: si dijo que es de al mayor o lleva la etiqueta «Al mayor»). También cuenta si pide una persona, sin que el motivo sea el reclamo. Repuestos y servicio siguen en retail. Lo que movió una persona no se cambia.
+- **Etiqueta puesta a mano:** un caso retail que espera asesor pasa al embudo al mayor en el siguiente barrido (`route_wholesale_warranty`).
+- **Equipo:** Johan Lucena solo «Garantías al mayor»; va siempre primero. Respaldo: Juseth Gonzalez y Javier Bellingham, y Gilbert Vargas para Casio (ya las recibía; Johan solo atiende Cubitt). Jailis Medina, Gustavo Hernandez y los tres de respaldo siguen en retail. Queda en `audit_log` con `source: 0604` y el alcance anterior.
+- **Base de conocimiento:** sigue con cuatro temas (`KB_TOPICS`); garantías es uno solo.
+- **Ensayos:** las pruebas con 0603 bloquean tablas vivas un instante; nunca correr dos a la vez.
+- **Pendiente:** el prompt del asistente de administradores (`agents/asistente-kenex/system.md`) ya nombra las dos colas, pero falta subirlo con `scripts/asistente-setup.ts` (pide `ANTHROPIC_API_KEY`, que no está en `.env.local` de esta máquina).
+
 ### 23-dic: la sincronización de Pedidos volvía a agotarse por tiempo (0602, PEN-15874) · APLICADA el 23-dic
 
 - **Qué pasaba:** `order_queue_sync_cashea` superaba por ratos los 8 s del rol de la API (22-dic desde las 21:54 UTC: 60 de 60 intentos fallidos entre las 22 y las 23; el 23-dic, 31 de 60 entre las 14 y las 15). Mientras falla no entran pedidos de Cashea que aún no están en Odoo ni cambia su estado; lo de Odoo sí entra.
