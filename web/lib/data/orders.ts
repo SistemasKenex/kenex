@@ -6,7 +6,11 @@ import { supabase } from '../supabase/client';
 import type { DayRange } from '../period';
 
 export type OrderStage = 'missing' | 'draft' | 'confirmed' | 'preparing' | 'shipped' | 'delivered' | 'returned' | 'cancelled';
-export type OrderStageFilter = 'pending' | 'yucas' | 'office_pickup' | 'yucas_almacen' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
+/** 0606 (PEN-15880): a quotation Odoo cannot serve comes with what is short in stock_avail («Falta CT-COF9A») */
+export const isDraftYuca = (r: { stage: OrderStage; stock_blocked: boolean; stock_avail: string | null }) =>
+  r.stage === 'draft' && !r.stock_blocked && !!r.stock_avail?.startsWith('Falta ');
+
+export type OrderStageFilter = 'pending' | 'yucas_draft' | 'yucas' | 'office_pickup' | 'yucas_almacen' | 'stale' | 'shipped_today' | 'notified' | 'all' | OrderStage;
 
 export interface OrderQueueRow {
   key: string;
@@ -60,7 +64,7 @@ export interface OrderQueueRow {
 }
 
 export interface OrderStageCount {
-  stage: OrderStage | 'yucas' | 'office_pickup' | 'yucas_almacen' | 'shipped_today' | 'stale';
+  stage: OrderStage | 'yucas_draft' | 'yucas' | 'office_pickup' | 'yucas_almacen' | 'shipped_today' | 'stale';
   n: number;
   oldest: string | null;
   over_48h: number;

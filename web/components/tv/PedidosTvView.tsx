@@ -3,15 +3,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { fetchTvPedidos, type TvOrderRow, type TvPedidosFeed } from '@/lib/data/tv';
 import { CHANNEL_LABEL, STAGE_LABEL } from '@/components/pedidos/PedidosView';
-import type { OrderStage } from '@/lib/data/orders';
+import { isDraftYuca, type OrderStage } from '@/lib/data/orders';
 import { fmt, minutesSince, waitTxt } from '@/lib/format';
 import { brandLabel, toggleFullscreen, useAutoPage, useIdleControls, useTvClock } from './TvShell';
 
-type SalesBucket = 'missing' | 'draft' | 'yucas';
+type SalesBucket = 'missing' | 'draft' | 'yucas_draft' | 'yucas';
 
 const BUCKETS: { key: SalesBucket; label: string; tone: 'red' | 'amber' | 'purple' }[] = [
   { key: 'missing', label: 'Falta en Odoo', tone: 'red' },
   { key: 'draft', label: 'Por confirmar', tone: 'amber' },
+  { key: 'yucas_draft', label: 'Yucas por confirmar', tone: 'purple' },
   { key: 'yucas', label: 'Yucas (sin stock)', tone: 'purple' },
 ];
 
@@ -57,7 +58,7 @@ export function PedidosTvView() {
   const initialLight = sp.get('tema') === 'claro';
   const initialSec = Number(sp.get('segundos')) || 10;
   const rawStage = sp.get('etapa') as SalesBucket | null;
-  const initialLock: SalesBucket | null = rawStage && ['missing', 'draft', 'yucas'].includes(rawStage) ? rawStage : null;
+  const initialLock: SalesBucket | null = rawStage && BUCKETS.some((b) => b.key === rawStage) ? rawStage : null;
 
   const [brand, setBrand] = useState<string>(initialBrand);
   const [lockedBucket, setLockedBucket] = useState<SalesBucket | null>(initialLock);
@@ -93,7 +94,7 @@ export function PedidosTvView() {
     const run = async () => {
       setSyncing(true);
       try {
-        // Always fetch all 3 sales buckets in one call so slide transitions across filters are instant
+        // Always fetch every sales bucket in one call so slide transitions across filters are instant
         const data = await fetchTvPedidos(country, brand || null, null, 250);
         if (!alive) return;
         setFeed(data);
@@ -119,18 +120,20 @@ export function PedidosTvView() {
   const counts = useMemo(() => new Map((feed?.summary ?? []).map((c) => [c.stage, c])), [feed]);
   const missing = counts.get('missing');
   const draft = counts.get('draft');
+  const yucasDraft = counts.get('yucas_draft');
   const yucas = counts.get('yucas');
-  const salesTotal = (missing?.n ?? 0) + (draft?.n ?? 0) + (yucas?.n ?? 0);
+  const salesTotal = (missing?.n ?? 0) + (draft?.n ?? 0) + (yucasDraft?.n ?? 0) + (yucas?.n ?? 0);
 
-  // Partition orders into the 3 buckets and build continuous slides across them
+  // Partition orders into the buckets and build continuous slides across them
   const slides = useMemo<TvSlide[]>(() => {
     const all = feed?.orders ?? [];
     const byBucket: Record<SalesBucket, TvOrderRow[]> = {
       missing: all.filter((o) => o.stage === 'missing'),
-      draft: all.filter((o) => o.stage === 'draft' && !o.stock_blocked),
+      draft: all.filter((o) => o.stage === 'draft' && !o.stock_blocked && !isDraftYuca(o)),
+      yucas_draft: all.filter(isDraftYuca),
       yucas: all.filter((o) => o.stock_blocked),
     };
-    const activeKeys: SalesBucket[] = lockedBucket ? [lockedBucket] : ['missing', 'draft', 'yucas'];
+    const activeKeys: SalesBucket[] = lockedBucket ? [lockedBucket] : BUCKETS.map((b) => b.key);
     const out: TvSlide[] = [];
     for (const key of activeKeys) {
       const list = byBucket[key];
@@ -172,7 +175,7 @@ export function PedidosTvView() {
             <h1>
               Pedidos · Ventas
               <span className="tv-tag-country">{country}</span>
-              <span className="tv-total-pill tv-tnum" title="Total pendientes Ventas (Falta en Odoo + Por confirmar + Yucas)">
+              <span className="tv-total-pill tv-tnum" title="Total pendientes Ventas (Falta en Odoo + Por confirmar + Yucas por confirmar + Yucas)">
                 Total: {fmt(salesTotal)}
               </span>
               {brand ? <span className={`tv-brand-chip ${brand}`}>{brandLabel(brand)}</span> : null}
@@ -180,8 +183,8 @@ export function PedidosTvView() {
             <div className="tv-title-sub">
               <span>
                 {lockedBucket
-                  ? `Fijado en ${BUCKETS.find((b) => b.key === lockedBucket)?.label} (clic de nuevo para rotar los 3 filtros)`
-                  : 'Rotación automática: Falta en Odoo → Por confirmar → Yucas · Odoo, Cashea y Shopify cada 1 min'}
+                  ? `Fijado en ${BUCKETS.find((b) => b.key === lockedBucket)?.label} (clic de nuevo para rotar los filtros)`
+                  : 'Rotación automática: Falta en Odoo → Por confirmar → Yucas por confirmar → Yucas · Odoo, Cashea y Shopify cada 1 min'}
               </span>
               {err ? <span style={{ color: 'var(--tv-red)', fontWeight: 700 }}>· {err}</span> : null}
             </div>
@@ -201,7 +204,7 @@ export function PedidosTvView() {
             </button>
             {lockedBucket ? (
               <button type="button" className="tv-btn on" onClick={() => { setLockedBucket(null); pager.reset(); }}>
-                ↻ Rotar los 3
+                ↻ Rotar todos
               </button>
             ) : null}
             <button type="button" className="tv-btn" onClick={() => setPaused((p) => !p)}>
@@ -235,7 +238,7 @@ export function PedidosTvView() {
         </div>
       </header>
 
-      {/* Single compact row of ONLY 3 filter cards — active highlight follows the current slide automatically */}
+      {/* Single compact row of filter cards — active highlight follows the current slide automatically */}
       <section className="tv-kpis-compact" aria-label="Filtros de pedidos para ventas">
         <button
           type="button"
@@ -263,6 +266,20 @@ export function PedidosTvView() {
             </span>
           </div>
           <span className="tv-kpi-sm-val tv-tnum">{fmt(draft?.n ?? 0)}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`tv-kpi-sm tone-purple ${activeBucket === 'yucas_draft' ? 'on' : ''}`}
+          onClick={() => toggleBucketLock('yucas_draft')}
+        >
+          <div className="tv-kpi-sm-left">
+            <span className="tv-kpi-sm-label">Yucas por confirmar</span>
+            <span className={`tv-kpi-sm-sub ${yucasDraft?.over_48h ? 'warn' : ''}`}>
+              {yucasDraft?.oldest ? `Sin inventario · más viejo: ${waitTxt(minutesSince(yucasDraft.oldest, clock.now))}` : 'Sin faltantes'}
+            </span>
+          </div>
+          <span className="tv-kpi-sm-val tv-tnum">{fmt(yucasDraft?.n ?? 0)}</span>
         </button>
 
         <button
@@ -324,6 +341,7 @@ export function PedidosTvView() {
                           <span className={`tv-pill ${r.stock_blocked ? 'tone-purple' : STAGE_TONE[r.stage]}`}>
                             {r.stock_blocked ? `Yuca · ${STAGE_LABEL[r.stage]}` : STAGE_LABEL[r.stage]}
                           </span>
+                          {isDraftYuca(r) ? <span className="tv-pill tone-purple" style={{ marginLeft: 6 }}>{r.stock_avail}</span> : null}
                         </td>
                         <td>
                           <span className={`tv-age tv-tnum ${aTone}`}>{waitTxt(ageMin)}</span>
@@ -358,7 +376,7 @@ export function PedidosTvView() {
         </div>
       </main>
 
-      {/* Always-visible Footer showing live slide rotation across the 3 filters */}
+      {/* Always-visible Footer showing live slide rotation across the filters */}
       <footer className="tv-footer">
         <div className="tv-slide-dots">
           {BUCKETS.map((b) => {

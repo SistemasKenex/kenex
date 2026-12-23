@@ -72,13 +72,13 @@ begin
   end if;
 
   -- counters = tabs, stage by stage, and Pendientes = sum of the active stages (0581, office pickup since 0588)
-  foreach s in array array['missing', 'draft', 'yucas', 'preparing', 'confirmed', 'yucas_almacen', 'stale', 'shipped_today'] loop
+  foreach s in array array['missing', 'draft', 'yucas_draft', 'yucas', 'preparing', 'confirmed', 'yucas_almacen', 'stale', 'shipped_today'] loop
     select coalesce(sum(x.n), 0) into v_sum from public.orders_queue_summary('VE', null, null) x where x.stage = s;
     select count(*) into v_n from public.orders_queue_page('VE', s, null, null, null, null, 'asc', 0, 20000);
     if v_sum <> v_n then raise exception 'FAIL 11: counter «%» says %, the tab lists %', s, v_sum, v_n; end if;
   end loop;
   select coalesce(sum(x.n), 0) into v_tabs from public.orders_queue_summary('VE', null, null) x
-   where x.stage in ('missing', 'draft', 'yucas', 'preparing', 'confirmed', 'yucas_almacen', 'office_pickup');
+   where x.stage in ('missing', 'draft', 'yucas_draft', 'yucas', 'preparing', 'confirmed', 'yucas_almacen', 'office_pickup');
   select count(*) into v_n from public.orders_queue_page('VE', null, null, null, null, null, 'asc', 0, 20000);
   if v_tabs <> v_n then raise exception 'FAIL 12: Pendientes lists %, the stages add up to %', v_n, v_tabs; end if;
 

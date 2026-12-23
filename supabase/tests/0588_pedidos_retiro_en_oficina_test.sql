@@ -68,7 +68,7 @@ begin
   end if;
 
   -- Verificación 4: paridad exacta entre summary y cada pestaña + suma total = Pedidos pendientes
-  foreach s in array array['missing', 'draft', 'yucas', 'preparing', 'confirmed', 'office_pickup', 'yucas_almacen', 'stale', 'shipped_today'] loop
+  foreach s in array array['missing', 'draft', 'yucas_draft', 'yucas', 'preparing', 'confirmed', 'office_pickup', 'yucas_almacen', 'stale', 'shipped_today'] loop
     select coalesce(sum(x.n), 0) into v_sum from public.orders_queue_summary('VE', null, null) x where x.stage = s;
     select count(*) into v_n from public.orders_queue_page('VE', s, null, null, null, null, 'asc', 0, 20000);
     if v_sum <> v_n then
@@ -77,10 +77,10 @@ begin
   end loop;
 
   select coalesce(sum(x.n), 0) into v_tabs from public.orders_queue_summary('VE', null, null) x
-   where x.stage in ('missing', 'draft', 'yucas', 'preparing', 'confirmed', 'office_pickup', 'yucas_almacen');
+   where x.stage in ('missing', 'draft', 'yucas_draft', 'yucas', 'preparing', 'confirmed', 'office_pickup', 'yucas_almacen');
   select count(*) into v_pend from public.orders_queue_page('VE', null, null, null, null, null, 'asc', 0, 20000);
   if v_tabs <> v_pend then
-    raise exception 'FAIL 9: suma de las 7 pestañas (%) <> Pedidos pendientes (%)', v_tabs, v_pend;
+    raise exception 'FAIL 9: suma de las 8 pestañas (%) <> Pedidos pendientes (%)', v_tabs, v_pend;
   end if;
 
   -- Verificación 5: tv_almacen_feed expone office_pickup y excluye office_pickup del total Por despachar

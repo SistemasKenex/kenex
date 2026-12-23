@@ -10,6 +10,16 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 23-dic: Analítica carga cualquier período (0605, PEN-15882) y «Yucas por confirmar» (0606, PEN-15880) · APLICADAS el 23-dic
+
+Aplicadas con `supa_sql.py`; el front de 0606 va en `main`.
+
+- **0605, causa:** cada carga releía el historial de mensajes unas diez veces (sin índice por fecha) y repetía los indicadores para el período anterior. 7 días tardaban 8 s o más y 30 días, 38 s; la API corta a los 8 s.
+- **0605, solución:** cinco índices y cuatro tablas en `kenex_meta.analytics_*` con lo que ya no cambia de cada conversación (primeras respuestas, esperas, horas, traspasos). `kenex_meta.analytics_refresh()` las pone al día cada 2 min (cron `kenex-analytics-refresh`). Lo que cambió después de guardarse se calcula al momento (`app.analytics_stale`), así que el informe nunca muestra datos viejos aunque el cron se pare; solo tardaría más. La definición es una sola (`kenex_meta.analytics_*_of`).
+- **0605, medido por la API con un usuario real:** 7 días 2,6–3,4 s, 30 días 3,5 s, 90 días 9,8 s (`admin_analytics` admite 30 s). Mismos resultados que antes en 1, 7 y 30 días, comparados campo a campo en la misma foto de los datos.
+- **0606:** los pedidos en borrador cuyo inventario pronosticado (`product_stock.forecast`) no cubre lo pedido salen de «Por confirmar» a una tarjeta y pestaña propias de Ventas, «Yucas por confirmar» (`yucas_draft`), con el producto que falta (`app.order_draft_shortage`). También en `/tv/pedidos` y en el Excel. «Yucas (sin stock)» sigue siendo solo de confirmados (0592, PEN-15843) y Almacén no cambia. Las pestañas siguen sumando los pendientes.
+- **Ensayos:** crear índices o llaves foráneas sobre tablas vivas dentro de un ensayo revertido las bloquea hasta el final (23-dic: unos 20 s sin poder escribir). Quitarlos del ensayo y crear los índices antes, por partición y con `concurrently`.
+
 ### 23-dic: dos embudos de garantías, retail y al mayor (0603–0604, PEN-15838) · APLICADAS el 23-dic
 
 Aplicadas con `supa_sql.py`, front en `main` y `agent-turn`, `admin-users` y `wa-templates` desplegados. Probado con Nova en vivo (dos chats de prueba) y con el caso 18235 en una transacción revertida.
@@ -21,7 +31,7 @@ Aplicadas con `supa_sql.py`, front en `main` y `agent-turn`, `admin-users` y `wa
 - **Equipo:** Johan Lucena solo «Garantías al mayor»; va siempre primero. Respaldo: Juseth Gonzalez y Javier Bellingham, y Gilbert Vargas para Casio (ya las recibía; Johan solo atiende Cubitt). Jailis Medina, Gustavo Hernandez y los tres de respaldo siguen en retail. Queda en `audit_log` con `source: 0604` y el alcance anterior.
 - **Base de conocimiento:** sigue con cuatro temas (`KB_TOPICS`); garantías es uno solo.
 - **Ensayos:** las pruebas con 0603 bloquean tablas vivas un instante; nunca correr dos a la vez.
-- **Hallazgo aparte:** Analítica de 7 días falla por el límite de 8 s de la API; ya tardaba unos 12 s antes de este cambio (que suma cerca de un 10 %). «Hoy» carga en unos 2 s.
+- **Hallazgo aparte:** Analítica de 7 días fallaba por el límite de 8 s de la API; corregido en 0605.
 - **Pendiente:** el prompt del asistente de administradores (`agents/asistente-kenex/system.md`) ya nombra las dos colas, pero falta subirlo con `scripts/asistente-setup.ts` (pide `ANTHROPIC_API_KEY`, que no está en `.env.local` de esta máquina).
 
 ### 23-dic: la sincronización de Pedidos volvía a agotarse por tiempo (0602, PEN-15874) · APLICADA el 23-dic

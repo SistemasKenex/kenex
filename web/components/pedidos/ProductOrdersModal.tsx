@@ -7,7 +7,7 @@ import { Icon } from '../Icon';
 import { BrandTag, Empty, ErrorState, Loading } from '../ui';
 import { useAsync, useNow } from '@/lib/hooks';
 import { fmt, minutesSince, waitTxt } from '@/lib/format';
-import { fetchOrdersByProduct, type OrderStageFilter, type ProductOrderHit } from '@/lib/data/orders';
+import { fetchOrdersByProduct, isDraftYuca, type OrderStageFilter, type ProductOrderHit } from '@/lib/data/orders';
 import { ProductName } from './ProductName';
 import { CHANNEL_LABEL, STAGE_LABEL, STAGE_PILL } from './PedidosView';
 
@@ -151,6 +151,7 @@ export function ProductOrdersModal({
                               {STAGE_LABEL[r.stage]}
                             </span>
                             {r.stock_blocked ? <span className="pill bad">Yuca · sin stock</span> : null}
+                            {isDraftYuca(r) ? <span className="pill bad">{r.stock_avail}</span> : null}
                             {over24h ? <span className="pill warn">Yuca +24 h</span> : null}
                           </div>
                         </td>

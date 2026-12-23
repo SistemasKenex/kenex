@@ -51,8 +51,9 @@ begin
   -- PEN-15843
   if public.order_is_yuca((select q from public.order_queue q where key = 'o:-920002')) then raise exception 'FAIL 8: a quotation is not a Yuca'; end if;
   if not public.order_is_yuca((select q from public.order_queue q where key = 'o:-920003')) then raise exception 'FAIL 9: a confirmed order without stock is a Yuca'; end if;
-  if not exists (select 1 from public.orders_queue('VE', 'draft', null, null, null, 20000) o where o.key = 'o:-920002') then
-    raise exception 'FAIL 10: the quotation must be listed in «Por confirmar»';
+  -- since 0606 a quotation short of inventory has its own tab
+  if not exists (select 1 from public.orders_queue('VE', 'yucas_draft', null, null, null, 20000) o where o.key = 'o:-920002') then
+    raise exception 'FAIL 10: the quotation must be listed in «Yucas por confirmar»';
   end if;
 
   -- PEN-15835
