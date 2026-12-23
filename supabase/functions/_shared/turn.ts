@@ -1,4 +1,5 @@
 // One agent turn against the database: context → engine → one transactional save (motor_save_turn).
+import { waPhoneE164 } from "./wa_identity.ts";
 import { quotePrefix } from "./quote.ts";
 import { HaikuAgentEngine } from "./agent/engine.ts";
 import { CtxFxPort, DbCartPort, DbCatalogPort, DbCasheaPort, DbKbPort, kbAssetUrl, ShopifyWebOrdersPort, usableRate } from "./agent/ports_db.ts";
@@ -307,7 +308,7 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     timezone: sw.timezone ?? "America/Caracas",
     contact: {
       name: ctx.contact?.name ?? null,
-      channelPhoneE164: conv.channel === "whatsapp" && ctx.wa_id ? `+${String(ctx.wa_id).replace(/\D/g, "")}` : null,
+      channelPhoneE164: conv.channel === "whatsapp" ? waPhoneE164(ctx.wa_id) : null,
       memory: ctx.memory ?? null,
     },
     identity: withHumanVerification(normIdentity(ctx.state?.identity), conv.identity_level, ctx.contact?.odoo_partner_id),

@@ -5,6 +5,7 @@ import { BUCKET, processUrlMedia, processWhatsAppMedia, signedReadUrls, type WaM
 import { cartChange, cartEvent } from "./cart.ts";
 import { rpc, serviceClient } from "./supa.ts";
 import { activeConversationId, isActiveConversationConflict } from "./active_conversation.ts";
+import { findIdentity, isWaUserId, waRecipient, type WaIdentity, waSender } from "./wa_identity.ts";
 
 const GRAPH = "https://graph.facebook.com/v23.0";
 
@@ -138,12 +139,37 @@ async function unsendMessage(mid: string): Promise<void> {
   }
 }
 
-async function findOrCreateConversation(account: any, externalId: string, name: string | null, phoneE164: string | null, lazyName?: () => Promise<string | null>) {
+/** Identity already stored for this sender, brought up to date with what WhatsApp shows now (number, user id). */
+async function knownIdentity(accountId: string, externalId: string, phoneE164: string | null, waUserId: string | null): Promise<WaIdentity | null> {
+  const db = serviceClient();
+  const identities = () => db.from("contact_identities").select("id,contact_id,external_id,wa_user_id").eq("channel_account_id", accountId);
+  const { data: exact, error } = await identities().eq("external_id", externalId);
+  if (error) throw new Error(`identity: ${error.message}`);
+  if (!waUserId) return exact[0] ?? null;
+  // the usual case (known number, already linked) needs no second query
+  if (phoneE164 && exact[0]?.wa_user_id === waUserId) return exact[0];
+  const { data: linked, error: e1 } = await identities().eq("wa_user_id", waUserId);
+  if (e1) throw new Error(`identity: ${e1.message}`);
+  const ident = findIdentity<WaIdentity>([...exact, ...linked], externalId, waUserId);
+  if (!ident) return null;
+  const patch = {
+    ...(ident.wa_user_id !== waUserId ? { wa_user_id: waUserId } : {}),
+    ...(phoneE164 && isWaUserId(ident.external_id) ? { external_id: externalId, verified_level: 1 } : {}),
+  };
+  if (Object.keys(patch).length) {
+    const { error: e2 } = await db.from("contact_identities").update(patch).eq("id", ident.id);
+    if (e2) throw new Error(`identity update: ${e2.message}`);
+    if (patch.external_id) await db.from("contacts").update({ phone_e164: phoneE164 }).eq("id", ident.contact_id).is("phone_e164", null);
+  }
+  return ident;
+}
+
+async function findOrCreateConversation(account: any, externalId: string, name: string | null, phoneE164: string | null, opts: { lazyName?: () => Promise<string | null>; waUserId?: string | null } = {}) {
   const db = serviceClient();
   const { data: inbox } = await db.from("inboxes").select("id,country,brand").eq("channel_account_id", account.id).eq("active", true).limit(1).maybeSingle();
   if (!inbox) throw new Error(`no inbox for channel account ${account.id}`);
   let contactId: string;
-  const { data: ident } = await db.from("contact_identities").select("contact_id").eq("channel_account_id", account.id).eq("external_id", externalId).maybeSingle();
+  const ident = await knownIdentity(account.id, externalId, phoneE164, opts.waUserId ?? null);
   if (ident) contactId = ident.contact_id;
   else {
     // the same number may already be a contact (web chat, Odoo link, an earlier channel): reuse it so history, orders
@@ -155,13 +181,21 @@ async function findOrCreateConversation(account: any, externalId: string, name: 
     if (same) contactId = same.id;
     else {
       // Instagram gives no name in the webhook: ask the User Profile API once, for new contacts only
-      if (!name && lazyName) name = await lazyName().catch(() => null);
+      if (!name && opts.lazyName) name = await opts.lazyName().catch(() => null);
       const { data: ct, error } = await db.from("contacts").insert({ country: inbox.country, name, phone_e164: phoneE164, attrs: { source: account.kind } }).select("id").single();
       if (error) throw new Error(`contact insert: ${error.message}`);
       contactId = ct.id;
     }
-    const { error: e2 } = await db.from("contact_identities").insert({ contact_id: contactId, channel_account_id: account.id, external_id: externalId, verified_level: account.kind === "whatsapp" ? 1 : 0 });
+    const { error: e2 } = await db.from("contact_identities").insert({ contact_id: contactId, channel_account_id: account.id, external_id: externalId, wa_user_id: opts.waUserId ?? null, verified_level: account.kind === "whatsapp" && phoneE164 ? 1 : 0 });
     if (e2 && !/duplicate/.test(e2.message)) throw new Error(`identity insert: ${e2.message}`);
+    if (e2) {
+      // another message of this customer created the identity a moment ago: continue with that contact, not with a second one
+      const { data: won } = await db.from("contact_identities").select("contact_id").eq("channel_account_id", account.id).eq("external_id", externalId).single();
+      if (won && won.contact_id !== contactId) {
+        if (!same) await db.from("contacts").delete().eq("id", contactId);
+        contactId = won.contact_id;
+      }
+    }
   }
   const open = await activeConversationId(db, contactId, inbox.id);
   if (open) return { conversationId: open, inbox };
@@ -215,10 +249,15 @@ export async function processMetaBody(body: any): Promise<number> {
             if (m.reaction?.message_id) await rpc("motor_message_reaction", { p_wamid: String(m.reaction.message_id), p_emoji: String(m.reaction.emoji ?? "") }).catch((e) => console.error("reaction:", (e as Error).message));
             continue;
           }
+          // a customer without a visible number changed number: WhatsApp gives the new user id, the contact is the same
+          if (m.type === "system" && m.system?.previous_user_id && m.system?.user_id) {
+            const { error } = await db.from("contact_identities").update({ external_id: String(m.system.user_id), wa_user_id: String(m.system.user_id) })
+              .eq("channel_account_id", account.id).eq("external_id", String(m.system.previous_user_id));
+            if (error) console.error("user id change:", error.message);
+          }
           if (m.type === "unsupported" || m.type === "system") continue;
-          const waId = String(m.from);
-          const name = v.contacts?.find((c: any) => c.wa_id === waId)?.profile?.name ?? null;
-          const { conversationId, inbox } = await findOrCreateConversation(account, waId, name, `+${waId.replace(/\D/g, "")}`);
+          const from = waSender(m, v.contacts);
+          const { conversationId, inbox } = await findOrCreateConversation(account, from.externalId, from.name, from.phoneE164, { waUserId: from.userId });
           // "Agregar al carrito" reply button of a product card → cart_add (dedupe by wamid in the event ingest)
           const replyId: string = m.interactive?.button_reply?.id ?? "";
           if (replyId.startsWith("cart_add:")) {
@@ -303,7 +342,7 @@ export async function processMetaBody(body: any): Promise<number> {
         continue;
       }
       const igsid = String(ev.sender.id);
-      const { conversationId, inbox } = await findOrCreateConversation(account, igsid, null, null, () => igProfileName(account, igsid));
+      const { conversationId, inbox } = await findOrCreateConversation(account, igsid, null, null, { lazyName: () => igProfileName(account, igsid) });
       const att = Array.isArray(msg.attachments) ? msg.attachments[0] : null;
       const kind = igKind(att?.type);
       const text = msg.text ?? igAttachmentText(att);
@@ -327,10 +366,11 @@ export async function processMetaBody(body: any): Promise<number> {
 }
 
 /** Videos/documents customers sent before 9-dic were never downloaded: fetch them now from WhatsApp (media ids live ~30 days). */
-export async function backfillWhatsAppMedia(days = 25, limit = 40): Promise<{ checked: number; stored: number; failed: number }> {
+export async function backfillWhatsAppMedia(days = 25, limit = 40, messageIds: string[] = []): Promise<{ checked: number; stored: number; failed: number }> {
   const db = serviceClient();
-  const { data: msgs, error } = await db.from("messages").select("id,conversation_id,country,kind,payload,created_at")
-    .in("kind", ["video", "document"]).eq("direction", "in").gte("created_at", new Date(Date.now() - days * 86400_000).toISOString())
+  const wanted = db.from("messages").select("id,conversation_id,country,kind,payload,created_at")
+    .eq("direction", "in").gte("created_at", new Date(Date.now() - days * 86400_000).toISOString());
+  const { data: msgs, error } = await (messageIds.length ? wanted.in("id", messageIds).in("kind", ["image", "audio", "video", "document"]) : wanted.in("kind", ["video", "document"]))
     .order("created_at", { ascending: false }).limit(500);
   if (error) throw new Error(`backfill messages: ${error.message}`);
   const ids = (msgs ?? []).map((m) => m.id);
@@ -453,7 +493,7 @@ async function sendOutboxRow(o: any, target?: Target): Promise<boolean> {
         if (p.kind === "product_card" && p.payload?.variant_gid) {
           // interactive card with an "Agregar al carrito" reply button (id cart_add:<variant_gid>); image header when JPEG
           body = {
-            messaging_product: "whatsapp", to: ident!.external_id, type: "interactive",
+            messaging_product: "whatsapp", ...waRecipient(ident!.external_id), type: "interactive",
             interactive: {
               type: "button",
               ...(p.payload.image_url && !p.payload.image_needs_flatten ? { header: { type: "image", image: { link: p.payload.image_url } } } : {}),
@@ -463,12 +503,12 @@ async function sendOutboxRow(o: any, target?: Target): Promise<boolean> {
           };
         } else if (p.kind === "product_card" && p.payload?.image_url && !p.payload?.image_needs_flatten) {
           const cap = cardCaption(p.payload);
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "image", image: { link: p.payload.image_url, caption: cap } };
+          body = { messaging_product: "whatsapp", ...waRecipient(ident!.external_id), type: "image", image: { link: p.payload.image_url, caption: cap } };
         } else if (p.kind === "product_card") {
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: toWhatsAppText(cardCaption(p.payload)), preview_url: true } };
+          body = { messaging_product: "whatsapp", ...waRecipient(ident!.external_id), type: "text", text: { body: toWhatsAppText(cardCaption(p.payload)), preview_url: true } };
         } else if (["video", "image", "document"].includes(p.kind) && p.payload?.url) {
           body = {
-            messaging_product: "whatsapp", to: ident!.external_id, type: p.kind,
+            messaging_product: "whatsapp", ...waRecipient(ident!.external_id), type: p.kind,
             [p.kind]: {
               link: p.payload.url, caption: p.body ? toWhatsAppText(p.body) : undefined,
               ...(p.kind === "document" && p.payload.filename ? { filename: String(p.payload.filename).slice(0, 200) } : {}),
@@ -477,7 +517,7 @@ async function sendOutboxRow(o: any, target?: Target): Promise<boolean> {
         } else {
           const co = p.payload?.cart_checkout;
           const text = co && !String(p.body ?? "").includes(co.url) ? `${p.body ?? ""}\n${co.stage === "cart" ? "Tu carrito: " : ""}${co.url}` : (p.body ?? "");
-          body = { messaging_product: "whatsapp", to: ident!.external_id, type: "text", text: { body: toWhatsAppText(text), preview_url: true } };
+          body = { messaging_product: "whatsapp", ...waRecipient(ident!.external_id), type: "text", text: { body: toWhatsAppText(text), preview_url: true } };
         }
         // 0548: the advisor answered a specific message → WhatsApp shows it quoted
         if (typeof p.reply_wamid === "string" && p.reply_wamid) body.context = { message_id: p.reply_wamid };

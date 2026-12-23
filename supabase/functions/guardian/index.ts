@@ -169,7 +169,8 @@ serve(async (req) => {
       }));
     }
     if (body.action === "media_backfill") {
-      return json(req, await backfillWhatsAppMedia(Math.min(Math.max(Number(body.days ?? 25), 1), 30), Math.min(Math.max(Number(body.limit ?? 40), 1), 100)));
+      return json(req, await backfillWhatsAppMedia(Math.min(Math.max(Number(body.days ?? 25), 1), 30), Math.min(Math.max(Number(body.limit ?? 40), 1), 100),
+        Array.isArray(body.message_ids) ? body.message_ids.map(String).slice(0, 100) : []));
     }
     if (body.action === "campaigns") return json(req, { ...(await runCampaigns(Math.min(Math.max(Number(body.budget_ms ?? 50_000), 5_000), 60_000))), ms: Math.round(performance.now() - t0) });
     if (body.action === "templates_sync") return json(req, { synced: await syncTemplates(body.country ?? null), ms: Math.round(performance.now() - t0) });

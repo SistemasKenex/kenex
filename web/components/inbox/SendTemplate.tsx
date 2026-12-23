@@ -99,7 +99,9 @@ export function SendTemplateModal({
   const [phone, setPhone] = useState(fmtPhone(conv.contact?.phone_e164));
   const [busy, setBusy] = useState(false);
   const digits = phone.replace(/\D/g, '');
-  const phoneOk = digits.length >= 10 && digits.length <= 15;
+  // WhatsApp customer who hides the number (PEN-15885): with the field empty the template goes to this same chat
+  const hiddenNumber = conv.channel_kind === 'whatsapp' && !!conv.contact && !conv.contact.phone_e164;
+  const phoneOk = (hiddenNumber && !digits) || (digits.length >= 10 && digits.length <= 15);
   const sameChat = conv.channel_kind === 'whatsapp' && digits === (conv.contact?.phone_e164 ?? '').replace(/\D/g, '');
   const blocker = !t ? 'Elige una plantilla' : missing.length ? `Falta: ${missing.join(', ')}` : !phoneOk ? 'Falta el número de WhatsApp con código de país' : null;
 
@@ -128,12 +130,14 @@ export function SendTemplateModal({
       <TemplateChooser c={c}>
         <div className="fld" style={{ marginTop: 10 }}>
           <label htmlFor="st-ph">Se enviará por WhatsApp al</label>
-          <input id="st-ph" className="inp" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+58 412 1234567" inputMode="tel" />
+          <input id="st-ph" className="inp" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={hiddenNumber ? 'Cliente sin número visible' : '+58 412 1234567'} inputMode="tel" />
           <div className="hint">
             {!phoneOk
               ? 'Escribe el número con código de país.'
               : sameChat
-                ? 'En esta misma conversación.'
+                ? hiddenNumber
+                  ? 'El cliente no muestra su número: déjalo vacío y le llega en esta misma conversación.'
+                  : 'En esta misma conversación.'
                 : conv.channel_kind === 'webchat'
                   ? 'El lead escribió por el chat web: la plantilla abre (o sigue) su conversación de WhatsApp y te la asigna.'
                   : 'Es otro número: la plantilla va a la conversación de WhatsApp de ese número.'}

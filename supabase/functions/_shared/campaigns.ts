@@ -2,6 +2,7 @@
 // submit a new template for review, and the campaign runner (cron through guardian {action:"campaigns"}).
 import { serviceClient, rpc } from "./supa.ts";
 import type { WaInbox } from "./wa_conversation.ts";
+import { waRecipient } from "./wa_identity.ts";
 
 export const GRAPH = "https://graph.facebook.com/v23.0";
 
@@ -253,7 +254,7 @@ export async function sendTemplate(account: { external_id: string; token_secret_
   const j = await graph(`${account.external_id}/messages`, token, {
     method: "POST",
     body: JSON.stringify({
-      messaging_product: "whatsapp", recipient_type: "individual", to: to.replace(/\D/g, ""), type: "template",
+      messaging_product: "whatsapp", recipient_type: "individual", ...waRecipient(to), type: "template",
       template: { name: t.name, language: { code: t.language }, components: sendComponents(t, vars) },
     }),
   });
