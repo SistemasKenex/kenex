@@ -10,7 +10,9 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
-### 23-dic: dos embudos de garantías, retail y al mayor (0603–0604, PEN-15838)
+### 23-dic: dos embudos de garantías, retail y al mayor (0603–0604, PEN-15838) · APLICADAS el 23-dic
+
+Aplicadas con `supa_sql.py`, front en `main` y `agent-turn`, `admin-users` y `wa-templates` desplegados. Probado con Nova en vivo (dos chats de prueba) y con el caso 18235 en una transacción revertida.
 
 - **Pedido (Andrés, 22-dic):** un embudo «Garantías al mayor» para Johan y uno «Garantías retail» para Jailis. Sustituye la separación por etiqueta de 0594.
 - **Embudos:** `garantias` pasa a llamarse «Garantías retail» (mismos casos e historial) y nace `garantias_mayor`, «Garantías al mayor», con las mismas etapas y su cola «VE · Garantías al mayor». 0603 solo amplía las restricciones; 0604 hace el resto.
@@ -19,6 +21,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - **Equipo:** Johan Lucena solo «Garantías al mayor»; va siempre primero. Respaldo: Juseth Gonzalez y Javier Bellingham, y Gilbert Vargas para Casio (ya las recibía; Johan solo atiende Cubitt). Jailis Medina, Gustavo Hernandez y los tres de respaldo siguen en retail. Queda en `audit_log` con `source: 0604` y el alcance anterior.
 - **Base de conocimiento:** sigue con cuatro temas (`KB_TOPICS`); garantías es uno solo.
 - **Ensayos:** las pruebas con 0603 bloquean tablas vivas un instante; nunca correr dos a la vez.
+- **Hallazgo aparte:** Analítica de 7 días falla por el límite de 8 s de la API; ya tardaba unos 12 s antes de este cambio (que suma cerca de un 10 %). «Hoy» carga en unos 2 s.
 - **Pendiente:** el prompt del asistente de administradores (`agents/asistente-kenex/system.md`) ya nombra las dos colas, pero falta subirlo con `scripts/asistente-setup.ts` (pide `ANTHROPIC_API_KEY`, que no está en `.env.local` de esta máquina).
 
 ### 23-dic: la sincronización de Pedidos volvía a agotarse por tiempo (0602, PEN-15874) · APLICADA el 23-dic
