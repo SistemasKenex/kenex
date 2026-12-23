@@ -10,6 +10,17 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 23-dic: clientes de WhatsApp que ocultan su número (0607, PEN-15885) · APLICADA el 23-dic
+
+Aplicada con `supa_sql.py`; desplegadas `meta-webhook`, `agent-turn`, `send-message`, `guardian` y `wa-templates`; front en `main`.
+
+- **Causa:** con nombre de usuario de WhatsApp, Meta no manda `from` ni `wa_id`, solo `from_user_id` («VE.1579…», BSUID). El contacto se creaba con teléfono «+», la base lo rechazaba y el aviso se abandonaba tras 1 hora.
+- **Solución (`_shared/wa_identity.ts`):** `contact_identities.external_id` es la dirección a la que se responde (el número si se conoce; si no, el BSUID) y `wa_user_id` guarda siempre el BSUID, así la persona sigue siendo un solo contacto si el número aparece o desaparece. Se envía con `recipient` al BSUID y con `to` al número. Un BSUID nunca se lee como teléfono (`waPhoneE164`): sus dígitos no son un número.
+- **Plantillas:** en un chat de WhatsApp sin número visible se deja vacío el campo y la plantilla va a ese mismo chat.
+- **Recuperados:** 34 mensajes de 7 personas (`scripts/recuperar_whatsapp_sin_numero.sql`), con su fecha real. `handled_by = 'human'` no calla a Nova hasta que la persona escribe: hace falta `ai_paused`. El aviso «Tu caso ya lo tiene…» y la encuesta se evitan con la nota privada `assignment_notice` y la encuesta `skipped`.
+- **Sin probar en vivo:** una respuesta real a un BSUID; está hecha según la documentación de Meta y probada con un simulador. Revisar la primera que envíe un asesor.
+- **Límite:** si el número ya era de otro contacto con su propio chat, los mensajes nuevos van a ese y el chat anterior no se une solo.
+
 ### 23-dic: Analítica carga cualquier período (0605, PEN-15882) y «Yucas por confirmar» (0606, PEN-15880) · APLICADAS el 23-dic
 
 Aplicadas con `supa_sql.py`; el front de 0606 va en `main`.
