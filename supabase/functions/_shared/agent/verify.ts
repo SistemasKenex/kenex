@@ -5,6 +5,7 @@
 import { foldForSearch } from "../text.ts";
 import { CARRIERS } from "../carriers.ts";
 import { vigilanteFlags } from "./guard.ts";
+import { pickupFlags } from "./pickup.ts";
 import type { Channel } from "./types.ts";
 
 export const CHANNEL_MAX_CHARS: Record<Channel, number> = {
@@ -363,6 +364,12 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   for (const v of vigilanteFlags(text, { evidence: ctx.evidence, companyDataAsked: ctx.companyDataAsked, systemText: ctx.systemText })) {
     flags.add(v.flag);
     details.push(v.detail);
+  }
+
+  // 8d. Pickup of web orders (PEN-15887): never at the Caracas Outlet store, never offered unasked (pickup.ts)
+  for (const p of pickupFlags(text, { customerText: ctx.customerText, evidence: ctx.evidence })) {
+    flags.add(p.flag);
+    details.push(p.detail);
   }
 
   // 9. Length

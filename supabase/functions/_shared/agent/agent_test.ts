@@ -1375,3 +1375,25 @@ Deno.test("hours: a special day tells until when there is service (PEN-15844)", 
     "2 de enero de 2027: Inventario (atención desde las 11:00 a. m.)",
   ]);
 });
+
+// ── PEN-15887: web orders are not collected at the Caracas Outlet store ──
+
+const OUTLET_DRAFT = "Los envíos tardan unos días hábiles. Lo más rápido es retirarlo en nuestra sede de Boleíta (Caracas Outlet, Local K-5). ¿Qué producto quieres llevar?";
+
+Deno.test("PEN-15887: a draft that sends the customer to Caracas Outlet is rewritten before it is sent", async () => {
+  const r = await new HaikuAgentEngine({
+    client: fakeClient([final({ text: OUTLET_DRAFT }), final({ text: "Los envíos tardan unos días hábiles. ¿Qué producto quieres llevar?" })]),
+  }).runTurn(input("puedo comprar online y me lo entregan hoy?"), ports(), PROFILE);
+  assert(r.guardFlags.includes("rewrite:pickup_at_outlet") && r.guardFlags.includes("rewrite:pickup_offered"), r.guardFlags.join());
+  assertFalse(/Outlet|retirar/i.test(r.reply!.text), r.reply!.text);
+});
+
+Deno.test("PEN-15887: a model that insists still answers, without the pickup sentence and without a block", async () => {
+  const r = await new HaikuAgentEngine({
+    client: fakeClient([final({ text: OUTLET_DRAFT }), final({ text: OUTLET_DRAFT }), final({ text: OUTLET_DRAFT })]),
+  }).runTurn(input("puedo comprar online y me lo entregan hoy?"), ports(), PROFILE);
+  assert(r.guardFlags.includes("vigilante_fallback:pickup_stripped"), r.guardFlags.join());
+  assertFalse(/Outlet|retirar/i.test(r.reply!.text), r.reply!.text);
+  assert(r.reply!.text.includes("¿Qué producto quieres llevar?"), r.reply!.text);
+  assertEquals(r.handoff, null);
+});

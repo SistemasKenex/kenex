@@ -20,6 +20,7 @@ import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guar
 import { OFFICE_PICKUP_MARK, OFFICE_PICKUP_MESSAGES, pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
 import { SALES_INTEREST_MOTIVE } from "./types.ts";
+import { PICKUP_FLAGS, stripPickup } from "./pickup.ts";
 import { stripTeamMentions, verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
 
@@ -322,6 +323,16 @@ export class HaikuAgentEngine implements AgentEngine {
           const recheck = kept && !isGreetingOnly(kept) ? verifyReply(kept, verifyCtx) : null;
           if (recheck?.ok) {
             guardFlags.push("vigilante_fallback:team_mention_stripped");
+            output = { ...output, text: kept };
+            check = recheck;
+          }
+        }
+        // Still sending web orders to pick up at a store (PEN-15887): drop those sentences, keep the answer.
+        if (!check.ok && output.mode === "reply" && check.flags.every((f) => PICKUP_FLAGS.has(f))) {
+          const kept = stripPickup(output.text, verifyCtx);
+          const recheck = kept && !isGreetingOnly(kept) ? verifyReply(kept, verifyCtx) : null;
+          if (recheck?.ok) {
+            guardFlags.push("vigilante_fallback:pickup_stripped");
             output = { ...output, text: kept };
             check = recheck;
           }
