@@ -26,6 +26,9 @@ const SKIP_LABEL: Record<string, string> = {
   enviada_hace_poco: 'ya recibió una en los últimos 7 días',
   fuera_ventana_24h: 'fuera de la ventana de 24 h de WhatsApp o Instagram',
   desactivada: 'encuesta desactivada',
+  ya_respondio: 'ya había respondido una encuesta',
+  sin_atencion_humana: 'solo la atendió Nova',
+  mensajes_recuperados: 'conversación con mensajes recuperados',
 };
 type Group = 'all' | 'pro' | 'pas' | 'det' | 'com';
 const groupOf = (score: number): Exclude<Group, 'all' | 'com'> => (score >= 9 ? 'pro' : score >= 7 ? 'pas' : 'det');
