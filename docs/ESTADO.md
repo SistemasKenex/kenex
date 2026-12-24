@@ -19,12 +19,12 @@ Aplicada con `supa_sql.py`, con el índice creado antes; el front (motivos de «
 - **Medido en transacciones revertidas:** Consumo IA 0,7–1,7 s, Encuestas 0,1–0,2 s, respuestas 0,3–0,6 s, Conexiones 1,2 s (sin el índice nuevo).
 - **Límite:** a quien ve una sola marca se le comprueba cada turno de Nova contra su conversación (1 s con 9.400 turnos en Casio); crecerá con el historial.
 
-### 24-dic: Nova no manda a retirar pedidos de la web a Caracas Outlet (PEN-15887, sin migración)
+### 24-dic: Nova no manda a retirar pedidos de la web a Caracas Outlet (PEN-15887, 0609)
 
 - **Causa:** la KB dice desde el 13-dic (0569) «lo más rápido es retirarlo en nuestra sede de Boleíta», sin la dirección. Nova lo ofrecía sin que se lo pidieran (315 respuestas en 4 días) y a veces lo completaba con la tienda «Caracas Outlet (Boleíta)», que es otra dirección (11 respuestas).
 - **Regla:** los pedidos de la web van por delivery en Caracas o envío nacional. El retiro no se ofrece; si el cliente lo pide, es solo en la sede de Boleíta (Calle Miraima) y lo confirma un asesor (Gabriel, 13-dic). La app de Cashea conserva su retiro en esa sede. Caracas Outlet se da solo como tienda.
 - **Dónde:** prompt `2026-12-24.1` y `_shared/agent/pickup.ts`, que revisa cada respuesta (`pickup_at_outlet`, `pickup_offered`): pide reescribirla y, si insiste, quita esas frases (`vigilante_fallback:pickup_stripped`) sin bloquear la respuesta.
-- **Pendiente:** la KB todavía dice «lo más rápido es retirarlo» en `tiempo-entrega` (Cubitt) y `envio-web` (Casio). El prompt y la revisión mandan sobre ese texto; quitarlo requiere una migración de KB.
+- **KB (0609, APLICADA el 24-dic con `supa_sql.py`):** se quitó «lo más rápido es retirarlo» de `tiempo-entrega` (Cubitt) y `envio-web` (Casio). El texto anterior queda en `kb_section_versions`. `retiro-pedido-online` no cambia: responde cuando el cliente pide retirar.
 
 ### 23-dic: clientes de WhatsApp que ocultan su número (0607, PEN-15885) · APLICADA el 23-dic
 

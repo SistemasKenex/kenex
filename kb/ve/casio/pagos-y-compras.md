@@ -13,6 +13,7 @@ source_file:
   - https://casiostore.rower.com.ve/pages/ahora-puedes-pagar-con-cashea
   - Kenex (Javier, 10-dic-2026), respuestas rápidas del equipo Casio y despachos de la web de los últimos 30 días - agencias de envío nacional
   - Decisión de Gabriel (Telegram, 6-dic-2026) - Cashea en la web: 3 cuotas, sin reducción de inicial
+  - Kenex (Andrés, 23-dic-2026, PEN-15887) - no ofrecer el retiro en las compras de la web; se responde solo si el cliente lo pide
 source_version: páginas consultadas el 5-dic-2026
 tags: [pago, formas de pago, cashea, cupon, factura, casio]
 ---
@@ -66,7 +67,6 @@ Para compras en la tienda online (casiostore.rower.com.ve o por este chat):
 - **Caracas:** delivery a tu dirección.
 - **Interior del país:** envío nacional por la agencia que prefieras: **MRW, ZOOM, TEALCA o DOMESA**. Retiras en la oficina que elijas; para enviar hacen falta el nombre y el código de esa oficina.
 - **Tiempo de entrega:** por la **alta demanda** de esta temporada, **todos los envíos tardan de 3 a 5 días hábiles** desde que se confirma el pago, en Caracas y en el interior. Por ahora no hay entrega el mismo día ni al día siguiente. Los envíos salen de lunes a viernes, sin contar feriados.
-- **Lo más rápido es retirarlo en nuestra sede de Boleíta, Caracas** (no en las tiendas): pídelo por este chat y un asesor confirma el cambio y cuándo puedes pasar (ver «¿Puedo retirar mi pedido de la web en una tienda o en la oficina?»).
 
 El costo del envío aparece en la pantalla de pago antes de pagar.
 

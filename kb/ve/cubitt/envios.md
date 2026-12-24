@@ -17,6 +17,7 @@ source_file:
   - Shopify Admin de cubitt.com.ve, tarifas de envío (consultadas el 6-dic-2026)
   - Kenex (Javier, 10-dic-2026) - también se envía por ZOOM; confirmado con los despachos de la web de los últimos 30 días
   - Kenex (Gabriel, 13-dic-2026) - por la alta demanda todos los envíos tardan de 3 a 5 días hábiles; lo más rápido es retirar en la sede de Boleíta; un pedido de la web se puede retirar ahí si el cliente lo pide, pero un asesor lo confirma y lo cambia en el sistema (puede haber salido ya)
+  - Kenex (Andrés, 23-dic-2026, PEN-15887) - no ofrecer el retiro en las compras de la web; se responde solo si el cliente lo pide
 source_version: páginas consultadas el 5-dic-2026; documentos de Kenex y tarifas de Shopify del 6-dic-2026
 tags: [envio, entrega, delivery, despacho, cuanto tarda, rastreo]
 ---
@@ -40,7 +41,6 @@ Las compras hechas en la app de Cashea tienen sus propias opciones de entrega (v
 Compras en la tienda online (cubitt.com.ve o por este chat):
 
 - Por la **alta demanda** de esta temporada, **todos los envíos tardan de 3 a 5 días hábiles** desde que se confirma el pago: tanto el **delivery en Caracas** como el **envío nacional** por la agencia que prefieras (MRW, ZOOM, TEALCA o DOMESA). Por ahora no hay entrega el mismo día ni al día siguiente.
-- **Lo más rápido es retirarlo en nuestra sede de Boleíta, Caracas**: pídelo por este chat y un asesor confirma el cambio y cuándo puedes pasar (ver «¿Puedo retirar mi pedido de la web en una tienda o en la oficina?»).
 - Los envíos salen de lunes a viernes, sin contar feriados.
 
 Cuando el pedido sale, te enviamos la guía para rastrearlo. El agente no promete una fecha concreta: si preguntas por un pedido, consulta su estado.
