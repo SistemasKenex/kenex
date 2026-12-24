@@ -1,5 +1,6 @@
 -- Test of 0608 (PEN-15889). Inside a transaction that is always rolled back:
 --   scripts/sql_test.sh supabase/tests/0608_…_test.sql [supabase/migrations/0608_….sql]
+-- Pass the migration only when webhook_events_source_created_idx already exists: otherwise it is built under a lock.
 -- 1) one person of every kind of access sees exactly the rows the original rules give; 2) the screens answer under the 8 s of the
 -- API; 3) nothing opens without a user or a permission. Small samples on purpose: the migration under test holds its locks until
 -- the rollback, and Nova writes to ai_runs on every turn.

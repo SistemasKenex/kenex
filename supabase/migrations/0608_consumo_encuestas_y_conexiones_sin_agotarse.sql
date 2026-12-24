@@ -5,6 +5,7 @@
 --    7 days of webhook notices for figures of 24 h. Same figures, each source read once.
 -- BEFORE this file, alone and outside a transaction (it cannot run inside one, and a plain index would stop the webhook):
 --   create index concurrently if not exists webhook_events_source_created_idx on kenex_motor.webhook_events (source, created_at desc);
+-- The same index is at the end of this file for a database built from zero; in production it must already exist by then.
 
 begin;
 set local lock_timeout = '5s';
@@ -134,5 +135,7 @@ begin
         from public.ai_runs r where r.country = p_country and r.created_at >= v_day_start)
   );
 end $function$;
+
+create index if not exists webhook_events_source_created_idx on kenex_motor.webhook_events (source, created_at desc);
 
 commit;

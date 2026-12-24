@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 24-dic: Consumo IA, Encuestas y Conexiones sin agotarse (0608, PEN-15889) · PENDIENTE DE APLICAR
+
+- **Causa:** las políticas de `ai_runs` y `csat_surveys` calculaban los permisos de la persona en cada fila. `integrations_overview` llamaba `order_is_yuca` en todos los pedidos (cada llamada copia el pedido entero), leía mensajes y envíos una vez por canal y 7 días de avisos de Meta para cifras de 24 h. La API corta a los 8 s. La prueba en vivo de Conexiones (`integrations-check`) llama a la misma función y fallaba igual.
+- **0608:** los permisos se calculan una vez por consulta (`app.brand_scope()`, como en 0596) y Conexiones lee cada fuente una vez. Mismas filas y mismas cifras.
+- **Medido en transacciones revertidas:** Consumo IA 0,7–1,7 s, Encuestas 0,1–0,2 s, respuestas 0,3–0,6 s, Conexiones 1,2 s (sin el índice nuevo).
+- **Para aplicar:** 1) solo, fuera de una transacción: `create index concurrently if not exists webhook_events_source_created_idx on kenex_motor.webhook_events (source, created_at desc);` 2) `supa_sql.py` con 0608; 3) la prueba de 0608 sin pasarle la migración.
+- **Límite:** a quien ve una sola marca se le comprueba cada turno de Nova contra su conversación (1 s con 9.400 turnos en Casio); crecerá con el historial.
+
 ### 23-dic: clientes de WhatsApp que ocultan su número (0607, PEN-15885) · APLICADA el 23-dic
 
 Aplicada con `supa_sql.py`; desplegadas `meta-webhook`, `agent-turn`, `send-message`, `guardian` y `wa-templates`; front en `main`.
