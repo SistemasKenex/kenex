@@ -10,6 +10,15 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 26-dic: cerrar sin haber respondido y motivo de pérdida (0612) · APLICADA el 26-dic
+
+- **Pedido (Gabriel):** si el último mensaje es del cliente y nadie le respondió, al cerrar debe salir «¿Seguro que deseas cerrar?», salvo que sea un «gracias» o una despedida. Y «Perdida» exige elegir el motivo; «Otro» lleva comentario.
+- **0612:** `close_check(ids)` devuelve las conversaciones abiertas con mensajes sin responder. No cuentan una cortesía (`kenex_meta.is_courtesy`), un sticker, la nota de la encuesta ni lo que Nova leyó y decidió no contestar. Los avisos automáticos (asesor asignado, fuera de horario) no son una respuesta. Ante la duda, pregunta.
+- **Es una confirmación, no un bloqueo:** `confirm_no_reply` deja una nota interna con el nombre del asesor y no se vuelve a preguntar por ese mensaje. Los cierres automáticos no cambian. Con los cierres a mano de 7 días habría preguntado en 134 de 2.897 (4,6 %).
+- **Motivo:** `move_stage` rechaza `lost` sin motivo cuando la mueve una persona (`hint = 'reason_required'`). La pantalla ya no trae uno marcado (antes venía «Sin respuesta 48 h», 78 de las 118 perdidas de 14 días: ese dato no es confiable). «Otro: …» suma como «Otro» en Analítica y Etapas; el comentario queda en `stage_events.reason`.
+- **Pantalla:** `CloseGuards.tsx` (chat, tablero y cierre en lote) y «No compró» en `WonOrderModal`. En lote se pueden dejar abiertas las que falta responder.
+- **Prueba:** `scripts/sql_test.sh supabase/tests/0612_cierre_sin_responder_y_motivo_test.sql` y `web/tests/unit/lostReason.test.ts`.
+
 ### 26-dic: en Ventas, «Ganada» pide la orden (0611) · APLICADA el 26-dic
 
 - **Pedido (Gabriel):** todo lo ganado en Ventas debe tener su orden. De 1.814 ganadas a mano en 14 días, 1.266 no tenían.
@@ -23,7 +32,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - **Causa:** `kenex_meta.notify_assignment` mandaba el aviso como texto aunque el último mensaje del cliente tuviera más de 24 h. WhatsApp lo rechaza (131047). El 26-dic, después del feriado, no llegó a 65 clientes y nadie lo supo.
 - **0610:** fuera de la ventana no se envía; el asesor ve una nota interna que dice que hay que escribirle con plantilla. La nota lleva el mismo `payload.type`, así que sigue siendo un solo aviso por traspaso, y el caso sigue esperando al asesor.
 - **Clientes afectados:** a los que seguían abiertos sin respuesta se les mandó la plantilla «general» con su motivo (`payload.notice = 'seguimiento_feriado'`, autor `system` para que el caso siga esperando al asesor).
-- **Plantilla nueva `seguimiento_solicitud`** (Cubitt y Casio, de servicio): enviada a Meta el 26-dic. Las de marketing («general», «hola_2») las rechaza Meta con 130472 a los números que tiene en un experimento; las de servicio no entran en él.
+- **Plantilla nueva `seguimiento_solicitud`** (Cubitt y Casio, de servicio): aprobada por Meta el 26-dic. Las de marketing («general», «hola_2») las rechaza Meta con 130472 a los números que tiene en un experimento; las de servicio no entran en él.
 - **Prueba:** `scripts/sql_test.sh supabase/tests/0610_aviso_de_asesor_solo_si_puede_llegar_test.sql`.
 
 ### 24-dic: Consumo IA, Encuestas y Conexiones sin agotarse (0608, PEN-15889) · APLICADA el 24-dic

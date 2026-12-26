@@ -20,12 +20,15 @@ import {
   type OwnerFilter,
   type StageWithPipeline,
 } from '@/lib/data/stages';
-import { moveStage } from '@/lib/data/conversations';
+import { fetchUnanswered, moveStage, type Unanswered } from '@/lib/data/conversations';
+import { lostReasonReady } from '@/lib/lostReason';
+import { LostReasonField, NoReplyModal } from '../inbox/CloseGuards';
+import { useRouter } from 'next/navigation';
 import { needsOrder } from '@/lib/wonOrder';
 import { WonOrderModal } from '../inbox/WonOrderModal';
 import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
-import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, intentLabel } from '@/lib/labels';
+import { VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, intentLabel } from '@/lib/labels';
 import { VERTICALS, type ConversationListItem, type StageCountRow, type Vertical } from '@/lib/types';
 
 const NAME_MAX = 40;
@@ -212,7 +215,9 @@ function Board({ vertical, stages, allStages, owner, label, onRenamed }: { verti
   const [pending, setPending] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
   // 0611: «Ganada» without the order of the sale
   const [orderAsk, setOrderAsk] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
-  const [reason, setReason] = useState(LOST_REASONS[0]);
+  const router = useRouter();
+  const [replyAsk, setReplyAsk] = useState<{ item: Unanswered; conv: ConversationListItem; go: () => void | Promise<void> } | null>(null);
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   const drag = useRef<{ conv: ConversationListItem; from: StageWithPipeline } | null>(null);
@@ -224,8 +229,16 @@ function Board({ vertical, stages, allStages, owner, label, onRenamed }: { verti
       toast('Tu rol no puede cerrar conversaciones: pídeselo a un supervisor.', 'err');
       return;
     }
-    if (to.kind === 'lost') setPending({ conv, from, to });
-    else doMove(conv, from, to, null);
+    const go = () => {
+      if (to.kind !== 'lost') return doMove(conv, from, to, null);
+      setReason('');
+      setPending({ conv, from, to });
+    };
+    if (to.kind === 'open') return go();
+    // 0612: the customer wrote last and nobody answered: confirm first. If the check fails, it can still be moved.
+    fetchUnanswered([conv.id])
+      .catch(() => [])
+      .then(([item]) => (item ? setReplyAsk({ item, conv, go }) : go()));
   };
   const doMove = async (conv: ConversationListItem, from: StageWithPipeline, to: StageWithPipeline, why: string | null) => {
     setBusy(true);
@@ -306,6 +319,20 @@ function Board({ vertical, stages, allStages, owner, label, onRenamed }: { verti
           />
         ))}
       </div>
+      {replyAsk ? (
+        <NoReplyModal
+          item={replyAsk.item}
+          name={contactLabel(replyAsk.conv)}
+          number={replyAsk.conv.number}
+          onClose={() => setReplyAsk(null)}
+          onReply={() => router.push(`/inbox?c=${replyAsk.conv.id}`)}
+          onConfirm={async () => {
+            const { go } = replyAsk;
+            setReplyAsk(null);
+            await go();
+          }}
+        />
+      ) : null}
       {orderAsk ? (
         <WonOrderModal
           conv={orderAsk.conv}
@@ -331,14 +358,7 @@ function Board({ vertical, stages, allStages, owner, label, onRenamed }: { verti
             Mover <b>{contactLabel(pending.conv)} (#{pending.conv.number})</b> de <span className="pill">{pending.from.name}</span> a{' '}
             <span className="pill bad">{pending.to.name}</span>
           </p>
-          <div className="fld">
-            <label htmlFor="lostr">Motivo de pérdida</label>
-            <select id="lostr" className="sel" value={reason} onChange={(e) => setReason(e.target.value)}>
-              {LOST_REASONS.map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-          </div>
+          <LostReasonField id="lostr" value={reason} onChange={setReason} />
           <p className="faint" style={{ fontSize: 12, margin: '0 0 16px' }}>
             Queda en el historial con tu nombre y la hora. La IA verá la nueva etapa en su próximo turno.
           </p>
@@ -346,7 +366,7 @@ function Board({ vertical, stages, allStages, owner, label, onRenamed }: { verti
             <button className="btn" onClick={() => setPending(null)}>
               Cancelar
             </button>
-            <button className="btn pri" disabled={busy} onClick={() => doMove(pending.conv, pending.from, pending.to, reason)}>
+            <button className="btn pri" disabled={busy || !lostReasonReady(reason)} onClick={() => doMove(pending.conv, pending.from, pending.to, lostReasonReady(reason))}>
               <Icon name="check" size="sm" />
               Mover
             </button>

@@ -269,3 +269,8 @@ La persona que atiende (conversación tomada, IA en pausa) puede responder con u
 ## «Ganada» con su orden (0611) · 26-dic-2026
 
 - `move_stage` y `close_conversation` devuelven error P0001 con `hint = 'order_required'` si una persona pasa a una etapa `won` una conversación de VE sin orden `manual` o `auto` en `conversation_orders`.
+
+## Cerrar sin responder y motivo de pérdida (0612) · 26-dic-2026
+
+- Nuevas RPC: `close_check(p_conversation_ids uuid[])` → `conversation_id, body, kind, created_at, n` y `confirm_no_reply(p_conversation_id)` (evento privado `payload.type = 'no_reply_needed'`).
+- `move_stage` y `close_conversation` devuelven P0001 con `hint = 'reason_required'` si una persona pasa a `lost` sin motivo. «Otro» viaja como `Otro: comentario`.

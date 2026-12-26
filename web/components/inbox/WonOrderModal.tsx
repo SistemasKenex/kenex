@@ -5,8 +5,10 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../Icon';
 import { Modal, useToast } from '../ui';
+import { LostReasonField } from './CloseGuards';
 import { OrderLinker } from './OrderLinker';
 import { fetchAskedOrders, linkOdooOrder, moveStage } from '@/lib/data/conversations';
+import { lostReasonReady } from '@/lib/lostReason';
 import { closingOptions } from '@/lib/wonOrder';
 import type { StageWithPipeline } from '@/lib/data/stages';
 import { errMsg } from '@/lib/format';
@@ -24,7 +26,10 @@ export function WonOrderModal({ conv, name, stages, onClose, onLinked, onMoved }
 }) {
   const toast = useToast();
   const [asked, setAsked] = useState<string[]>([]);
-  const [notSale, setNotSale] = useState(false);
+  // the order of the sale · a consultation that did not end in a purchase (0612) · it belonged to another funnel
+  const [tab, setTab] = useState<'order' | 'lost' | 'other'>('order');
+  const [reason, setReason] = useState('');
+  const lost = stages.find((s) => s.kind === 'lost' && s.pipeline.vertical === 'ventas');
   const [busy, setBusy] = useState(false);
   const others = closingOptions(stages);
 
@@ -54,24 +59,29 @@ export function WonOrderModal({ conv, name, stages, onClose, onLinked, onMoved }
     });
   const move = (st: StageWithPipeline) =>
     run(async () => {
-      await moveStage(conv.id, st.key, 'no era una venta', st.pipeline.vertical);
+      await moveStage(conv.id, st.key, st.kind === 'lost' ? lostReasonReady(reason) : 'no era una venta', st.pipeline.vertical);
       await onMoved(st);
     });
 
   return (
     <Modal title="Falta la orden de la venta" onClose={busy ? () => undefined : onClose} width={560}>
       <p style={{ margin: '0 0 12px', lineHeight: 1.6 }}>
-        Para pasar a <b>{name}</b> <span className="faint tnum">#{conv.number}</span> a «Ganada» asigna la orden de la venta. Si no era una venta, ciérrala en el embudo que corresponde.
+        Para pasar a <b>{name}</b> <span className="faint tnum">#{conv.number}</span> a «Ganada» asigna la orden de la venta. Si el cliente no compró, márcala como perdida; si no era una venta, ciérrala en el embudo que corresponde.
       </p>
       <div className="seg" role="group" aria-label="¿Era una venta?" style={{ marginBottom: 12 }}>
-        <button type="button" aria-pressed={!notSale} onClick={() => setNotSale(false)}>
+        <button type="button" aria-pressed={tab === 'order'} onClick={() => setTab('order')}>
           Asignar la orden
         </button>
-        <button type="button" aria-pressed={notSale} onClick={() => setNotSale(true)}>
+        {lost ? (
+          <button type="button" aria-pressed={tab === 'lost'} onClick={() => setTab('lost')}>
+            No compró
+          </button>
+        ) : null}
+        <button type="button" aria-pressed={tab === 'other'} onClick={() => setTab('other')}>
           No era una venta
         </button>
       </div>
-      {!notSale ? (
+      {tab === 'order' ? (
         <>
           {asked.length ? (
             <div style={{ marginBottom: 4 }}>
@@ -88,6 +98,14 @@ export function WonOrderModal({ conv, name, stages, onClose, onLinked, onMoved }
           ) : null}
           <OrderLinker conversationId={conv.id} linkedRefs={[]} onLinked={() => run(async () => onLinked())} startOpen />
           <p className="faint" style={{ fontSize: 12, margin: '10px 0 0' }}>Al asignarla, la conversación pasa a «Ganada». Si la orden todavía no está en Odoo, deja el caso abierto y ciérralo cuando aparezca.</p>
+        </>
+      ) : tab === 'lost' && lost ? (
+        <>
+          <LostReasonField id="wonlost" value={reason} onChange={setReason} />
+          <button type="button" className="btn pri" disabled={busy || !lostReasonReady(reason)} onClick={() => move(lost)}>
+            <Icon name="check" size="sm" />
+            Cerrar como {lost.name.toLowerCase()}
+          </button>
         </>
       ) : (
         <>

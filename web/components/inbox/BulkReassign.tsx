@@ -5,9 +5,10 @@
 import { useEffect, useState } from 'react';
 import { Icon } from '../Icon';
 import { Modal, useToast } from '../ui';
-import { closeConversation, fetchTransferTargets, reassignConversation } from '@/lib/data/conversations';
+import { closeConversation, confirmNoReply, fetchTransferTargets, fetchUnanswered, reassignConversation, type Unanswered } from '@/lib/data/conversations';
 import { needsOrder } from '@/lib/wonOrder';
-import { LOST_REASONS } from '@/lib/labels';
+import { lostReasonReady } from '@/lib/lostReason';
+import { LostReasonField, unansweredText } from './CloseGuards';
 import type { Advisor } from '@/lib/data/profiles';
 import { errMsg, fmt, norm } from '@/lib/format';
 
@@ -98,20 +99,30 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
   const toast = useToast();
   const need = Object.keys(CHOICES).filter((v) => items.some((i) => i.vertical === v));
   const [pick, setPick] = useState<Record<string, string>>({});
-  const [reason, setReason] = useState(LOST_REASONS[0]);
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(0);
-  const ready = need.every((v) => pick[v]);
-  const run = async () => {
+  const ready = need.every((v) => pick[v]) && (pick.ventas !== 'lost' || !!lostReasonReady(reason));
+  // 0612: some have a message nobody answered: leave them open or close them anyway
+  const [replyAsk, setReplyAsk] = useState<Unanswered[] | null>(null);
+  const start = async () => {
     setBusy(true);
+    const found = await fetchUnanswered(items.map((i) => i.id)).catch(() => []);
+    if (!found.length) return run(items);
+    setReplyAsk(found);
+    setBusy(false);
+  };
+  const run = async (list: typeof items, answered: Unanswered[] = []) => {
+    setBusy(true);
+    for (const u of answered) await confirmNoReply(u.conversation_id).catch(() => undefined);
     let ok = 0;
     let waiting = 0;
     let noOrder = 0; // 0611: «Ganada» needs its order, one by one
     const errors: string[] = [];
-    for (const it of items) {
+    for (const it of list) {
       const key = it.vertical ? (pick[it.vertical] ?? null) : null;
       try {
-        const { result } = await closeConversation(it.id, key, key === 'lost' ? reason : null);
+        const { result } = await closeConversation(it.id, key, key === 'lost' ? lostReasonReady(reason) : null);
         if (result === 'choose_stage') throw new Error('falta elegir cómo se cierra');
         if (result === 'waiting') waiting++;
         else ok++;
@@ -122,11 +133,37 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
       setDone((d) => d + 1);
     }
     setBusy(false);
-    const left = noOrder ? ` · ${fmt(noOrder)} siguen abiertas: falta la orden de la venta, ábrelas para asignarla o pasarlas a otro embudo` : '';
+    const skipped = items.length - list.length;
+    const left = (skipped ? ` · ${fmt(skipped)} siguen abiertas: falta responderle al cliente` : '') + (noOrder ? ` · ${fmt(noOrder)} siguen abiertas: falta la orden de la venta, ábrelas para asignarla o pasarlas a otro embudo` : '');
     if (errors.length) toast(`${fmt(ok)} cerradas${left} · ${fmt(errors.length)} no se pudieron${/not allowed/.test(errors[0]) ? ' (no son tuyas)' : `: ${errors[0]}`}`, 'err');
     else toast(`${fmt(ok)} conversaciones cerradas${waiting ? ` · ${fmt(waiting)} quedaron esperando al cliente (su última pregunta no tiene respuesta)` : ''}${left}`, noOrder ? 'err' : undefined);
     onDone();
   };
+  if (replyAsk) {
+    const pend = new Set(replyAsk.map((u) => u.conversation_id));
+    const rest = items.filter((i) => !pend.has(i.id));
+    return (
+      <Modal title="¿Seguro que deseas cerrar?" onClose={busy ? () => undefined : onClose} width={500}>
+        <p style={{ margin: '0 0 10px', lineHeight: 1.6 }}>
+          {replyAsk.length === 1 ? 'Una de estas conversaciones tiene' : `${fmt(replyAsk.length)} de estas conversaciones tienen`} un mensaje del cliente sin responder:
+        </p>
+        <ul style={{ margin: '0 0 14px', paddingLeft: 18, lineHeight: 1.6, maxHeight: 220, overflow: 'auto', overflowWrap: 'anywhere' }}>
+          {replyAsk.map((u) => (
+            <li key={u.conversation_id}>{unansweredText(u).slice(0, 120)}</li>
+          ))}
+        </ul>
+        <div className="modal-f">
+          {busy ? <span className="hint" style={{ marginRight: 'auto' }}>{`${fmt(done)} cerradas…`}</span> : null}
+          <button className="btn" onClick={() => run(items, replyAsk)} disabled={busy}>
+            No necesitan respuesta, cerrar todas
+          </button>
+          <button className="btn pri" onClick={() => (rest.length ? run(rest) : onClose())} disabled={busy}>
+            {rest.length ? `Dejarlas abiertas y cerrar ${rest.length === 1 ? 'la otra' : `las otras ${fmt(rest.length)}`}` : 'Dejarlas abiertas'}
+          </button>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title={`Cerrar ${fmt(items.length)} conversaciones`} onClose={busy ? () => undefined : onClose} width={460}>
       <p className="faint" style={{ marginTop: 0, fontSize: 13 }}>
@@ -146,11 +183,9 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
           </div>
           {v === 'ventas' && pick[v] === 'won' ? <span className="hint">Solo se cierran las que ya tienen su orden asignada.</span> : null}
           {v === 'ventas' && pick[v] === 'lost' ? (
-            <select className="sel" value={reason} onChange={(e) => setReason(e.target.value)} style={{ marginTop: 6 }} aria-label="Motivo de pérdida">
-              {LOST_REASONS.map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
+            <div style={{ marginTop: 8 }}>
+              <LostReasonField id="bulklost" value={reason} onChange={setReason} />
+            </div>
           ) : null}
         </div>
       ))}
@@ -159,7 +194,7 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
         <button className="btn" onClick={onClose} disabled={busy}>
           Cancelar
         </button>
-        <button className="btn pri" onClick={run} disabled={!ready || busy}>
+        <button className="btn pri" onClick={start} disabled={!ready || busy}>
           <Icon name="check" size="sm" />
           {busy ? 'Cerrando…' : 'Cerrar'}
         </button>

@@ -343,6 +343,25 @@ export async function closeConversation(id: string, stageKey?: string | null, re
   const r = data as { error?: string; waiting?: boolean; hours?: number } | null;
   return { result: r?.waiting ? 'waiting' : r?.error === 'choose_stage' ? 'choose_stage' : 'ok', waitHours: r?.hours ?? 24 };
 }
+/** The customer wrote last and nobody answered (0612): what the screen shows before closing. */
+export interface Unanswered {
+  conversation_id: string;
+  body: string | null;
+  kind: string;
+  created_at: string;
+  n: number;
+}
+/** Open conversations of `ids` with a message nobody answered (a «gracias» or a goodbye does not count). */
+export async function fetchUnanswered(ids: string[]): Promise<Unanswered[]> {
+  const { data, error } = await supabase().rpc('close_check' as never, { p_conversation_ids: ids } as never);
+  if (error) throw error;
+  return (data ?? []) as unknown as Unanswered[];
+}
+/** The advisor says the last message needs no reply: noted in the conversation and not asked again. */
+export async function confirmNoReply(id: string): Promise<void> {
+  const { error } = await supabase().rpc('confirm_no_reply' as never, { p_conversation_id: id } as never);
+  if (error) throw error;
+}
 /** «Reabrir» (0451): open again, back to the open stage it was in before closing. Also «Reactivar» a postponed one
  *  (0530: its pending follow-ups are cancelled). */
 export async function reopenConversation(id: string): Promise<void> {

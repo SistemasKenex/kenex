@@ -52,7 +52,18 @@ export function conversationPreview(c: Pick<Conversation, 'last_message_preview'
   const who = c.last_message_direction === 'out' ? (c.last_message_author_type === 'ai' ? 'IA: ' : c.last_message_author_type === 'user' ? 'Equipo: ' : '') : '';
   return who + body;
 }
-export const LOST_REASONS = ['Sin respuesta 48 h', 'Sin stock', 'Precio', 'Eligió otro canal o la tienda física', 'Otro'];
+/** Why a sale was lost. The advisor must choose one; «Otro» needs a comment (lib/lostReason.ts, 0612). */
+export const LOST_REASONS = [
+  'El cliente dejó de responder',
+  'Solo preguntaba, no decidió comprar',
+  'Sin stock',
+  'Precio',
+  'Sin el método de pago o las cuotas que quería',
+  'Envío: costo, zona o tiempo',
+  'Eligió otro canal o la tienda física',
+  'Compró en otro lugar',
+  'Otro',
+];
 
 /** Display name of a conversation's contact: name (also from the web chat pre-chat) → phone → anonymous label. Never the conversation number. */
 /** A person owes the customer a reply (same rule as conversations.awaiting_advisor, 0435; Realtime does not send

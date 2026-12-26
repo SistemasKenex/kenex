@@ -10,6 +10,8 @@ import { useNames } from '@/lib/data/profiles';
 import {
   addNote,
   fetchConversation,
+  fetchUnanswered,
+  type Unanswered,
   fetchLatestHandoff,
   fetchMediaFor,
   fetchMessages,
@@ -35,6 +37,8 @@ import { StagePicker } from './StagePicker';
 import { SendTemplateModal } from './SendTemplate';
 import { SnoozeModal, followupStatus } from './Snooze';
 import { WonOrderModal } from './WonOrderModal';
+import { LostReasonField, NoReplyModal } from './CloseGuards';
+import { lostReasonReady } from '@/lib/lostReason';
 import { needsOrder } from '@/lib/wonOrder';
 import { AssigneePicker } from './AssigneePicker';
 import { useQuickReplies } from './QuickReplies';
@@ -44,7 +48,7 @@ import { AttachmentTray, useAttachments } from './Attachments';
 import { FILE_ACCEPT, fileKindOf } from '@/lib/attachments';
 import { dateLabel, dateTime, errMsg, minutesSince, waitTxt } from '@/lib/format';
 
-import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, LOST_REASONS, STATUS_LABEL, caseMotive, contactLabel, handoffReasonLabel, intentLabel } from '@/lib/labels';
+import { BRAND_LABEL, brandLabel, CHANNEL_LABEL, STATUS_LABEL, caseMotive, contactLabel, handoffReasonLabel, intentLabel } from '@/lib/labels';
 import type { ConversationListItem, Media, Message } from '@/lib/types';
 
 interface Props {
@@ -110,13 +114,15 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const [dragOver, setDragOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [stageMove, setStageMove] = useState<StageWithPipeline | null>(null);
-  const [lostReason, setLostReason] = useState(LOST_REASONS[0]);
+  const [lostReason, setLostReason] = useState('');
   // «Cerrar conversación» when the funnel has several closing stages (Ganada/Perdida…): which one, and the reason if lost
   const [closeAsk, setCloseAsk] = useState<StageWithPipeline | 'pick' | null>(null);
   // 0556: the last question has no answer: the case went to «Esperando al cliente»; closing anyway needs a second click
   const [waitAsk, setWaitAsk] = useState<{ stage: StageWithPipeline | null; hours: number } | null>(null);
   // 0611: «Ganada» without the order of the sale: assign it or close the case in another funnel
   const [orderAsk, setOrderAsk] = useState<StageWithPipeline | null>(null);
+  // 0612: the customer wrote last and nobody answered: confirm before closing. `go` goes on with what the advisor asked.
+  const [replyAsk, setReplyAsk] = useState<{ item: Unanswered; go: () => Promise<void> } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stickBottom = useRef(true);
 
@@ -397,7 +403,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const canClose = s.can('etapas', 'close');
 
   // Open/won stages move right away from the header picker; "lost" goes through the modal for the reason.
-  const doMove = async (target: StageWithPipeline | null = stageMove) => {
+  const doMove = async (target: StageWithPipeline | null = stageMove, asked = false) => {
     if (!target) return;
     if (target.kind !== 'open' && target.pipeline.vertical === conv.vertical) {
       setStageMove(null);
@@ -405,8 +411,9 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
     }
     setBusy(true);
     try {
+      if (target.kind !== 'open' && !asked && (await askReply(() => doMove(target, true)))) return setStageMove(null);
       const otherFunnel = target.pipeline.vertical !== conv.vertical;
-      await moveStage(conv.id, target.key, target.kind === 'lost' ? lostReason : null, otherFunnel ? target.pipeline.vertical : null);
+      await moveStage(conv.id, target.key, target.kind === 'lost' ? lostReasonReady(lostReason) : null, otherFunnel ? target.pipeline.vertical : null);
       // another funnel also changes vertical and queue: read the row back
       const fresh = otherFunnel ? await fetchConversation(conv.id).catch(() => null) : null;
       onChanged(fresh ? { ...fresh, contact: fresh.contact ?? conv.contact } : { stage_id: target.id, stage_entered_at: new Date().toISOString() });
@@ -457,11 +464,18 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const giveBack = () => act(() => releaseToAi(conv.id), { handled_by: 'ai', ai_paused: false }, 'Devuelta a la IA');
   // «Cerrar conversación» (Gabriel, 6-dic; 0451): to the funnel's closing stage + resolved. «Reabrir» goes back.
   const forceClose = useRef(false); // the advisor already chose «Cerrar de todas formas»: the stage picker must not ask again
-  const closeWith = async (stage: StageWithPipeline | null, force = forceClose.current) => {
+  // true: there is something unanswered and the dialog is open. If the check fails the advisor can still close.
+  const askReply = async (go: () => Promise<void>): Promise<boolean> => {
+    const [item] = await fetchUnanswered([conv.id]).catch(() => []);
+    if (item) setReplyAsk({ item, go });
+    return !!item;
+  };
+  const closeWith = async (stage: StageWithPipeline | null, force = forceClose.current, asked = false) => {
     forceClose.current = force;
     setBusy(true);
     try {
-      const { result: r, waitHours } = await closeConversation(conv.id, stage?.key ?? null, stage?.kind === 'lost' ? lostReason : null, force);
+      if (!asked && (await askReply(() => closeWith(stage, force, true)))) return setCloseAsk(null);
+      const { result: r, waitHours } = await closeConversation(conv.id, stage?.key ?? null, stage?.kind === 'lost' ? lostReasonReady(lostReason) : null, force);
       if (r === 'choose_stage') {
         setCloseAsk('pick');
         return;
@@ -475,6 +489,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         return;
       }
       setWaitAsk(null);
+      setLostReason('');
       forceClose.current = false;
       toast(stage ? `Conversación cerrada · «${stage.name}»` : 'Conversación cerrada');
     } catch (e) {
@@ -698,7 +713,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             onBrand={toBrand}
           />
           {conv.vertical && vstages.length ? (
-            <StagePicker stages={canClose ? vstages : vstages.filter((x) => x.kind === 'open' || x.id === cur?.id)} others={otherStages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? setStageMove(st) : doMove(st))} />
+            <StagePicker stages={canClose ? vstages : vstages.filter((x) => x.kind === 'open' || x.id === cur?.id)} others={otherStages} current={cur} canMove={canMoveStage} busy={busy} onPick={(st) => (st.kind === 'lost' ? (setLostReason(''), setStageMove(st)) : doMove(st))} />
           ) : null}
           {canSnooze ? (
             <button className="btn sm" onClick={() => setSnoozeOpen(true)} disabled={busy} title="Posponer: sale de las abiertas y WhatsApp hace el seguimiento solo">
@@ -1093,6 +1108,29 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
         </Modal>
       ) : null}
 
+      {replyAsk ? (
+        <NoReplyModal
+          item={replyAsk.item}
+          name={name}
+          number={conv.number}
+          onClose={() => {
+            setReplyAsk(null);
+            forceClose.current = false;
+          }}
+          onReply={() => {
+            setReplyAsk(null);
+            forceClose.current = false;
+            setMode('reply');
+            setTimeout(() => ta.current?.focus(), 50); // after the dialog gives the focus back
+          }}
+          onConfirm={async () => {
+            const { go } = replyAsk;
+            setReplyAsk(null);
+            await go();
+          }}
+        />
+      ) : null}
+
       {orderAsk ? (
         <WonOrderModal
           conv={conv}
@@ -1130,7 +1168,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
                 type="button"
                 className={`btn sm ${closeAsk !== 'pick' && closeAsk.id === st.id ? 'pri' : ''}`}
                 aria-pressed={closeAsk !== 'pick' && closeAsk.id === st.id}
-                onClick={() => (st.kind === 'lost' ? setCloseAsk(st) : closeWith(st))}
+                onClick={() => (st.kind === 'lost' ? (setLostReason(''), setCloseAsk(st)) : closeWith(st))}
                 disabled={busy}
               >
                 {st.name}
@@ -1139,19 +1177,12 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
           </div>
           {closeAsk !== 'pick' && closeAsk.kind === 'lost' ? (
             <>
-              <div className="fld">
-                <label htmlFor="closelost">Motivo de pérdida</label>
-                <select id="closelost" className="sel" value={lostReason} onChange={(e) => setLostReason(e.target.value)}>
-                  {LOST_REASONS.map((r) => (
-                    <option key={r}>{r}</option>
-                  ))}
-                </select>
-              </div>
+              <LostReasonField id="closelost" value={lostReason} onChange={setLostReason} />
               <div className="row" style={{ justifyContent: 'flex-end' }}>
                 <button className="btn" onClick={() => setCloseAsk(null)}>
                   Cancelar
                 </button>
-                <button className="btn pri" onClick={() => closeWith(closeAsk)} disabled={busy}>
+                <button className="btn pri" onClick={() => closeWith(closeAsk)} disabled={busy || !lostReasonReady(lostReason)}>
                   <Icon name="check" size="sm" />
                   Cerrar como {closeAsk.name.toLowerCase()}
                 </button>
@@ -1168,14 +1199,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             <span className={`pill ${stageMove.kind === 'lost' ? 'bad' : 'pri'}`}>{stageMove.name}</span>
           </p>
           {stageMove.kind === 'lost' ? (
-            <div className="fld">
-              <label htmlFor="lostr">Motivo de pérdida</label>
-              <select id="lostr" className="sel" value={lostReason} onChange={(e) => setLostReason(e.target.value)}>
-                {LOST_REASONS.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
-            </div>
+            <LostReasonField id="lostr" value={lostReason} onChange={setLostReason} />
           ) : null}
           <p className="faint" style={{ fontSize: 12, margin: '0 0 16px' }}>
             Queda en el historial con tu nombre y la hora. La IA verá la nueva etapa en su próximo turno.
@@ -1184,7 +1208,7 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             <button className="btn" onClick={() => setStageMove(null)}>
               Cancelar
             </button>
-            <button className="btn pri" onClick={() => doMove()} disabled={busy}>
+            <button className="btn pri" onClick={() => doMove()} disabled={busy || (stageMove.kind === 'lost' && !lostReasonReady(lostReason))}>
               <Icon name="check" size="sm" />
               Mover
             </button>
