@@ -10,6 +10,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 26-dic: Nova indica la limpieza de los audífonos antes de pasar a una persona (0613) · APLICADA y desplegada el 26-dic
+
+- **Pedido (Gabriel, con 3 hojas del fabricante):** si unos Power Buds, Earbuds Pro u Open Earbuds no cargan, no encienden o no suenan, Nova da los pasos para limpiar los contactos de carga antes de pasar el caso, aunque el cliente pida la garantía.
+- **Regla (`earbudsCleaningDue`, prompt 2026-12-26.1):** una sola vez por conversación. Pasa directo a una persona si ya los limpió, siguen igual, están rotos o mojados, es un caso ya abierto, pide una persona o es mayorista. No aplica a los de diadema ni a los infantiles.
+- **Conocimiento (0613):** sección `auriculares-limpieza-contactos` de `cubitt-soporte-tecnico` con una imagen por modelo (`kb/assets.json`); las hojas están en `kb/_fuentes/Limpieza de audífonos/`. Si el cliente dice el modelo, el motor adjunta la imagen aunque el modelo de IA la olvide.
+- **Prueba:** `agent_test.ts` («earbuds that do not charge…») y en vivo con `scripts/probar-nova.mjs`.
+
 ### 26-dic: cerrar sin haber respondido y motivo de pérdida (0612) · APLICADA el 26-dic
 
 - **Pedido (Gabriel):** si el último mensaje es del cliente y nadie le respondió, al cerrar debe salir «¿Seguro que deseas cerrar?», salvo que sea un «gracias» o una despedida. Y «Perdida» exige elegir el motivo; «Otro» lleva comentario.

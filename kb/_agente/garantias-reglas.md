@@ -30,8 +30,8 @@ Fuentes: Manual Regional de Postventa Cubitt v1.0 §2–§3 (jun-2026), "Motivos
 | Reloj: óxido en los imanes de carga | Revisión | Ninguna | Fotos del punto de carga | VE · Garantías |
 | Reloj: caja rota (CT2P2, CT4, CT4 GPS) | Solo si la compra tiene **menos de 3 meses** y no hay golpes ni forcejeo al poner la correa. Otros casos: no cubre (trato descuidado) | Ninguna | Fotos claras de la caja; fecha exacta de compra | VE · Garantías (no adelantar resultado) |
 | Reloj: humedad entre el cristal y la pantalla | Solo CT4 y CT4 GPS de los lotes **N° 30595 y N° 10499** | Ninguna | Foto de la pantalla; número de lote o serie | VE · Garantías |
-| Auriculares: un lado no suena | Sí, si persiste tras cargar 2 h con su cable y re-emparejar | Carga de 2 h + re-emparejamiento (mejor resultado en Gen 1 que en Gen 2) | Generación (Gen 1 o Gen 2) y qué lado falla | VE · Garantías |
-| Auriculares: el estuche no carga o los imanes no sujetan | Sí, si los auriculares asientan bien en los pines | Verificar que encajen bien | Video del estuche | VE · Garantías |
+| Auriculares: un lado no suena | Sí, si persiste tras limpiar los contactos, cargar 2 h con su cable y re-emparejar | Limpieza de los contactos de carga (una vez, antes de traspasar) + carga de 2 h + re-emparejamiento (mejor resultado en Gen 1 que en Gen 2) | Generación (Gen 1 o Gen 2) y qué lado falla | VE · Garantías |
+| Auriculares: el estuche no carga o los imanes no sujetan | Sí, si los auriculares asientan bien en los pines | Limpieza de los contactos de carga (una vez, antes de traspasar); verificar que encajen bien | Video del estuche | VE · Garantías |
 | Bocina: no se mantiene encendida sin cable o dura menos de 8 h a volumen máximo | Sí | Ninguna | Duración aproximada | VE · Garantías |
 | Bocinas: dos bocinas no se emparejan entre sí | Sí, solo si son dos unidades del mismo modelo. Modelos distintos: no es falla | Confirmar que son el mismo modelo | Modelo de ambas | VE · Garantías |
 | Golpes, caídas, maltrato, caja quebrada por golpe | No | — | Fotos | VE · Garantías (lo confirma una persona) |

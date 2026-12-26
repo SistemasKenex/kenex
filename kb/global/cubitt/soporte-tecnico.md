@@ -12,6 +12,7 @@ source_file:
   - Preguntas Frecuentes (FAQs).md
   - Motivos de garantía..md
   - Guía de Comunicación Corporativa.md
+  - Limpieza de audífonos/
 source_version: Manual Regional v1.0 (jun-2026) + FAQ de Panamá (partes de producto, válidas para todos los países)
 tags: [soporte, falla, problema, app, cubitt pro]
 ---
@@ -76,9 +77,21 @@ En iPhone: ve a Ajustes → Bluetooth y verifica si el reloj aparece conectado a
 
 Recuerda que el reloj se enlaza **desde la app**, no desde los ajustes de Bluetooth del teléfono, y que solo puede estar enlazado a un teléfono a la vez.
 
+## Limpiar los contactos de carga de los audífonos (no cargan, no encienden o no suenan)
+<!-- key: auriculares-limpieza-contactos | audience: cliente | tags: auriculares, audifonos, earbuds, power buds, earbuds pro, open earbuds, open ear, limpiar, limpieza, contactos de carga, pines, estuche, no cargan, no encienden, no prenden, no suenan, sudor -->
+Si unos **Power Buds, Earbuds Pro u Open Earbuds** no cargan, no encienden o no suenan, primero limpia los contactos: el sudor y la suciedad pueden impedir la carga.
+
+1. Revisa que los audífonos y el estuche estén completamente secos.
+2. Con un paño suave, limpio y seco, o un hisopo de algodón sin pelusa, limpia los **contactos de carga** (parte inferior de cada audífono) y los **pines de carga** (dentro del estuche).
+3. Coloca los audífonos bien alineados en el estuche y verifica que estén cargando.
+
+No uses alcohol, productos de limpieza ni otros líquidos, y no los raspes con objetos metálicos o afilados.
+
+Para prevenirlo: límpialos después de cada entrenamiento y, en uso diario, cada una o dos semanas.
+
 ## Auriculares desincronizados o un auricular no suena
 <!-- key: auriculares-desincronizar | audience: cliente | tags: auriculares, audifonos, earbuds, desincronizados, un lado no suena, re-emparejar, reset -->
-Si un auricular no suena, primero cárgalos **2 horas** con su cable original. Si sigue igual, o si los auriculares se desincronizaron entre sí, haz el re-emparejamiento:
+Si un auricular no suena, primero limpia los contactos de carga (ver «Limpiar los contactos de carga de los audífonos») y cárgalos **2 horas** con su cable original. Si sigue igual, o si los auriculares se desincronizaron entre sí, haz el re-emparejamiento:
 
 1. En el teléfono, ve a Bluetooth y elige "Olvidar dispositivo" en "Cubitt Earbuds".
 2. Saca ambos auriculares del estuche al mismo tiempo.

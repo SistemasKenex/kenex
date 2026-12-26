@@ -1397,3 +1397,41 @@ Deno.test("PEN-15887: a model that insists still answers, without the pickup sen
   assert(r.reply!.text.includes("¿Qué producto quieres llevar?"), r.reply!.text);
   assertEquals(r.handoff, null);
 });
+
+Deno.test("earbuds that do not charge get the cleaning steps once, before a person", async () => {
+  const { earbudsCleaningDue } = await import("./prompt.ts");
+  const due = (text: string, over: Partial<TurnInput> = {}) => earbudsCleaningDue(input(text, over));
+  for (const t of [
+    "Hola buenas tardes. Los audífonos no prenden", "El audífono izquierdo no carga y tiene poco uso", "Mis power buds no me cargan, quiero la garantía",
+    "Compre unos audifonos que eran para el niño jesus y no prenden cuantos dias tienen de garantia", "unos audífonos open ear, solo suena uno",
+    "Un auricular dejó de cargar", "los audífonos no quieren conectarse, no se escuchan", "el auricular izquierdo hace mal contacto",
+  ]) assert(due(t), t);
+  for (const t of [
+    "mi reloj no carga", "¿tienen audífonos?", "cuánto tiempo de garantía tienen los audífonos open ear?", "se me quebraron los audífonos y no prenden",
+    "ya limpié los audífonos y no cargan", "los audífonos de diadema no prenden", "un auricular para niños no enciende", "se mojaron los audífonos y no cargan",
+    "mis audífonos no prenden, quiero hablar con una persona", "los auriculares que me sustituyeron no cargan", "¿y si los audífonos no cargan?",
+  ]) assertFalse(due(t), t);
+  // once: already explained, or a person is on the case
+  assertFalse(due("siguen igual, no cargan", { history: [{ author: "customer", text: "mis audífonos no cargan" }, { author: "agent", text: "Limpia los contactos de carga con un paño seco." }] }));
+  assertFalse(due("mis audífonos no cargan", { history: [{ author: "human", text: "Hola, soy Javier" }] }));
+  assertFalse(due("mis audífonos no cargan", { brand: "casio" }));
+
+  // the image: with the steps when the model is known, or later when the customer says it; once
+  const { earbudsImageModel } = await import("./prompt.ts");
+  const told = { author: "agent" as const, text: "Limpia los contactos de carga." };
+  assertEquals(earbudsImageModel(input("mis Power Earbuds Pro no cargan")), "Earbuds Pro");
+  assertEquals(earbudsImageModel(input("mis Power Open-Ear Earbuds no cargan")), "Open Earbuds");
+  assertEquals(earbudsImageModel(input("mis audífonos no cargan")), null);
+  assertEquals(earbudsImageModel(input("son los power buds", { history: [told] })), "Power Buds");
+  assertEquals(earbudsImageModel(input("son los power buds", { history: [told, { author: "agent", text: "Aquí ves dónde están los contactos y los pines de carga de tus Power Buds." }] })), null);
+  assertEquals(earbudsImageModel(input("quiero unos power buds")), null);
+
+  // engine: asking for the warranty does not force the handoff the first time, and does the second
+  const steps = "Lamento lo de tus audífonos. Limpia los contactos de carga con un paño suave y seco. ¿Volvieron a cargar?";
+  const first = await new HaikuAgentEngine({ client: fakeClient([final({ text: steps, vertical: "garantias", intent: "garantia.requisitos" })]) })
+    .runTurn(input("mis power buds no cargan, quiero hacer valida la garantia"), ports(), PROFILE);
+  assertEquals(first.handoff, null);
+  const second = await new HaikuAgentEngine({ client: fakeClient([final({ text: "Entiendo.", vertical: "garantias", intent: "garantia.reclamo" })]) })
+    .runTurn(input("siguen igual, quiero hacer valida la garantia", { history: [{ author: "customer", text: "mis power buds no cargan" }, { author: "agent", text: steps }] }), ports(), PROFILE);
+  assertEquals(second.handoff?.reason, "garantia_reclamo");
+});

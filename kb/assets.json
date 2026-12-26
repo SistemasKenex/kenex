@@ -30,6 +30,36 @@
       "section": "numero-pedido-cashea",
       "title": "Cómo identificar tu número de pedido en Cubitt desde Cashea",
       "send_caption": "Así encuentras tu número de pedido en la app de Cashea: Perfil → Mis compras → tu compra en Cubitt. Es el número que sigue a «Orden #» (por ejemplo, #104957049). Envíanoslo por aquí para agilizar tu orden."
+    },
+    {
+      "file": "_fuentes/Limpieza de audífonos/limpieza-power-buds.png",
+      "path": "cubitt/audifonos/limpieza-power-buds.png",
+      "kind": "image",
+      "mime": "image/png",
+      "document": "cubitt-soporte-tecnico",
+      "section": "auriculares-limpieza-contactos",
+      "title": "Limpieza de los contactos de carga · Power Buds",
+      "send_caption": "Aquí ves dónde están los contactos y los pines de carga de tus Power Buds."
+    },
+    {
+      "file": "_fuentes/Limpieza de audífonos/limpieza-earbuds-pro.png",
+      "path": "cubitt/audifonos/limpieza-earbuds-pro.png",
+      "kind": "image",
+      "mime": "image/png",
+      "document": "cubitt-soporte-tecnico",
+      "section": "auriculares-limpieza-contactos",
+      "title": "Limpieza de los contactos de carga · Earbuds Pro",
+      "send_caption": "Aquí ves dónde están los contactos y los pines de carga de tus Earbuds Pro."
+    },
+    {
+      "file": "_fuentes/Limpieza de audífonos/limpieza-open-earbuds.png",
+      "path": "cubitt/audifonos/limpieza-open-earbuds.png",
+      "kind": "image",
+      "mime": "image/png",
+      "document": "cubitt-soporte-tecnico",
+      "section": "auriculares-limpieza-contactos",
+      "title": "Limpieza de los contactos de carga · Open Earbuds",
+      "send_caption": "Aquí ves dónde están los contactos y los pines de carga de tus Open Earbuds."
     }
   ]
 }

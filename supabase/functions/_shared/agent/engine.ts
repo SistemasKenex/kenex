@@ -15,7 +15,7 @@ import { allowedPromoCodes, announcementEvidence } from "./announcements.ts";
 import Anthropic from "npm:@anthropic-ai/sdk@1.17.0";
 import { type AgentOutput, OUTPUT_SCHEMA, OutputParseError, parseAgentOutput } from "./output.ts";
 import { addUsage, callCostUsd, emptyUsage } from "./pricing.ts";
-import { asksForPerson, declaresWholesale, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, priorTeamTextForVerify, inboundText, isGreetingOnly, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
+import { asksForPerson, declaresWholesale, buildSystem, buildUserMessage, customerAsked, customerTextForVerify, priorTeamTextForVerify, inboundText, isGreetingOnly, earbudsCleaningDue, earbudsImageModel, mentionsWarrantyClaim, mentionsHandoff, polishReply, SYSTEM_BASE_TEXT } from "./prompt.ts";
 import { asksCompanyData, claimsCompanyRole, COMPANY_DATA_DECLINE } from "./guard.ts";
 import { OFFICE_PICKUP_MARK, OFFICE_PICKUP_MESSAGES, pickLabels, TOOL_DEFINITIONS, ToolExecutor, TurnState } from "./tools.ts";
 import type { AgentEngine, AgentPorts, AgentProfile, CartCheckout, CartPort, HandoffReason, TurnInput, TurnResult, UsageTotals } from "./types.ts";
@@ -196,7 +196,8 @@ export class HaikuAgentEngine implements AgentEngine {
     const lastCustomer = input.inbound.map((m) => m.text ?? `[${m.kind}]`).join(" / ").slice(0, 400);
 
     let output: AgentOutput;
-    const warrantyClaim = mentionsWarrantyClaim(inboundText(input));
+    // Earbuds: the cleaning of the charging contacts goes first, once (Gabriel, 26-dic).
+    const warrantyClaim = mentionsWarrantyClaim(inboundText(input)) && !earbudsCleaningDue(input);
     // Vigilante (guard.ts): company data asked / company role claimed are logged on the run (ai_runs.guard_flags).
     const companyDataAsked = asksCompanyData(inboundText(input));
     if (companyDataAsked) guardFlags.push("vigilante:company_data_asked");
@@ -449,6 +450,11 @@ export class HaikuAgentEngine implements AgentEngine {
         replyText += `\n\nTe responderá por aquí ${when}. Nuestro horario de atención: ${input.humanHours}.`;
       }
     }
+
+    // Earbuds cleaning: the model says «te envío la imagen» and sometimes forgets to attach it (seen in the 26-dic test).
+    const guide = output.mode === "reply" && !handoff ? earbudsImageModel(input) : null;
+    const guideImage = guide ? [...state.kbHits.values()].flatMap((h) => h.assets ?? []).find((a) => a.kind === "image" && a.title.endsWith(guide)) : undefined;
+    if (guideImage && !state.assets.some((a) => a.id === guideImage.id)) state.assets.push(guideImage);
 
     // The customer asked for a person and the model did not hand off (seen in production 6-dic): enforce it.
     if (!handoff && output.mode === "reply" && !input.waitingForHuman && asksForPerson(inboundText(input))) {
