@@ -10,9 +10,9 @@ import { linkOdooOrder, searchOdooOrders } from '@/lib/data/conversations';
 import { errMsg, usd } from '@/lib/format';
 import type { CasheaOnlyHit, OdooOrderHit } from '@/lib/types';
 
-export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversationId: string; linkedRefs: string[]; onLinked: () => void }) {
+export function OrderLinker({ conversationId, linkedRefs, onLinked, startOpen = false }: { conversationId: string; linkedRefs: string[]; onLinked: () => void; startOpen?: boolean }) {
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 450);
   const [res, setRes] = useState<{ q: string; hits: OdooOrderHit[]; cashea: CasheaOnlyHit | null } | null>(null);
@@ -40,7 +40,7 @@ export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversa
   }, [conversationId, dq, open]);
 
   const close = () => {
-    setOpen(false);
+    setOpen(startOpen); // inside a dialog the search stays open: the X only clears it
     setQ('');
     setRes(null);
     setErr(null);
@@ -54,7 +54,7 @@ export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversa
       close();
       onLinked();
     } catch (e) {
-      toast(`No se pudo asignar: ${errMsg(e)}`);
+      toast(`No se pudo asignar: ${errMsg(e)}`, 'err');
     } finally {
       setBusy(null);
     }
@@ -81,7 +81,7 @@ export function OrderLinker({ conversationId, linkedRefs, onLinked }: { conversa
           style={{ flex: 1, minWidth: 0 }}
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => e.key === 'Escape' && close()}
+          onKeyDown={(e) => e.key === 'Escape' && !startOpen && close()}
           placeholder="Orden, Cashea, ticket, teléfono, cédula o nombre"
           aria-label="Buscar orden en Odoo"
         />

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from '../Icon';
 import { Modal, useToast } from '../ui';
 import { closeConversation, fetchTransferTargets, reassignConversation } from '@/lib/data/conversations';
+import { needsOrder } from '@/lib/wonOrder';
 import { LOST_REASONS } from '@/lib/labels';
 import type { Advisor } from '@/lib/data/profiles';
 import { errMsg, fmt, norm } from '@/lib/format';
@@ -105,6 +106,7 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
     setBusy(true);
     let ok = 0;
     let waiting = 0;
+    let noOrder = 0; // 0611: «Ganada» needs its order, one by one
     const errors: string[] = [];
     for (const it of items) {
       const key = it.vertical ? (pick[it.vertical] ?? null) : null;
@@ -114,13 +116,15 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
         if (result === 'waiting') waiting++;
         else ok++;
       } catch (e) {
-        errors.push(errMsg(e));
+        if (needsOrder(e)) noOrder++;
+        else errors.push(errMsg(e));
       }
       setDone((d) => d + 1);
     }
     setBusy(false);
-    if (errors.length) toast(`${fmt(ok)} cerradas · ${fmt(errors.length)} no se pudieron${/not allowed/.test(errors[0]) ? ' (no son tuyas)' : `: ${errors[0]}`}`, 'err');
-    else toast(`${fmt(ok)} conversaciones cerradas${waiting ? ` · ${fmt(waiting)} quedaron esperando al cliente (su última pregunta no tiene respuesta)` : ''}`);
+    const left = noOrder ? ` · ${fmt(noOrder)} siguen abiertas: falta la orden de la venta, ábrelas para asignarla o pasarlas a otro embudo` : '';
+    if (errors.length) toast(`${fmt(ok)} cerradas${left} · ${fmt(errors.length)} no se pudieron${/not allowed/.test(errors[0]) ? ' (no son tuyas)' : `: ${errors[0]}`}`, 'err');
+    else toast(`${fmt(ok)} conversaciones cerradas${waiting ? ` · ${fmt(waiting)} quedaron esperando al cliente (su última pregunta no tiene respuesta)` : ''}${left}`, noOrder ? 'err' : undefined);
     onDone();
   };
   return (
@@ -140,6 +144,7 @@ export function BulkCloseModal({ items, onClose, onDone }: { items: { id: string
               </button>
             ))}
           </div>
+          {v === 'ventas' && pick[v] === 'won' ? <span className="hint">Solo se cierran las que ya tienen su orden asignada.</span> : null}
           {v === 'ventas' && pick[v] === 'lost' ? (
             <select className="sel" value={reason} onChange={(e) => setReason(e.target.value)} style={{ marginTop: 6 }} aria-label="Motivo de pérdida">
               {LOST_REASONS.map((r) => (

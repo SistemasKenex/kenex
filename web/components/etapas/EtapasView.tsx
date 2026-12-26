@@ -21,6 +21,8 @@ import {
   type StageWithPipeline,
 } from '@/lib/data/stages';
 import { moveStage } from '@/lib/data/conversations';
+import { needsOrder } from '@/lib/wonOrder';
+import { WonOrderModal } from '../inbox/WonOrderModal';
 import { ConvLabels, useLabelDefs } from '../LabelChip';
 import { ageBucket, errMsg, fmt, minutesSince, norm, waitTxt } from '@/lib/format';
 import { LOST_REASONS, VERTICAL_LABEL, VERTICAL_SHORT, aiCovering, awaitingAdvisor, contactLabel, intentLabel } from '@/lib/labels';
@@ -130,7 +132,7 @@ export function EtapasView() {
       ) : null}
       {vstages.length ? (
         view === 'tablero' ? (
-          <Board vertical={vertical} stages={vstages} owner={owner} label={label} onRenamed={stages.reload} />
+          <Board vertical={vertical} stages={vstages} allStages={stages.data ?? []} owner={owner} label={label} onRenamed={stages.reload} />
         ) : (
           <Funnel vertical={vertical} />
         )
@@ -140,7 +142,7 @@ export function EtapasView() {
 }
 
 // ======================= TABLERO =======================
-function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertical; stages: StageWithPipeline[]; owner: OwnerFilter; label: string | null; onRenamed: () => void }) {
+function Board({ vertical, stages, allStages, owner, label, onRenamed }: { vertical: Vertical; stages: StageWithPipeline[]; allStages: StageWithPipeline[]; owner: OwnerFilter; label: string | null; onRenamed: () => void }) {
   const s = useSession();
   const toast = useToast();
   const editable = s.can('etapas', 'edit');
@@ -208,6 +210,8 @@ function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertic
   }, []);
 
   const [pending, setPending] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
+  // 0611: «Ganada» without the order of the sale
+  const [orderAsk, setOrderAsk] = useState<{ conv: ConversationListItem; from: StageWithPipeline; to: StageWithPipeline } | null>(null);
   const [reason, setReason] = useState(LOST_REASONS[0]);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState<string | null>(null);
@@ -232,6 +236,7 @@ function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertic
       counts.reload();
       setPending(null);
     } catch (e) {
+      if (needsOrder(e)) return setOrderAsk({ conv, from, to });
       toast(`No se pudo mover: ${errMsg(e)}`, 'err');
     } finally {
       setBusy(false);
@@ -301,6 +306,25 @@ function Board({ vertical, stages, owner, label, onRenamed }: { vertical: Vertic
           />
         ))}
       </div>
+      {orderAsk ? (
+        <WonOrderModal
+          conv={orderAsk.conv}
+          name={contactLabel(orderAsk.conv)}
+          stages={allStages}
+          onClose={() => setOrderAsk(null)}
+          onLinked={async () => {
+            const a = orderAsk;
+            setOrderAsk(null);
+            await doMove(a.conv, a.from, a.to, null);
+          }}
+          onMoved={(st) => {
+            toast(`Movida a ${st.pipeline.name} · «${st.name}»`);
+            bump(orderAsk.from.id);
+            counts.reload();
+            setOrderAsk(null);
+          }}
+        />
+      ) : null}
       {pending ? (
         <Modal title="Cambiar etapa" onClose={() => setPending(null)}>
           <p style={{ margin: '0 0 12px', lineHeight: 1.7 }}>

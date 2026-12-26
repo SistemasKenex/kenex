@@ -34,6 +34,8 @@ import type { StageWithPipeline } from '@/lib/data/stages';
 import { StagePicker } from './StagePicker';
 import { SendTemplateModal } from './SendTemplate';
 import { SnoozeModal, followupStatus } from './Snooze';
+import { WonOrderModal } from './WonOrderModal';
+import { needsOrder } from '@/lib/wonOrder';
 import { AssigneePicker } from './AssigneePicker';
 import { useQuickReplies } from './QuickReplies';
 import { unfilledVariables } from '@/lib/quickReplies';
@@ -113,6 +115,8 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
   const [closeAsk, setCloseAsk] = useState<StageWithPipeline | 'pick' | null>(null);
   // 0556: the last question has no answer: the case went to «Esperando al cliente»; closing anyway needs a second click
   const [waitAsk, setWaitAsk] = useState<{ stage: StageWithPipeline | null; hours: number } | null>(null);
+  // 0611: «Ganada» without the order of the sale: assign it or close the case in another funnel
+  const [orderAsk, setOrderAsk] = useState<StageWithPipeline | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stickBottom = useRef(true);
 
@@ -409,6 +413,10 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       toast(otherFunnel ? `Movida a ${target.pipeline.name} · «${target.name}» · registrado` : `Movida a «${target.name}» · registrado`);
       setStageMove(null);
     } catch (e) {
+      if (needsOrder(e)) {
+        setStageMove(null);
+        return setOrderAsk(target);
+      }
       toast(`No se pudo mover: ${errMsg(e)}`, 'err');
     } finally {
       setBusy(false);
@@ -470,6 +478,11 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
       forceClose.current = false;
       toast(stage ? `Conversación cerrada · «${stage.name}»` : 'Conversación cerrada');
     } catch (e) {
+      if (needsOrder(e)) {
+        setCloseAsk(null);
+        setWaitAsk(null);
+        return setOrderAsk(stage);
+      }
       toast(errMsg(e), 'err');
     } finally {
       setBusy(false);
@@ -1078,6 +1091,31 @@ export function Thread({ conv, stages, onChanged, onBack, onOpenSide }: Props) {
             </button>
           </div>
         </Modal>
+      ) : null}
+
+      {orderAsk ? (
+        <WonOrderModal
+          conv={conv}
+          name={name}
+          stages={stages}
+          onClose={() => {
+            setOrderAsk(null);
+            forceClose.current = false;
+          }}
+          onLinked={async () => {
+            const target = orderAsk;
+            setOrderAsk(null);
+            if (target.pipeline.vertical === conv.vertical) await closeWith(target);
+            else await doMove(target);
+          }}
+          onMoved={async (st) => {
+            const fresh = await fetchConversation(conv.id).catch(() => null);
+            onChanged(fresh ? { ...fresh, contact: fresh.contact ?? conv.contact } : { stage_id: st.id, vertical: st.pipeline.vertical });
+            setOrderAsk(null);
+            forceClose.current = false;
+            toast(fresh?.status === 'pending' ? `Movida a ${st.pipeline.name} · queda esperando al cliente: tu última pregunta no tiene respuesta` : `Cerrada en ${st.pipeline.name} · «${st.name}»`);
+          }}
+        />
       ) : null}
 
       {closeAsk ? (

@@ -265,3 +265,7 @@ La persona que atiende (conversación tomada, IA en pausa) puede responder con u
 - `print_jobs_list` devuelve `label_status`, `label_status_at` y `label_status_by`. RPC `print_job_set_label_status(p_odoo_id int, p_status text)` con `pending`, `in_labeling` o `labeled`.
 - RPC `contact_cases(p_contact_id uuid)`: casos del contacto que la persona puede leer, con `handoff_reason`. Reemplaza la lectura directa de `conversations` + `handoffs` en el hilo y la ficha.
 - `messages`, `media` y los archivos del bucket `media` se leen también por `app.held_history_ids()`; `conversations` no cambia.
+
+## «Ganada» con su orden (0611) · 26-dic-2026
+
+- `move_stage` y `close_conversation` devuelven error P0001 con `hint = 'order_required'` si una persona pasa a una etapa `won` una conversación de VE sin orden `manual` o `auto` en `conversation_orders`.

@@ -475,6 +475,12 @@ export async function linkOdooOrder(conversationId: string, ref: string): Promis
   await invokeFn('commerce-lookup', { action: 'link', conversation_id: conversationId, ref });
   invalidateOrdersCache(conversationId);
 }
+/** Orders the customer only asked about in this conversation: not a sale until an advisor assigns one (0611). */
+export async function fetchAskedOrders(conversationId: string): Promise<string[]> {
+  const { data, error } = await supabase().from('conversation_orders').select('ref').eq('conversation_id', conversationId).eq('source', 'consulta').order('linked_at', { ascending: false }).limit(5);
+  if (error) throw error;
+  return (data ?? []).map((r) => r.ref);
+}
 export async function unlinkOdooOrder(conversationId: string, ref: string): Promise<void> {
   const { error } = await supabase().rpc('unlink_conversation_order', { p_conversation_id: conversationId, p_ref: ref });
   if (error) throw error;

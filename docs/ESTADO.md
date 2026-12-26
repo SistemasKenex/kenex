@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 26-dic: en Ventas, «Ganada» pide la orden (0611) · APLICADA el 26-dic
+
+- **Pedido (Gabriel):** todo lo ganado en Ventas debe tener su orden. De 1.814 ganadas a mano en 14 días, 1.266 no tenían.
+- **0611:** `move_stage` rechaza una etapa `won` sin orden cuando la mueve una persona (`hint = 'order_required'`); `close_conversation` pasa por ahí. Cuentan las órdenes `manual` y `auto`; una `consulta` no es venta hasta que el asesor la asigna. Solo VE (las órdenes se buscan en su Odoo). Al sistema (`rule`, sin sesión) no se le pide.
+- **Pantalla (`WonOrderModal`):** asignar la orden y seguir a «Ganada», o «No era una venta» y cerrarla en otro embudo. Sale en el chat y en el tablero de Etapas; el cierre en lote deja abiertas las que no tienen orden y dice cuántas.
+- **Límite:** una orden que todavía no está en Odoo no se puede asignar; el caso queda abierto hasta que aparezca. Las ganadas anteriores no se tocaron.
+- **Prueba:** `scripts/sql_test.sh supabase/tests/0611_ganada_con_su_orden_test.sql` y `web/tests/unit/wonOrder.test.ts`.
+
 ### 26-dic: «Tu caso ya lo tiene…» solo sale si puede llegar (0610) · APLICADA el 26-dic
 
 - **Causa:** `kenex_meta.notify_assignment` mandaba el aviso como texto aunque el último mensaje del cliente tuviera más de 24 h. WhatsApp lo rechaza (131047). El 26-dic, después del feriado, no llegó a 65 clientes y nadie lo supo.
