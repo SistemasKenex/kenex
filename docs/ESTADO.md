@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 26-dic: «Tu caso ya lo tiene…» solo sale si puede llegar (0610) · APLICADA el 26-dic
+
+- **Causa:** `kenex_meta.notify_assignment` mandaba el aviso como texto aunque el último mensaje del cliente tuviera más de 24 h. WhatsApp lo rechaza (131047). El 26-dic, después del feriado, no llegó a 65 clientes y nadie lo supo.
+- **0610:** fuera de la ventana no se envía; el asesor ve una nota interna que dice que hay que escribirle con plantilla. La nota lleva el mismo `payload.type`, así que sigue siendo un solo aviso por traspaso, y el caso sigue esperando al asesor.
+- **Clientes afectados:** a los que seguían abiertos sin respuesta se les mandó la plantilla «general» con su motivo (`payload.notice = 'seguimiento_feriado'`, autor `system` para que el caso siga esperando al asesor).
+- **Plantilla nueva `seguimiento_solicitud`** (Cubitt y Casio, de servicio): enviada a Meta el 26-dic. Las de marketing («general», «hola_2») las rechaza Meta con 130472 a los números que tiene en un experimento; las de servicio no entran en él.
+- **Prueba:** `scripts/sql_test.sh supabase/tests/0610_aviso_de_asesor_solo_si_puede_llegar_test.sql`.
+
 ### 24-dic: Consumo IA, Encuestas y Conexiones sin agotarse (0608, PEN-15889) · APLICADA el 24-dic
 
 Aplicada con `supa_sql.py`, con el índice creado antes; el front (motivos de «No enviadas» en español, PEN-15892) va en `main`.
