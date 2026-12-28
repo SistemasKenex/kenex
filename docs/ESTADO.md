@@ -10,6 +10,14 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 28-dic: los avisos de cancelación se cierran solos a las 24 h (0615) · APLICADA el 28-dic
+
+- **Pedido (Gabriel):** cerrar solos los avisos «cancelado en Odoo — parar despacho» que almacén no cierra (caso S82492) y limpiar el atraso desde el 15-dic.
+- **0615:** `kenex_meta.close_stale_cancellations()`, cada 10 minutos (`kenex-close-cancellations`). Cierra como «Ejecutada» y deja un evento «Cerrada automáticamente a las 24 h…». Uno verificado o reabierto a mano tiene 24 h más. Los escritos por una persona no se tocan.
+- **No se cierra** si Cashea o Shopify cancelaron, Odoo mantiene el pedido y no ha salido: ese paquete todavía se puede despachar por error (14 el 28-dic, 13 «Listo para despachar»). Se cierra cuando se cancele en Odoo o salga.
+- **Ojo en Analítica de almacén:** «ejecutadas» incluye estos cierres automáticos; para separarlos, usar el texto del evento.
+- **Prueba:** `scripts/sql_test.sh supabase/tests/0615_cierre_de_avisos_de_cancelacion_test.sql`.
+
 ### 28-dic: listas de «Sin despacho» y «En preparación» en la TV, y Yucas de Almacén a 72 h (0614) · APLICADA el 28-dic
 
 - **Pedido (Gabriel):** en `/tv/almacen`, dos pestañas con los pedidos sin despacho y en preparación, de más a menos tiempo; y «Yucas de Almacén» a partir de 72 h en vez de 24.
@@ -17,7 +25,7 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 - **Las listas llevan la etapa completa** (7 días, con stock), también los que pasan de 72 h, en rojo; por eso su número es mayor que «Prep» y «Desp» del riel, que no cuentan las Yucas. «Entrega en Oficina» ya listos quedan fuera, como antes.
 - **Enlaces directos por televisor:** `/tv/almacen?vista=sin-despacho` y `?vista=preparacion`.
 - **Prueba:** `scripts/sql_test.sh supabase/tests/0614_tv_listas_de_despacho_y_yucas_72h_test.sql`.
-- **Abierto:** los pedidos con más de 7 días en la etapa (464 sin despacho y 7 en preparación el 28-dic) no salen en estas listas. Un pedido cancelado en Odoo (caso S82492) sale de las listas, pero su solicitud «cancelado — parar despacho» sigue en la TV hasta que almacén la cierre: 1.131 pendientes el 28-dic.
+- **Abierto:** los pedidos con más de 7 días en la etapa (464 sin despacho y 7 en preparación el 28-dic) no salen en estas listas. Un pedido cancelado en Odoo (caso S82492) sale de las listas, pero su solicitud «cancelado — parar despacho» seguía en la TV hasta que almacén la cerrara: resuelto en la 0615.
 
 ### 26-dic: Nova indica la limpieza de los audífonos antes de pasar a una persona (0613) · APLICADA y desplegada el 26-dic
 
