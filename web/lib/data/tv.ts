@@ -79,6 +79,11 @@ export interface TvPendingDispatch {
   office_pickup?: number;
   yucas_almacen?: number;
   orders: TvPendingDispatchOrder[];
+  /** 0614: whole stage, oldest first (up to 500), including orders past 72 h. */
+  preparing_all?: number;
+  confirmed_all?: number;
+  preparing_orders?: TvPendingDispatchOrder[];
+  confirmed_orders?: TvPendingDispatchOrder[];
 }
 
 export interface TvAlmacenFeed {

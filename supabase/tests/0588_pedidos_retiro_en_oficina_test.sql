@@ -31,9 +31,9 @@ begin
   insert into public.order_queue (key, country, brand, channel, source, odoo_id, odoo_name, odoo_state, ordered_at, odoo_write_at, agency, wms_state, odoo_delivery, cashea_delivery, stock_blocked, dispatch_name, tracking_status)
   values ('o:-930003', 'VE', 'casio', 'whatsapp', 'odoo', -930003, 'TEST-OFIC-3', 'sale', now() - interval '5 hours', now() - interval '5 hours', 'Entrega en Oficina', 'Listo para Despachar', 'pending', null, false, 'DSP-TEST-3', 'Pendiente');
 
-  -- 4) Entrega en Oficina todavía en Preparación > 24h -> sigue siendo atraso de almacén (yucas_almacen, NO office_pickup)
+  -- 4) Entrega en Oficina todavía en Preparación > 72h (0614) -> sigue siendo atraso de almacén (yucas_almacen, NO office_pickup)
   insert into public.order_queue (key, country, brand, channel, source, odoo_id, odoo_name, odoo_state, ordered_at, odoo_write_at, agency, wms_state, odoo_delivery, cashea_delivery, stock_blocked, dispatch_name, tracking_status)
-  values ('o:-930004', 'VE', 'cubitt', 'shopify', 'odoo', -930004, 'TEST-OFIC-4', 'sale', now() - interval '30 hours', now() - interval '30 hours', 'Entrega en Oficina', 'Preparación', 'pending', null, false, 'DSP-TEST-4', 'Pendiente');
+  values ('o:-930004', 'VE', 'cubitt', 'shopify', 'odoo', -930004, 'TEST-OFIC-4', 'sale', now() - interval '80 hours', now() - interval '80 hours', 'Entrega en Oficina', 'Preparación', 'pending', null, false, 'DSP-TEST-4', 'Pendiente');
 
   -- 5) Entrega en Oficina sin stock (stock_blocked = true) -> sigue siendo yucas de Ventas (NO office_pickup)
   insert into public.order_queue (key, country, brand, channel, source, odoo_id, odoo_name, odoo_state, ordered_at, odoo_write_at, agency, wms_state, odoo_delivery, cashea_delivery, stock_blocked, dispatch_name, tracking_status)
@@ -61,7 +61,7 @@ begin
     raise exception 'FAIL 5: office_pickup no debe aparecer en confirmed';
   end if;
   if not exists (select 1 from public.orders_queue_page('VE', 'yucas_almacen', null, null, null, null, 'asc', 0, 20000) p where p.key = 'o:-930004') then
-    raise exception 'FAIL 6: fixture 4 (preparing >24h) debe seguir en yucas_almacen';
+    raise exception 'FAIL 6: fixture 4 (preparing >72h) debe seguir en yucas_almacen';
   end if;
   if not exists (select 1 from public.orders_queue_page('VE', 'yucas', null, null, null, null, 'asc', 0, 20000) p where p.key = 'o:-930005') then
     raise exception 'FAIL 7: fixture 5 (sin stock) debe seguir en yucas (Ventas)';

@@ -14,9 +14,13 @@ import { fmt, minutesSince, waitTxt } from '@/lib/format';
 import { brandLabel, toggleFullscreen, useAutoPage, useIdleControls, useTvClock } from './TvShell';
 import { playTvAlertSound, playTvUnlockBlip, unlockTvAudio, type TvAlertKind } from './tvSound';
 
-type SecondaryView = 'bodega' | 'local' | 'print' | 'ventas';
+type SecondaryView = 'bodega' | 'sin_despacho' | 'preparacion' | 'local' | 'print' | 'ventas';
 
 const CARDS_PER_PAGE = 12; // 3 columns × 4 compact rows
+const STAGE_COLS = 3;
+const STAGE_ROWS_COMPACT = 10;
+const STAGE_ROWS_LARGE = 12;
+const YUCA_MIN = 72 * 60; // same cut as order_is_warehouse_yuca (0614)
 const DISPATCH_ROWS_COMPACT = 12;
 const DISPATCH_ROWS_LARGE = 16;
 const ALERT_DURATION_MS = 7000;
@@ -78,7 +82,11 @@ export function AlmacenTvView() {
         ? 'print'
         : rawVista === 'ventas'
           ? 'ventas'
-          : 'bodega';
+          : rawVista === 'sin-despacho' || rawVista === 'despacho'
+            ? 'sin_despacho'
+            : rawVista === 'preparacion'
+              ? 'preparacion'
+              : 'bodega';
   const rawCat = sp.get('cat');
   const validCats: WarehouseOpsCat[] = ['cancelacion', 'cambio_producto', 'cambio_envio', 'asesor'];
   const demoParam = sp.get('demo');
@@ -287,9 +295,20 @@ export function AlmacenTvView() {
   const pendingDispatch = feed?.pending_dispatch;
   const pendingOrders = pendingDispatch?.orders ?? [];
 
+  const stageView = view === 'sin_despacho' || view === 'preparacion';
+  const stageOrders =
+    (view === 'preparacion' ? pendingDispatch?.preparing_orders : view === 'sin_despacho' ? pendingDispatch?.confirmed_orders : null) ?? [];
+  const preparingAll = pendingDispatch?.preparing_all ?? 0;
+  const confirmedAll = pendingDispatch?.confirmed_all ?? 0;
+
+  const [stageRows, setStageRows] = useState<number>(STAGE_ROWS_COMPACT);
   const [dispatchRowsPerPage, setDispatchRowsPerPage] = useState<number>(DISPATCH_ROWS_COMPACT);
   useEffect(() => {
-    const update = () => setDispatchRowsPerPage(window.innerHeight <= 680 ? DISPATCH_ROWS_COMPACT : DISPATCH_ROWS_LARGE);
+    const update = () => {
+      const small = window.innerHeight <= 680;
+      setDispatchRowsPerPage(small ? DISPATCH_ROWS_COMPACT : DISPATCH_ROWS_LARGE);
+      setStageRows(small ? STAGE_ROWS_COMPACT : STAGE_ROWS_LARGE);
+    };
     const raf = requestAnimationFrame(update);
     window.addEventListener('resize', update);
     return () => {
@@ -305,15 +324,22 @@ export function AlmacenTvView() {
         ? prints.length
         : view === 'ventas'
           ? ventas.length
-          : filteredRequests.length;
+          : view === 'preparacion'
+            ? preparingAll
+            : view === 'sin_despacho'
+              ? confirmedAll
+              : filteredRequests.length;
 
-  const pager = useAutoPage(Math.ceil(activeCount / CARDS_PER_PAGE), initialSec, paused);
+  const pageSize = stageView ? stageRows * STAGE_COLS : CARDS_PER_PAGE;
+
+  const pager = useAutoPage(Math.ceil((stageView ? stageOrders.length : activeCount) / pageSize), initialSec, paused);
   const dispatchPager = useAutoPage(Math.max(1, Math.ceil(pendingOrders.length / dispatchRowsPerPage)), 8, paused);
 
   const pageRequests = filteredRequests.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
   const pageLocals = locals.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
   const pagePrints = prints.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
   const pageVentas = ventas.slice(pager.page * CARDS_PER_PAGE, (pager.page + 1) * CARDS_PER_PAGE);
+  const pageStage = stageOrders.slice(pager.page * pageSize, (pager.page + 1) * pageSize);
   const pageDispatch = pendingOrders.slice(
     dispatchPager.page * dispatchRowsPerPage,
     (dispatchPager.page + 1) * dispatchRowsPerPage,
@@ -344,7 +370,11 @@ export function AlmacenTvView() {
                     ? 'Entregas locales (retiro en oficina)'
                     : view === 'print'
                       ? 'Pedidos con impresión / personalización pendiente'
-                      : 'Consultas enviadas a ventas'}
+                      : view === 'preparacion'
+                        ? 'En preparación · los que llevan más tiempo primero · últimos 7 días'
+                        : view === 'sin_despacho'
+                          ? 'Listos sin despacho · los que llevan más tiempo primero · últimos 7 días'
+                          : 'Consultas enviadas a ventas'}
               </span>
               {err ? <span style={{ color: 'var(--tv-red)', fontWeight: 700 }}>· {err}</span> : null}
             </div>
@@ -440,6 +470,20 @@ export function AlmacenTvView() {
         </div>
 
         <div className="tv-filter-group">
+          <button
+            type="button"
+            className={`tv-chip tone-orange ${view === 'sin_despacho' ? 'on' : ''}`}
+            onClick={() => { setView(view === 'sin_despacho' ? 'bodega' : 'sin_despacho'); pager.reset(); }}
+          >
+            Sin despacho <span className="n tv-tnum">{fmt(confirmedAll)}</span>
+          </button>
+          <button
+            type="button"
+            className={`tv-chip tone-blue ${view === 'preparacion' ? 'on' : ''}`}
+            onClick={() => { setView(view === 'preparacion' ? 'bodega' : 'preparacion'); pager.reset(); }}
+          >
+            En preparación <span className="n tv-tnum">{fmt(preparingAll)}</span>
+          </button>
           <button
             type="button"
             className={`tv-chip tone-blue ${view === 'local' ? 'on' : ''}`}
@@ -539,6 +583,36 @@ export function AlmacenTvView() {
             <div className="tv-empty">
               <strong>✓ Todo al día en esta vista</strong>
               <span>No hay solicitudes pendientes en el filtro seleccionado.</span>
+            </div>
+          )
+        )}
+
+        {stageView && (
+          pageStage.length ? (
+            <ol className="tv-stage-list" style={{ gridTemplateRows: `repeat(${stageRows}, minmax(0, 1fr))` }}>
+              {pageStage.map((po, i) => {
+                const ageMin = minutesSince(po.stage_since, clock.now);
+                return (
+                  <li key={po.key} className={`tv-stage-row ${ageMin >= YUCA_MIN ? 'late' : ''}`}>
+                    <span className="tv-stage-pos tv-tnum">{pager.page * pageSize + i + 1}</span>
+                    <span className="tv-stage-main">
+                      <span className="tv-stage-ref">
+                        <strong>{po.order_ref}</strong>
+                        {po.brand ? <span className={`tv-brand-chip ${po.brand}`}>{brandLabel(po.brand)}</span> : null}
+                        {po.urgent ? <span className="tv-pill tone-red">Urgente</span> : null}
+                      </span>
+                      <span className="tv-stage-agency">{po.agency || 'Sin agencia'}</span>
+                    </span>
+                    <span className={`tv-rail-age tv-tnum ${ageMin >= YUCA_MIN ? 'bad' : ageMin >= 1440 ? 'warn' : ''}`}>
+                      {waitTxt(ageMin)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <div className="tv-empty">
+              <strong>{view === 'preparacion' ? '✓ Nada en preparación' : '✓ Nada sin despacho'}</strong>
             </div>
           )
         )}
@@ -649,7 +723,7 @@ export function AlmacenTvView() {
                   </span>
                 ) : null}
                 {pendingDispatch?.yucas_almacen != null ? (
-                  <span className="tv-rail-tag red">+24h {fmt(pendingDispatch.yucas_almacen)}</span>
+                  <span className="tv-rail-tag red">+72h {fmt(pendingDispatch.yucas_almacen)}</span>
                 ) : null}
               </div>
             </div>
@@ -664,7 +738,7 @@ export function AlmacenTvView() {
                       <span className="tv-rail-ref" title={po.agency || undefined}>
                         {po.order_ref}
                       </span>
-                      <span className={`tv-rail-age tv-tnum ${ageMin >= 2880 ? 'bad' : ageMin >= 1440 ? 'warn' : ''}`}>
+                      <span className={`tv-rail-age tv-tnum ${ageMin >= YUCA_MIN ? 'bad' : ageMin >= 1440 ? 'warn' : ''}`}>
                         {waitTxt(ageMin)}
                       </span>
                     </div>
@@ -791,7 +865,11 @@ export function AlmacenTvView() {
                 ? 'Retiros'
                 : view === 'print'
                   ? 'Impresión'
-                  : 'Para ventas'}
+                  : view === 'preparacion'
+                    ? 'En preparación'
+                    : view === 'sin_despacho'
+                      ? 'Sin despacho'
+                      : 'Para ventas'}
           </b>
         </div>
         <div className="tv-progress-wrap">

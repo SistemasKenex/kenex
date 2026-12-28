@@ -10,6 +10,15 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 28-dic: listas de «Sin despacho» y «En preparación» en la TV, y Yucas de Almacén a 72 h (0614) · APLICADA el 28-dic
+
+- **Pedido (Gabriel):** en `/tv/almacen`, dos pestañas con los pedidos sin despacho y en preparación, de más a menos tiempo; y «Yucas de Almacén» a partir de 72 h en vez de 24.
+- **0614:** `order_is_warehouse_yuca` pasa a 72 h para las dos etapas (tarjetas y pestañas de Pedidos, Excel y TV). `tv_almacen_feed` agrega `preparing_orders` y `confirmed_orders`, sin datos del cliente.
+- **Las listas llevan la etapa completa** (7 días, con stock), también los que pasan de 72 h, en rojo; por eso su número es mayor que «Prep» y «Desp» del riel, que no cuentan las Yucas. «Entrega en Oficina» ya listos quedan fuera, como antes.
+- **Enlaces directos por televisor:** `/tv/almacen?vista=sin-despacho` y `?vista=preparacion`.
+- **Prueba:** `scripts/sql_test.sh supabase/tests/0614_tv_listas_de_despacho_y_yucas_72h_test.sql`.
+- **Abierto:** los pedidos con más de 7 días en la etapa (464 sin despacho y 7 en preparación el 28-dic) no salen en estas listas. Un pedido cancelado en Odoo (caso S82492) sale de las listas, pero su solicitud «cancelado — parar despacho» sigue en la TV hasta que almacén la cierre: 1.131 pendientes el 28-dic.
+
 ### 26-dic: Nova indica la limpieza de los audífonos antes de pasar a una persona (0613) · APLICADA y desplegada el 26-dic
 
 - **Pedido (Gabriel, con 3 hojas del fabricante):** si unos Power Buds, Earbuds Pro u Open Earbuds no cargan, no encienden o no suenan, Nova da los pasos para limpiar los contactos de carga antes de pasar el caso, aunque el cliente pida la garantía.

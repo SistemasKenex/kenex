@@ -869,6 +869,37 @@
   min-height: 0;
 }
 
+/* 0614: «Sin despacho» and «En preparación», oldest first, read down each column */
+.tv-stage-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(3px, 0.4vw, 6px) clamp(7px, 0.7vw, 10px);
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tv-stage-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 0.6vw, 10px);
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 clamp(6px, 0.6vw, 10px);
+  background: var(--tv-surface);
+  border: 1px solid var(--tv-border);
+  border-radius: 8px;
+}
+.tv-stage-row.late { background: var(--tv-red-bg); border-color: var(--tv-red-bd); }
+.tv-stage-pos { flex-shrink: 0; min-width: 2.2em; font-size: clamp(9px, 0.75vw, 13px); font-weight: 700; color: var(--tv-faint); }
+.tv-stage-main { flex: 1; min-width: 0; line-height: 1.2; }
+.tv-stage-ref { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.tv-stage-ref strong { font-size: clamp(12px, 1.1vw, 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-stage-agency { display: block; font-size: clamp(9px, 0.75vw, 13px); color: var(--tv-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-stage-row .tv-rail-age { font-size: clamp(11px, 1vw, 18px); }
+
 /* Almacen TV split: 3-column grid (~83.5%) + slim pending dispatch sidebar (~16.5%) */
 .tv-almacen-stage {
   display: grid;
@@ -1124,7 +1155,8 @@
   .tv-compact .tv-clock-date { font-size: 9.5px; }
   .tv-compact .tv-filter-bar { gap: 4px; flex-wrap: nowrap; overflow: hidden; }
   .tv-compact .tv-filter-group { gap: 4px; flex-wrap: nowrap; }
-  .tv-compact .tv-chip { padding: 2.5px 6px; font-size: 9.5px; gap: 3.5px; white-space: nowrap; }
+  .tv-compact .tv-chip { padding: 2.5px 5px; font-size: 9.5px; gap: 3px; white-space: nowrap; }
+  .tv-compact .tv-chip-dot { display: none; }
   .tv-compact .tv-chip .n { padding: 0 4.5px; font-size: 9px; }
   .tv-compact .tv-cards-3 { gap: 5px; }
   .tv-compact .tv-almacen-stage { grid-template-columns: minmax(0, 1fr) 156px; gap: 6px; }
@@ -1301,6 +1333,8 @@
   .tv-kpis-4, .tv-kpis-compact { grid-template-columns: 1fr; }
   .tv-almacen-split, .tv-almacen-stage { grid-template-columns: 1fr; }
   .tv-cards-grid, .tv-cards-3 { grid-template-columns: 1fr; grid-template-rows: auto; }
+  .tv-stage-list { display: flex; flex-direction: column; }
+  .tv-stage-row { padding-block: 5px; }
   .tv-table-wrap { overflow-x: auto; }
   .tv-table { min-width: 720px; }
 }

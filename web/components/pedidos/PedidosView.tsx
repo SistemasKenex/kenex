@@ -53,12 +53,12 @@ export const STAGE_LABEL: Record<OrderStage, string> = {
 const STAGE_HINT: Record<string, string> = {
   missing: 'Cashea lo vendió y todavía no hay pedido en Odoo',
   draft: 'Pedido en borrador en Odoo con Estado en WMS asignado, o confirmado que todavía no pasó al almacén (sin Estado en WMS ni despacho). Excluye cotizaciones vacías sin WMS, las que no tienen inventario («Yucas por confirmar») y las Yucas.',
-  confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 24 h (excluye «Entrega en Oficina», que pasa a Retiro en oficina; los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
-  preparing: 'En preparación en el WMS de Odoo con menos de 24 h (los de +24 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
+  confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 72 h (excluye «Entrega en Oficina», que pasa a Retiro en oficina; los de +72 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
+  preparing: 'En preparación en el WMS de Odoo con menos de 72 h (los de +72 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
   office_pickup: 'Retiro en oficina: pedidos de «Entrega en Oficina» ya listos en WMS (Listo para Despachar, con stock) esperando a que el cliente los retire (últimos 7 días). Los sombreados en aguamarina ya figuran como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
   yucas_draft: 'Yucas por confirmar: pedidos en borrador (últimos 7 días) que Odoo no puede cubrir con el inventario de (0114) ONLINE. Junto a la etapa se ve qué producto falta. Al confirmarlos en Odoo pasan a «Yucas (sin stock)».',
   yucas: 'Yucas de Ventas: pedidos ya confirmados (sin pasar al almacén, En preparación o Sin despacho; últimos 7 días) sin inventario reservado en (0114) ONLINE. Los que aún no se confirman van en «Yucas por confirmar».',
-  yucas_almacen: 'Yucas de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 24 horas (entre 24 h y 7 días) sin salir despachados. Excluye «Entrega en Oficina» listos en espera de retiro.',
+  yucas_almacen: 'Yucas de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 72 horas (entre 72 h y 7 días) sin salir despachados. Excluye «Entrega en Oficina» listos en espera de retiro.',
   shipped_today: 'Salieron hoy con guía',
   notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
   stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
@@ -68,7 +68,7 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
   pending: {
     title: 'Pedidos pendientes',
     origin: 'Odoo (almacén (0114) ONLINE), Cashea (app, web y link) y Shopify (tiendas Cubitt y Casio), sincronizados cada minuto.',
-    rule: 'Suma exacta de: Ventas (Falta en Odoo + Por confirmar + Yucas por confirmar + Yucas sin stock) + Almacén (En preparación + Sin despacho + Retiro en oficina + Yucas +24 h).',
+    rule: 'Suma exacta de: Ventas (Falta en Odoo + Por confirmar + Yucas por confirmar + Yucas sin stock) + Almacén (En preparación + Sin despacho + Retiro en oficina + Yucas +72 h).',
     note: 'Solo cuenta pedidos con menos de 7 días en su etapa actual; los más viejos se separan en «Más de 7 días».',
     align: 'left',
   },
@@ -101,31 +101,31 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
     align: 'left',
   },
   preparing: {
-    title: 'En preparación (≤ 24 h)',
+    title: 'En preparación (≤ 72 h)',
     origin: 'sale.order + campo «Estado en WMS» + stock.picking + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos confirmados con stock disponible en Recibido por bodega, Preparación, Revisión o Lista de empaque ingresados en las últimas 24 horas.',
-    note: 'Los que superan 24 horas pasan automáticamente a «Yucas (+24 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
+    rule: 'Pedidos confirmados con stock disponible en Recibido por bodega, Preparación, Revisión o Lista de empaque ingresados en las últimas 72 horas.',
+    note: 'Los que superan 72 horas pasan automáticamente a «Yucas (+72 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
     align: 'left',
   },
   confirmed: {
-    title: 'Sin despacho (≤ 24 h)',
+    title: 'Sin despacho (≤ 72 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» con menos de 24 horas sin salir despachados. Excluye «Entrega en Oficina» (van a Retiro en oficina). Los confirmados sin Estado en WMS ni despacho todavía no están en el almacén: van en «Por confirmar».',
-    note: 'Los que superan 24 horas pasan automáticamente a «Yucas (+24 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
+    rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» con menos de 72 horas sin salir despachados. Excluye «Entrega en Oficina» (van a Retiro en oficina). Los confirmados sin Estado en WMS ni despacho todavía no están en el almacén: van en «Por confirmar».',
+    note: 'Los que superan 72 horas pasan automáticamente a «Yucas (+72 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
     align: 'right',
   },
   office_pickup: {
     title: 'Retiro en oficina (en espera)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch (agencia «Entrega en Oficina») cruzado con Cashea.',
     rule: 'Pedidos de «Entrega en Oficina» con stock disponible y en «Listo para Despachar» (últimos 7 días): el pedido ya está listo y solo espera que el cliente lo retire.',
-    note: 'No cuentan como «Yucas (+24 h)». Los sombreados en aguamarina ya aparecen como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
+    note: 'No cuentan como «Yucas (+72 h)». Los sombreados en aguamarina ya aparecen como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
     align: 'right',
   },
   yucas_almacen: {
-    title: 'Yucas · Almacén (+24 h)',
+    title: 'Yucas · Almacén (+72 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
-    rule: 'Pedidos con stock disponible en «En preparación» o «Sin despacho» que ya superaron 24 horas (entre 24 h y 7 días) sin salir con despacho. Excluye «Entrega en Oficina» ya listos en espera de retiro.',
-    note: 'Responsable: Almacén. Se separan automáticamente de En preparación y Sin despacho al cumplir 1 día para revisarlos y destrabarlos rápido.',
+    rule: 'Pedidos con stock disponible en «En preparación» o «Sin despacho» que ya superaron 72 horas (entre 72 h y 7 días) sin salir con despacho. Excluye «Entrega en Oficina» ya listos en espera de retiro.',
+    note: 'Responsable: Almacén. Se separan automáticamente de En preparación y Sin despacho al cumplir 3 días para revisarlos y destrabarlos rápido.',
     align: 'right',
   },
   shipped_today: {
@@ -172,7 +172,7 @@ const TABS: { key: OrderStageFilter; label: string }[] = [
   { key: 'preparing', label: STAGE_LABEL.preparing },
   { key: 'confirmed', label: STAGE_LABEL.confirmed },
   { key: 'office_pickup', label: 'Retiro en oficina' },
-  { key: 'yucas_almacen', label: 'Yucas (+24 h)' },
+  { key: 'yucas_almacen', label: 'Yucas (+72 h)' },
   { key: 'shipped_today', label: 'Listos hoy' },
   { key: 'shipped', label: 'Enviados' },
   { key: 'notified', label: 'Con aviso MRW' },
@@ -408,7 +408,7 @@ export function PedidosView() {
           <span className={`oq-sub ${late ? 'bad' : ''}`}>{late ? `${fmt(late)} con más de 48 h` : 'Ninguno con más de 48 h'}</span>
           {counts.get('stale')?.n ? <span className="oq-sub">Últimos 7 días · {fmt(counts.get('stale')!.n)} más viejos aparte</span> : null}
         </div>
-        {/* 15-dic (Gabriel): Ventas = Falta en Odoo + Por confirmar + Yucas por confirmar (0606) + Yucas (sin stock); Almacén = En preparación + Sin despacho + Yucas (+24 h) + Listos hoy */}
+        {/* 15-dic (Gabriel): Ventas = Falta en Odoo + Por confirmar + Yucas por confirmar (0606) + Yucas (sin stock); Almacén = En preparación + Sin despacho + Yucas (+72 h) + Listos hoy */}
         {(
           [
             ['ventas', 'Ventas', ['missing', 'draft']],
@@ -438,7 +438,7 @@ export function PedidosView() {
                     </span>
                     <span className="v">{fmt(c?.n ?? 0)}</span>
                     <span className={`oq-sub ${c?.n ? ageClass(age) : ''}`}>{c?.n ? `El más antiguo: ${waitTxt(age)}` : '—'}</span>
-                    {isFreshWh ? <span className="oq-sub oq-24h">Menos de 24 h</span> : null}
+                    {isFreshWh ? <span className="oq-sub oq-24h">Menos de 72 h</span> : null}
                   </div>
                 );
               })}
@@ -504,19 +504,15 @@ export function PedidosView() {
                     aria-pressed={stage === 'yucas_almacen'}
                   >
                     <span className="oq-kpi-h">
-                      <span className="k">Yucas (+24 h)</span>
+                      <span className="k">Yucas (+72 h)</span>
                       <KpiInfo id="yucas_almacen" openId={infoCard} setOpenId={setInfoCard} />
                     </span>
                     <span className={`v ${yucasAlmCount?.n ? 'bad' : ''}`}>{fmt(yucasAlmCount?.n ?? 0)}</span>
                     <span className={`oq-sub ${yucasAlmCount?.n ? ageClass(yucasAlmAge) : ''}`}>
                       {yucasAlmCount?.n ? `El más antiguo: ${waitTxt(yucasAlmAge)}` : 'Sin atrasados'}
                     </span>
-                    <span className={`oq-sub ${yucasAlmCount?.over_48h ? 'bad' : ''}`}>
-                      {yucasAlmCount?.over_48h
-                        ? `${fmt(yucasAlmCount.over_48h)} con más de 48 h`
-                        : yucasAlmCount?.n
-                          ? 'Entre 24 h y 48 h'
-                          : 'Todo en menos de 24 h'}
+                    <span className={`oq-sub ${yucasAlmCount?.n ? 'bad' : ''}`}>
+                      {yucasAlmCount?.n ? 'Más de 72 h sin salir' : 'Todo en menos de 72 h'}
                     </span>
                   </div>
                   <div

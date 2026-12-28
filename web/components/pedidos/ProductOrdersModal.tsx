@@ -125,7 +125,7 @@ export function ProductOrdersModal({
                   {rows.map((r) => {
                     const ref = r.client_ref ?? r.odoo_name ?? (r.cashea_order_id ? `Cashea ${r.cashea_order_id}` : r.key);
                     const age = minutesSince(r.stage_since, now);
-                    const over24h = (r.stage === 'preparing' || r.stage === 'confirmed') && age >= 1440 && !r.stock_blocked;
+                    const over72h = (r.stage === 'preparing' || r.stage === 'confirmed') && age >= 4320 && !r.stock_blocked;
                     return (
                       <tr
                         key={r.key}
@@ -152,7 +152,7 @@ export function ProductOrdersModal({
                             </span>
                             {r.stock_blocked ? <span className="pill bad">Yuca · sin stock</span> : null}
                             {isDraftYuca(r) ? <span className="pill bad">{r.stock_avail}</span> : null}
-                            {over24h ? <span className="pill warn">Yuca +24 h</span> : null}
+                            {over72h ? <span className="pill warn">Yuca +72 h</span> : null}
                           </div>
                         </td>
                         <td className="tnum" style={{ textAlign: 'right' }}>
