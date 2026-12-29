@@ -11,7 +11,7 @@ import {
   fetchContactPrivate,
   maskDoc,
   normalizeDoc,
-  normalizeVePhone,
+  normalizePhone,
   requestContactMerge,
   searchCatalogTitles,
   updateContact,
@@ -189,8 +189,8 @@ export function ContactCard({ conv, contact, loading, onSaved, onCanEdit, onDele
     setConflict(null);
     setEdit(true);
   };
-  const phoneCheck = d ? normalizeVePhone(d.phone) : null;
-  const docCheck = d ? normalizeDoc(d.doc) : null;
+  const phoneCheck = d ? normalizePhone(d.phone, conv.country) : null;
+  const docCheck = d ? normalizeDoc(d.doc, conv.country) : null;
   const emailBad = d && d.email.trim() && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.email.trim()) ? 'Correo inválido' : null;
   const invalid = !!(phoneCheck?.error || docCheck?.error || emailBad);
 
@@ -331,14 +331,14 @@ export function ContactCard({ conv, contact, loading, onSaved, onCanEdit, onDele
           <Field label="Nombre" htmlFor="ce-name">
             <input id="ce-name" value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} maxLength={120} autoComplete="off" />
           </Field>
-          <Field label="Teléfono" htmlFor="ce-phone" error={phoneCheck?.error} hint={phoneCheck?.e164 && phoneCheck.e164 !== d.phone ? `Se guarda como ${phoneCheck.e164}` : 'Ej.: 0414-1234567'}>
+          <Field label="Teléfono" htmlFor="ce-phone" error={phoneCheck?.error} hint={phoneCheck?.e164 && phoneCheck.e164 !== d.phone ? `Se guarda como ${phoneCheck.e164}` : conv.country === 'PA' ? 'Ej.: 6123-4567' : 'Ej.: 0414-1234567'}>
             <input id="ce-phone" value={d.phone} onChange={(e) => setD({ ...d, phone: e.target.value })} inputMode="tel" maxLength={24} />
           </Field>
           <Field label="Correo" htmlFor="ce-email" error={emailBad}>
             <input id="ce-email" type="email" value={d.email} onChange={(e) => setD({ ...d, email: e.target.value })} maxLength={160} />
           </Field>
-          <Field label="Cédula o RIF" htmlFor="ce-doc" error={docCheck?.error} hint="Se muestra completa solo a quien puede editar; al resto, los últimos 4 dígitos.">
-            <input id="ce-doc" value={d.doc} onChange={(e) => setD({ ...d, doc: e.target.value })} maxLength={14} placeholder="V12345678" />
+          <Field label={conv.country === 'PA' ? 'Cédula, RUC o pasaporte' : 'Cédula o RIF'} htmlFor="ce-doc" error={docCheck?.error} hint="Se muestra completa solo a quien puede editar; al resto, los últimos 4 dígitos.">
+            <input id="ce-doc" value={d.doc} onChange={(e) => setD({ ...d, doc: e.target.value })} maxLength={20} placeholder={conv.country === 'PA' ? '8-123-4567' : 'V12345678'} />
           </Field>
           <fieldset className="fld cf">
             <legend>Tipo</legend>
@@ -360,7 +360,7 @@ export function ContactCard({ conv, contact, loading, onSaved, onCanEdit, onDele
             <Field label="Ciudad" htmlFor="ce-city">
               <input id="ce-city" value={d.city} onChange={(e) => setD({ ...d, city: e.target.value })} maxLength={80} />
             </Field>
-            <Field label="Estado" htmlFor="ce-state">
+            <Field label={conv.country === 'PA' ? 'Provincia' : 'Estado'} htmlFor="ce-state">
               {conv.country === 'VE' ? (
                 <select id="ce-state" className="sel" value={d.state} onChange={(e) => setD({ ...d, state: e.target.value })}>
                   <option value="">—</option>

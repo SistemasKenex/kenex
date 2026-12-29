@@ -10,6 +10,12 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 28-dic: sección de Panamá abierta (0616) · APLICADA el 28-dic · WhatsApp SIN conectar
+
+- **Plan, módulos y lo que falta:** `docs/PANAMA.md`. Conexión: `scripts/conectar_wa_panama.py` (bloqueada hasta que «Kenex OS Sync» tenga permiso sobre las dos cuentas).
+- **0616:** embudos, colas, horario, etiquetas y dos bandejas `pending_setup` con Nova apagada; teléfonos +507 y documento de Panamá en la ficha. Venezuela no cambia.
+- **Prueba:** `scripts/sql_test.sh supabase/tests/0616_panama_seccion_test.sql` y `web/tests/unit/panama.test.ts`.
+
 ### 28-dic: los avisos de cancelación se cierran solos a las 24 h (0615) · APLICADA el 28-dic
 
 - **Pedido (Gabriel):** cerrar solos los avisos «cancelado en Odoo — parar despacho» que almacén no cierra (caso S82492) y limpiar el atraso desde el 15-dic.

@@ -87,25 +87,34 @@ export async function searchCatalogTitles(country: string, brand: string | null,
 }
 
 /** Client-side mirror of update_contact's checks (the server is authoritative). */
-export function normalizeVePhone(raw: string): { e164: string | null; error: string | null } {
+export function normalizePhone(raw: string, country: string): { e164: string | null; error: string | null } {
   const t = raw.trim();
   if (!t) return { e164: null, error: null };
   let d = t.replace(/\D/g, '');
   if (t.startsWith('+')) {
     /* already international */
   } else if (d.startsWith('00')) d = d.slice(2);
+  else if (country === 'PA') d = /^\d{7,8}$/.test(d) ? '507' + d : d;
   else if (d.startsWith('0') && d.length === 11) d = '58' + d.slice(1);
   else if (d.length === 10 && d.startsWith('4')) d = '58' + d;
   const e = '+' + d;
+  if (country === 'PA' && e.startsWith('+507') && !/^\+507\d{7,8}$/.test(e)) return { e164: e, error: 'Teléfono de Panamá inválido: usa 6123-4567 o +507 6123-4567' };
   if (e.startsWith('+58') && !/^\+58(4(12|14|16|22|24|26)\d{7}|2\d{9})$/.test(e)) return { e164: e, error: 'Teléfono venezolano inválido: usa 0414-1234567 o +58 414 1234567' };
   if (!/^\+[1-9]\d{7,14}$/.test(e)) return { e164: e, error: 'Teléfono inválido' };
   return { e164: e, error: null };
 }
-export function normalizeDoc(raw: string): { doc: string | null; error: string | null } {
+export function normalizeDoc(raw: string, country: string): { doc: string | null; error: string | null } {
+  if (country === 'PA') {
+    const p = raw.replace(/\s/g, '').toUpperCase();
+    if (!p) return { doc: null, error: null };
+    return { doc: p, error: /^[A-Z0-9][A-Z0-9-]{3,19}$/.test(p) ? null : 'Documento inválido: cédula (8-123-4567), RUC o pasaporte' };
+  }
   const d = raw.replace(/[\s.-]/g, '').toUpperCase();
   if (!d) return { doc: null, error: null };
   return /^[VEJPG]?\d{5,10}$/.test(d) ? { doc: d, error: null } : { doc: d, error: 'Cédula/RIF inválido: V12345678, E12345678 o solo números' };
 }
+/** Example shown in the phone fields of each country. */
+export const phoneExample = (country: string) => (country === 'PA' ? '+507 6123-4567' : '+58 412 1234567');
 export const maskDoc = (last4: string | null | undefined) => (last4 ? `•••• ${last4}` : '—');
 
 export const VE_STATES = [

@@ -9,6 +9,7 @@ import { BrandTag, Empty, ErrorState, Modal, SkeletonRows, useToast } from '../u
 import { VarsForm, WaPreview, previewOf } from './PlantillasView';
 import { useSession } from '@/lib/session';
 import { useAsync } from '@/lib/hooks';
+import { normalizePhone } from '@/lib/data/contacts';
 import {
   AUTO_SKIP,
   NOTICE_SKIP,
@@ -538,8 +539,8 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
         .split(/[\n,;]+/)
         .map((x) => x.replace(/[^\d+]/g, ''))
         .filter((x) => x.length >= 8)
-        .map((x) => (x.startsWith('+') ? x : x.startsWith('58') ? `+${x}` : x.startsWith('0') ? `+58${x.slice(1)}` : `+${x}`)),
-    [phonesText],
+        .map((x) => normalizePhone(x, s.country).e164 ?? x),
+    [phonesText, s.country],
   );
   const def: AudienceDef = useList ? { phones, brand_only: true } : { ...aud, phones: [], last_contact_days: aud.last_contact_days || null };
 
@@ -727,8 +728,8 @@ function CampaignWizard({ campaign, onClose, onSaved }: { campaign: Campaign | n
             </div>
             {useList ? (
               <div className="fld">
-                <label htmlFor="cw-ph">Números (uno por línea, con o sin +58)</label>
-                <textarea id="cw-ph" rows={10} value={phonesText} onChange={(e) => setPhonesText(e.target.value)} placeholder={'+584121234567\n04241234567'} />
+                <label htmlFor="cw-ph">Números (uno por línea, con o sin {s.country === 'PA' ? '+507' : '+58'})</label>
+                <textarea id="cw-ph" rows={10} value={phonesText} onChange={(e) => setPhonesText(e.target.value)} placeholder={s.country === 'PA' ? '+50761234567\n6123-4567' : '+584121234567\n04241234567'} />
                 <div className="hint">
                   {fmt(phones.length)} números válidos. Al pegar una lista declaras que esas personas aceptaron recibir promociones de {account?.name ?? 'la marca'}. Se
                   respetan igual las bajas.

@@ -48,6 +48,14 @@ export const ROUTES: RouteDef[] = [
   { key: 'configuracion', href: '/configuracion', label: 'Configuración', title: 'Configuración', crumb: 'Administración', icon: 'settings', section: 'admin', module: 'configuracion' },
 ];
 
+/** Screens fed by Odoo or Shopify, and the countries connected to them (0616: Panama opened before its Odoo). */
+const NEEDS: Partial<Record<RouteKey, 'Odoo' | 'Shopify'>> = { pedidos: 'Odoo', 'analitica-almacen': 'Odoo', catalogo: 'Shopify' };
+const COMMERCE_COUNTRIES = ['VE'];
+/** The system this screen still misses in that country, or null when it works. */
+export function missingSource(key: RouteKey, country: string): 'Odoo' | 'Shopify' | null {
+  return COMMERCE_COUNTRIES.includes(country) ? null : (NEEDS[key] ?? null);
+}
+
 export function routeFor(pathname: string): RouteDef | undefined {
   return ROUTES.find((r) => pathname === r.href || pathname.startsWith(r.href + '/'));
 }

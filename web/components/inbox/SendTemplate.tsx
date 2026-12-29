@@ -10,6 +10,7 @@ import { FooterNote, Modal, useToast } from '../ui';
 import { VarsForm, WaPreview, previewOf, sendVars } from '../admin/PlantillasView';
 import { useAsync } from '@/lib/hooks';
 import { CATEGORY_LABEL, defaultVars, fetchContactTemplateVars, fetchTemplates, missingVars, sendTemplateInConversation, type WaTemplate } from '@/lib/data/campaigns';
+import { phoneExample } from '@/lib/data/contacts';
 import { errMsg, norm } from '@/lib/format';
 import type { ConversationListItem } from '@/lib/types';
 
@@ -130,7 +131,7 @@ export function SendTemplateModal({
       <TemplateChooser c={c}>
         <div className="fld" style={{ marginTop: 10 }}>
           <label htmlFor="st-ph">Se enviará por WhatsApp al</label>
-          <input id="st-ph" className="inp" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={hiddenNumber ? 'Cliente sin número visible' : '+58 412 1234567'} inputMode="tel" />
+          <input id="st-ph" className="inp" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={hiddenNumber ? 'Cliente sin número visible' : phoneExample(conv.country)} inputMode="tel" />
           <div className="hint">
             {!phoneOk
               ? 'Escribe el número con código de país.'

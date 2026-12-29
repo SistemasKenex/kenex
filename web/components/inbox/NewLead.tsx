@@ -12,6 +12,7 @@ import { useBrandTemplates } from './SendTemplate';
 import { useSession } from '@/lib/session';
 import { BRAND_LABEL, VERTICAL_LABEL } from '@/lib/labels';
 import { CATEGORY_LABEL, defaultVars, missingVars, sendTemplateNewLead, type WaTemplate } from '@/lib/data/campaigns';
+import { normalizePhone, phoneExample } from '@/lib/data/contacts';
 import { errMsg, norm } from '@/lib/format';
 import { VERTICALS, type Vertical } from '@/lib/types';
 
@@ -23,13 +24,7 @@ export interface NewLeadPreset {
   order?: { ref: string; odoo_order_id: number | null } | null;
 }
 
-const fmtPhone = (p: string | null | undefined) => {
-  const d = String(p ?? '').replace(/\D/g, '');
-  if (!d) return '';
-  if (/^0\d{10}$/.test(d)) return `+58${d.slice(1)}`;
-  if (/^4\d{9}$/.test(d)) return `+58${d}`;
-  return `+${d}`;
-};
+const fmtPhone = (p: string | null | undefined, country: string) => normalizePhone(String(p ?? ''), country).e164 ?? '';
 
 export function NewLeadModal({ preset, onClose }: { preset?: NewLeadPreset; onClose: () => void }) {
   const s = useSession();
@@ -38,7 +33,7 @@ export function NewLeadModal({ preset, onClose }: { preset?: NewLeadPreset; onCl
   const brands = s.allowedBrands ?? Object.keys(BRAND_LABEL);
   const [brand, setBrand] = useState<string>(preset?.brand ?? (s.brand !== 'all' ? s.brand : brands.length === 1 ? brands[0] : ''));
   const [name, setName] = useState(preset?.name ?? '');
-  const [phone, setPhone] = useState(fmtPhone(preset?.phone));
+  const [phone, setPhone] = useState(fmtPhone(preset?.phone, s.country));
   const [vertical, setVertical] = useState<Vertical>(preset?.vertical ?? 'ventas');
   const { tpls: all, loading } = useBrandTemplates({ country: s.country, brand: brand || null }, !!brand);
   const [q, setQ] = useState('');
@@ -50,7 +45,7 @@ export function NewLeadModal({ preset, onClose }: { preset?: NewLeadPreset; onCl
   const vars = t ? (edited[t.id] ?? defaultVars(t, name)) : {};
   const setVars = (v: Record<string, string>) => t && setEdited((e) => ({ ...e, [t.id]: v }));
   const missing = t ? missingVars(t, vars) : [];
-  const digits = phone.replace(/\D/g, '');
+  const digits = fmtPhone(phone, s.country).replace(/\D/g, '');
   const phoneOk = digits.length >= 10 && digits.length <= 15;
   const blocker = !brand
     ? 'Elige la marca'
@@ -71,7 +66,7 @@ export function NewLeadModal({ preset, onClose }: { preset?: NewLeadPreset; onCl
     if (!t || !ready) return;
     setBusy(true);
     try {
-      const r = await sendTemplateNewLead({ id: t.id, phone, name: name.trim(), vertical, variables: sendVars(vars), order: preset?.order ?? null });
+      const r = await sendTemplateNewLead({ id: t.id, phone: `+${digits}`, name: name.trim(), vertical, variables: sendVars(vars), order: preset?.order ?? null });
       toast(
         r.created
           ? 'Lead creado y plantilla enviada'
@@ -98,7 +93,7 @@ export function NewLeadModal({ preset, onClose }: { preset?: NewLeadPreset; onCl
           </div>
           <div className="fld" style={{ marginTop: 8 }}>
             <label htmlFor="nl-ph">Teléfono (WhatsApp)</label>
-            <input id="nl-ph" className="inp" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+58 412 1234567" inputMode="tel" />
+            <input id="nl-ph" className="inp" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={phoneExample(s.country)} inputMode="tel" />
             {phone && !phoneOk ? <div className="hint">Escribe el número con código de país.</div> : null}
           </div>
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>

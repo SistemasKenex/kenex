@@ -15,7 +15,7 @@ import { TeamPopups } from './TeamPopups';
 import { Asistente } from './Asistente';
 import { TutorialButton } from './Tutorial';
 import { SessionProvider, useSession, type BrandFilter } from '@/lib/session';
-import { NAV_SECTIONS, ROUTES, canAccess, firstRoute, routeFor, type RouteKey } from '@/lib/nav';
+import { NAV_SECTIONS, ROUTES, canAccess, firstRoute, missingSource, routeFor, type RouteKey } from '@/lib/nav';
 import { ROLE_LABEL } from '@/lib/labels';
 import { useNavPref } from '@/lib/sidePanelPref';
 import { useMediaQuery } from '@/lib/hooks';
@@ -106,6 +106,20 @@ function ShellInner({ children }: { children: ReactNode }) {
               Ir a {home.label}
             </Link>
           ) : null}
+        </div>
+      </div>
+    );
+
+  const missing = route && s.status === 'ready' && s.role ? missingSource(route.key, s.country) : null;
+  if (missing && route && s.perms && canAccess(s.can, route.key))
+    body = (
+      <div className="page">
+        <div className="card pad noacc">
+          <Icon name="db" size="lg" />
+          <h2>
+            {route.title}: falta conectar el {missing} de {s.countries.find((c) => c.code === s.country)?.name ?? s.country}
+          </h2>
+          <p>Esta pantalla se llena con los datos de {missing}. Mientras tanto, el Inbox, las Etapas y las Plantillas de este país funcionan normalmente.</p>
         </div>
       </div>
     );
