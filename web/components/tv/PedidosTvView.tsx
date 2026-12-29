@@ -12,8 +12,8 @@ type SalesBucket = 'missing' | 'draft' | 'yucas_draft' | 'yucas';
 const BUCKETS: { key: SalesBucket; label: string; tone: 'red' | 'amber' | 'purple' }[] = [
   { key: 'missing', label: 'Falta en Odoo', tone: 'red' },
   { key: 'draft', label: 'Por confirmar', tone: 'amber' },
-  { key: 'yucas_draft', label: 'Yucas por confirmar', tone: 'purple' },
-  { key: 'yucas', label: 'Yucas (sin stock)', tone: 'purple' },
+  { key: 'yucas_draft', label: 'Atascados por confirmar', tone: 'purple' },
+  { key: 'yucas', label: 'Atascados (sin stock)', tone: 'purple' },
 ];
 
 const STAGE_TONE: Record<OrderStage, string> = {
@@ -175,7 +175,7 @@ export function PedidosTvView() {
             <h1>
               Pedidos · Ventas
               <span className="tv-tag-country">{country}</span>
-              <span className="tv-total-pill tv-tnum" title="Total pendientes Ventas (Falta en Odoo + Por confirmar + Yucas por confirmar + Yucas)">
+              <span className="tv-total-pill tv-tnum" title="Total pendientes Ventas (Falta en Odoo + Por confirmar + Atascados por confirmar + Atascados)">
                 Total: {fmt(salesTotal)}
               </span>
               {brand ? <span className={`tv-brand-chip ${brand}`}>{brandLabel(brand)}</span> : null}
@@ -184,7 +184,7 @@ export function PedidosTvView() {
               <span>
                 {lockedBucket
                   ? `Fijado en ${BUCKETS.find((b) => b.key === lockedBucket)?.label} (clic de nuevo para rotar los filtros)`
-                  : 'Rotación automática: Falta en Odoo → Por confirmar → Yucas por confirmar → Yucas · Odoo, Cashea y Shopify cada 1 min'}
+                  : 'Rotación automática: Falta en Odoo → Por confirmar → Atascados por confirmar → Atascados · Odoo, Cashea y Shopify cada 1 min'}
               </span>
               {err ? <span style={{ color: 'var(--tv-red)', fontWeight: 700 }}>· {err}</span> : null}
             </div>
@@ -274,7 +274,7 @@ export function PedidosTvView() {
           onClick={() => toggleBucketLock('yucas_draft')}
         >
           <div className="tv-kpi-sm-left">
-            <span className="tv-kpi-sm-label">Yucas por confirmar</span>
+            <span className="tv-kpi-sm-label">Atascados por confirmar</span>
             <span className={`tv-kpi-sm-sub ${yucasDraft?.over_48h ? 'warn' : ''}`}>
               {yucasDraft?.oldest ? `Sin inventario · más viejo: ${waitTxt(minutesSince(yucasDraft.oldest, clock.now))}` : 'Sin faltantes'}
             </span>
@@ -288,7 +288,7 @@ export function PedidosTvView() {
           onClick={() => toggleBucketLock('yucas')}
         >
           <div className="tv-kpi-sm-left">
-            <span className="tv-kpi-sm-label">Yucas (sin stock)</span>
+            <span className="tv-kpi-sm-label">Atascados (sin stock)</span>
             <span className={`tv-kpi-sm-sub ${yucas?.over_48h ? 'bad' : ''}`}>
               {yucas?.oldest ? `Más viejo: ${waitTxt(minutesSince(yucas.oldest, clock.now))}` : 'Sin bloqueados'}
             </span>
@@ -324,7 +324,7 @@ export function PedidosTvView() {
                           <div className="tv-order-cell">
                             <span>{orderCode(r)}</span>
                             {r.urgent ? <span className="tv-pill tone-red" style={{ fontSize: 9.5, padding: '1px 6px' }}>URGENTE</span> : null}
-                            {r.stock_blocked ? <span className="tv-pill tone-purple" style={{ fontSize: 9.5, padding: '1px 6px' }}>YUCA</span> : null}
+                            {r.stock_blocked ? <span className="tv-pill tone-purple" style={{ fontSize: 9.5, padding: '1px 6px' }}>ATASCADO</span> : null}
                             {r.client_ref && r.odoo_name && r.client_ref !== r.odoo_name ? (
                               <span style={{ fontSize: '0.78em', fontWeight: 500, color: 'var(--tv-muted)' }}>{r.odoo_name}</span>
                             ) : null}
@@ -339,7 +339,7 @@ export function PedidosTvView() {
                         </td>
                         <td>
                           <span className={`tv-pill ${r.stock_blocked ? 'tone-purple' : STAGE_TONE[r.stage]}`}>
-                            {r.stock_blocked ? `Yuca · ${STAGE_LABEL[r.stage]}` : STAGE_LABEL[r.stage]}
+                            {r.stock_blocked ? `Atascado · ${STAGE_LABEL[r.stage]}` : STAGE_LABEL[r.stage]}
                           </span>
                           {isDraftYuca(r) ? <span className="tv-pill tone-purple" style={{ marginLeft: 6 }}>{r.stock_avail}</span> : null}
                         </td>

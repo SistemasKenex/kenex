@@ -193,13 +193,13 @@ export function ConexionesView({ tabs }: { tabs?: ReactNode } = {}) {
                     <Icon name="grid" size="sm" />
                     <div>
                       <b>Inventario Odoo (0114 ONLINE)</b>
-                      <div className="faint">Stock de productos en pedidos y disponibilidad (Yucas), cada minuto · solo lectura (no escribe en Shopify)</div>
+                      <div className="faint">Stock de productos en pedidos y disponibilidad (pedidos atascados), cada minuto · solo lectura (no escribe en Shopify)</div>
                     </div>
                   </div>
                   <span className={`pill ${isStale ? 'warn' : 'ok'}`}>{isStale ? 'Atrasado' : 'Al día'}</span>
                   <span className="faint cx-meta">
                     Actualizado {ago(lastSync, now)} · {fmt(ps.products)} productos · {fmt(ps.online_available)} disponibles ONLINE · {fmt(ps.online_zero)} en cero ONLINE
-                    {ps.yucas_orders ? ` · ${fmt(ps.yucas_orders)} pedidos Yucas` : ''}
+                    {ps.yucas_orders ? ` · ${fmt(ps.yucas_orders)} pedidos atascados` : ''}
                   </span>
                 </div>
               );

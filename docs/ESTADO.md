@@ -10,6 +10,11 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 29-dic: «Yucas» pasa a llamarse «Atascados» en pantalla (0617) · APLICADA el 29-dic
+
+- **Pedido (Gabriel):** cambiar la palabra en Pedidos. Se cambió también en la TV, el Excel, Analítica de almacén y Conexiones, para no tener dos nombres para lo mismo.
+- **Solo cambia el texto.** Las reglas y los nombres internos (`order_is_yuca`, `yucas_draft`, `yucas_almacen`) siguen igual. En las notas anteriores de este archivo, «Yucas» = «Atascados».
+
 ### 28-dic: sección de Panamá abierta (0616) · APLICADA el 28-dic · WhatsApp SIN conectar
 
 - **Plan, módulos y lo que falta:** `docs/PANAMA.md`. Conexión: `scripts/conectar_wa_panama.py` (bloqueada hasta que «Kenex OS Sync» tenga permiso sobre las dos cuentas).

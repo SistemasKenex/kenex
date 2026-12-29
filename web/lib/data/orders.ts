@@ -54,7 +54,7 @@ export interface OrderQueueRow {
   notice_guide: string | null;
   notice_conversation_id: string | null;
   notice_replied: boolean | null;
-  /** 0533: true when open Odoo delivery has products without reserved stock in (0114) ONLINE («Yucas») */
+  /** 0533: true when open Odoo delivery has products without reserved stock in (0114) ONLINE («Atascados») */
   stock_blocked: boolean;
   stock_avail: string | null;
   /** 0550: the search matched these products of the order («VIVA 2 · Rose Gold ×1, …»); null otherwise */

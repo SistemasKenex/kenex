@@ -150,9 +150,9 @@ export function ProductOrdersModal({
                             <span className={`pill ${r.stock_blocked ? 'bad' : STAGE_PILL[r.stage]}`}>
                               {STAGE_LABEL[r.stage]}
                             </span>
-                            {r.stock_blocked ? <span className="pill bad">Yuca · sin stock</span> : null}
+                            {r.stock_blocked ? <span className="pill bad">Atascado · sin stock</span> : null}
                             {isDraftYuca(r) ? <span className="pill bad">{r.stock_avail}</span> : null}
-                            {over72h ? <span className="pill warn">Yuca +72 h</span> : null}
+                            {over72h ? <span className="pill warn">Atascado +72 h</span> : null}
                           </div>
                         </td>
                         <td className="tnum" style={{ textAlign: 'right' }}>

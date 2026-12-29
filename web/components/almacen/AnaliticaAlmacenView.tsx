@@ -54,7 +54,7 @@ export function AnaliticaAlmacenView() {
           ['OTIF (Pedidos Perfectos)', k.otif_pct != null ? `${k.otif_pct}%` : '—', 'En meta ≤ 2 d y sin devolución'],
           ['Fill Rate inventario ONLINE', `${k.fill_rate_pct}%`, `Quiebre actual: ${k.stockout_pct}% (${k.stockout_units} pzas en ${k.stockout_products} SKUs)`],
           ['Tasa de devolución / error', `${k.error_rate_pct}%`, `Devueltos en período: ${k.returned}`],
-          ['Cola actual en Almacén (7 d)', k.backlog_open, `Últimas 24 h: ${k.backlog_24h} · > 48 h: ${k.backlog_over_48h} · Yucas: ${k.yucas_open}`],
+          ['Cola actual en Almacén (7 d)', k.backlog_open, `Últimas 24 h: ${k.backlog_24h} · > 48 h: ${k.backlog_over_48h} · Atascados: ${k.yucas_open}`],
           ['Entregas locales (oficina)', k.local_pickups_delivered, `Por entregar: ${k.local_pickups_pending} · Falta Odoo: ${k.local_pickups_pending_odoo}`],
           ['Solicitudes de almacén', k.wh_requests_total, `Ejecutadas: ${k.wh_requests_executed} · Abiertas: ${k.wh_requests_open}`],
         ],
@@ -71,7 +71,7 @@ export function AnaliticaAlmacenView() {
         name: 'Por Canal',
         widths: [22, 14, 12, 16, 18, 14, 12],
         rows: [
-          ['Canal ONLINE', 'Despachos', '% Total', 'Días promedio', '% Meta ≤ 2 días', 'Pendientes', 'Yucas'],
+          ['Canal ONLINE', 'Despachos', '% Total', 'Días promedio', '% Meta ≤ 2 días', 'Pendientes', 'Atascados'],
           ...d.by_channel.map((c) => [CHANNEL_LABEL[c.channel] ?? c.channel, c.dispatched, `${c.pct}%`, c.avg_days, c.in_2d_pct != null ? `${c.in_2d_pct}%` : '—', c.pending, c.yucas]),
         ],
       },
@@ -186,7 +186,7 @@ function DashboardBody({ d }: { d: WarehouseAnalytics }) {
           <span className="wa-kpi-k">Cola actual Almacén</span>
           <strong className="wa-kpi-v tnum">{fmt(k.backlog_open)}</strong>
           <span className="wa-kpi-sub">
-            {fmt(k.yucas_open)} Yucas · {fmt(k.backlog_over_48h)} con &gt; 48 h
+            {fmt(k.yucas_open)} atascados · {fmt(k.backlog_over_48h)} con &gt; 48 h
           </span>
         </div>
       </div>
@@ -335,7 +335,7 @@ function DashboardBody({ d }: { d: WarehouseAnalytics }) {
           <div className="wa-panel-h">
             <div>
               <h3>Cumplimiento por canal ONLINE y marca</h3>
-              <p className="faint">Despachados en período, tiempo promedio, cola activa y Yucas por canal.</p>
+              <p className="faint">Despachados en período, tiempo promedio, cola activa y pedidos atascados por canal.</p>
             </div>
           </div>
           <div className="tbl-wrap">
@@ -347,7 +347,7 @@ function DashboardBody({ d }: { d: WarehouseAnalytics }) {
                   <th className="r">Días prom.</th>
                   <th className="r">Meta ≤ 2 d</th>
                   <th className="r">Pend.</th>
-                  <th className="r">Yucas</th>
+                  <th className="r">Atascados</th>
                 </tr>
               </thead>
               <tbody>
@@ -392,7 +392,7 @@ function DashboardBody({ d }: { d: WarehouseAnalytics }) {
                       <span>
                         <b>{fmt(b.pending)}</b> pend.
                       </span>
-                      {b.yucas ? <span className="bad">{fmt(b.yucas)} yucas</span> : null}
+                      {b.yucas ? <span className="bad">{fmt(b.yucas)} atascados</span> : null}
                     </div>
                   </div>
                 ))}

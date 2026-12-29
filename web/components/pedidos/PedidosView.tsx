@@ -52,13 +52,13 @@ export const STAGE_LABEL: Record<OrderStage, string> = {
 };
 const STAGE_HINT: Record<string, string> = {
   missing: 'Cashea lo vendió y todavía no hay pedido en Odoo',
-  draft: 'Pedido en borrador en Odoo con Estado en WMS asignado, o confirmado que todavía no pasó al almacén (sin Estado en WMS ni despacho). Excluye cotizaciones vacías sin WMS, las que no tienen inventario («Yucas por confirmar») y las Yucas.',
-  confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 72 h (excluye «Entrega en Oficina», que pasa a Retiro en oficina; los de +72 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
-  preparing: 'En preparación en el WMS de Odoo con menos de 72 h (los de +72 h pasan a Yucas de Almacén; los sin stock a Yucas de Ventas).',
+  draft: 'Pedido en borrador en Odoo con Estado en WMS asignado, o confirmado que todavía no pasó al almacén (sin Estado en WMS ni despacho). Excluye cotizaciones vacías sin WMS, las que no tienen inventario («Atascados por confirmar») y los Atascados.',
+  confirmed: 'Embalado y listo para despachar en el WMS de Odoo con menos de 72 h (excluye «Entrega en Oficina», que pasa a Retiro en oficina; los de +72 h pasan a Atascados de Almacén; los sin stock a Atascados de Ventas).',
+  preparing: 'En preparación en el WMS de Odoo con menos de 72 h (los de +72 h pasan a Atascados de Almacén; los sin stock a Atascados de Ventas).',
   office_pickup: 'Retiro en oficina: pedidos de «Entrega en Oficina» ya listos en WMS (Listo para Despachar, con stock) esperando a que el cliente los retire (últimos 7 días). Los sombreados en aguamarina ya figuran como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
-  yucas_draft: 'Yucas por confirmar: pedidos en borrador (últimos 7 días) que Odoo no puede cubrir con el inventario de (0114) ONLINE. Junto a la etapa se ve qué producto falta. Al confirmarlos en Odoo pasan a «Yucas (sin stock)».',
-  yucas: 'Yucas de Ventas: pedidos ya confirmados (sin pasar al almacén, En preparación o Sin despacho; últimos 7 días) sin inventario reservado en (0114) ONLINE. Los que aún no se confirman van en «Yucas por confirmar».',
-  yucas_almacen: 'Yucas de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 72 horas (entre 72 h y 7 días) sin salir despachados. Excluye «Entrega en Oficina» listos en espera de retiro.',
+  yucas_draft: 'Atascados por confirmar: pedidos en borrador (últimos 7 días) que Odoo no puede cubrir con el inventario de (0114) ONLINE. Junto a la etapa se ve qué producto falta. Al confirmarlos en Odoo pasan a «Atascados (sin stock)».',
+  yucas: 'Atascados de Ventas: pedidos ya confirmados (sin pasar al almacén, En preparación o Sin despacho; últimos 7 días) sin inventario reservado en (0114) ONLINE. Los que aún no se confirman van en «Atascados por confirmar».',
+  yucas_almacen: 'Atascados de Almacén: pedidos en En preparación o Sin despacho con stock disponible que ya superaron 72 horas (entre 72 h y 7 días) sin salir despachados. Excluye «Entrega en Oficina» listos en espera de retiro.',
   shipped_today: 'Salieron hoy con guía',
   notified: 'Pedidos a los que Kenex les mandó por WhatsApp el aviso de envío con la guía MRW',
   stale: 'Pendientes con más de 7 días en su etapa: la mayoría salió por la caja sin despacho en Odoo. Revisar aparte.',
@@ -68,7 +68,7 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
   pending: {
     title: 'Pedidos pendientes',
     origin: 'Odoo (almacén (0114) ONLINE), Cashea (app, web y link) y Shopify (tiendas Cubitt y Casio), sincronizados cada minuto.',
-    rule: 'Suma exacta de: Ventas (Falta en Odoo + Por confirmar + Yucas por confirmar + Yucas sin stock) + Almacén (En preparación + Sin despacho + Retiro en oficina + Yucas +72 h).',
+    rule: 'Suma exacta de: Ventas (Falta en Odoo + Por confirmar + Atascados por confirmar + Atascados sin stock) + Almacén (En preparación + Sin despacho + Retiro en oficina + Atascados +72 h).',
     note: 'Solo cuenta pedidos con menos de 7 días en su etapa actual; los más viejos se separan en «Más de 7 días».',
     align: 'left',
   },
@@ -83,46 +83,46 @@ const KPI_INFO: Record<KpiCardId, { title: string; origin: string; rule: string;
     title: 'Por confirmar',
     origin: 'Pedidos de venta (sale.order) en Odoo del almacén (0114) ONLINE.',
     rule: 'Pedidos en estado Borrador (draft), Enviado (sent) o Preventa (presale) de los últimos 7 días que ya tienen Estado en WMS, y pedidos confirmados que todavía no pasaron al almacén (sin Estado en WMS ni despacho) y tienen stock en ONLINE.',
-    note: 'Excluye cotizaciones en borrador sin Estado en WMS (en armado), los borradores sin inventario, que van a «Yucas por confirmar», y los confirmados sin stock, que van a «Yucas (sin stock)». Responsable: Ventas (completar el pedido y pasarlo al almacén).',
+    note: 'Excluye cotizaciones en borrador sin Estado en WMS (en armado), los borradores sin inventario, que van a «Atascados por confirmar», y los confirmados sin stock, que van a «Atascados (sin stock)». Responsable: Ventas (completar el pedido y pasarlo al almacén).',
     align: 'left',
   },
   yucas_draft: {
-    title: 'Yucas por confirmar · Ventas',
+    title: 'Atascados por confirmar · Ventas',
     origin: 'Pedidos de venta (sale.order) en borrador e inventario (product.product) del almacén (0114) ONLINE en Odoo, actualizados cada minuto.',
     rule: 'Pedidos en Borrador, Enviado o Preventa de los últimos 7 días, con Estado en WMS, en los que el inventario pronosticado de algún producto no alcanza para la cantidad pedida.',
-    note: 'Responsable: Ventas (ofrecer reemplazo o gestionar reposición antes de confirmar). Al confirmarse en Odoo pasan a «Yucas (sin stock)».',
+    note: 'Responsable: Ventas (ofrecer reemplazo o gestionar reposición antes de confirmar). Al confirmarse en Odoo pasan a «Atascados (sin stock)».',
     align: 'left',
   },
   yucas: {
-    title: 'Yucas · Ventas (sin stock)',
+    title: 'Atascados · Ventas (sin stock)',
     origin: 'Transferencias de salida abiertas (stock.picking) e inventario (product.product) del almacén (0114) ONLINE en Odoo, actualizados cada minuto.',
     rule: 'Pedidos confirmados (sin pasar al almacén, «En preparación» o «Sin despacho») cuya entrega abierta en Odoo no tiene stock reservado (últimos 7 días).',
-    note: 'Responsable: Ventas (contactar al cliente, ofrecer reemplazo o gestionar reposición). Los pedidos sin confirmar van en «Yucas por confirmar».',
+    note: 'Responsable: Ventas (contactar al cliente, ofrecer reemplazo o gestionar reposición). Los pedidos sin confirmar van en «Atascados por confirmar».',
     align: 'left',
   },
   preparing: {
     title: 'En preparación (≤ 72 h)',
     origin: 'sale.order + campo «Estado en WMS» + stock.picking + logistics.dispatch de Odoo (0114) ONLINE.',
     rule: 'Pedidos confirmados con stock disponible en Recibido por bodega, Preparación, Revisión o Lista de empaque ingresados en las últimas 72 horas.',
-    note: 'Los que superan 72 horas pasan automáticamente a «Yucas (+72 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
+    note: 'Los que superan 72 horas pasan automáticamente a «Atascados (+72 h)» de Almacén; los sin stock van a «Atascados (sin stock)» de Ventas.',
     align: 'left',
   },
   confirmed: {
     title: 'Sin despacho (≤ 72 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
     rule: 'Pedidos confirmados con stock disponible en «Listo para Despachar» con menos de 72 horas sin salir despachados. Excluye «Entrega en Oficina» (van a Retiro en oficina). Los confirmados sin Estado en WMS ni despacho todavía no están en el almacén: van en «Por confirmar».',
-    note: 'Los que superan 72 horas pasan automáticamente a «Yucas (+72 h)» de Almacén; los sin stock van a «Yucas (sin stock)» de Ventas.',
+    note: 'Los que superan 72 horas pasan automáticamente a «Atascados (+72 h)» de Almacén; los sin stock van a «Atascados (sin stock)» de Ventas.',
     align: 'right',
   },
   office_pickup: {
     title: 'Retiro en oficina (en espera)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch (agencia «Entrega en Oficina») cruzado con Cashea.',
     rule: 'Pedidos de «Entrega en Oficina» con stock disponible y en «Listo para Despachar» (últimos 7 días): el pedido ya está listo y solo espera que el cliente lo retire.',
-    note: 'No cuentan como «Yucas (+72 h)». Los sombreados en aguamarina ya aparecen como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
+    note: 'No cuentan como «Atascados (+72 h)». Los sombreados en aguamarina ya aparecen como entregados en Cashea y solo falta actualizar el despacho en Odoo.',
     align: 'right',
   },
   yucas_almacen: {
-    title: 'Yucas · Almacén (+72 h)',
+    title: 'Atascados · Almacén (+72 h)',
     origin: 'sale.order + «Estado en WMS» + logistics.dispatch de Odoo (0114) ONLINE.',
     rule: 'Pedidos con stock disponible en «En preparación» o «Sin despacho» que ya superaron 72 horas (entre 72 h y 7 días) sin salir con despacho. Excluye «Entrega en Oficina» ya listos en espera de retiro.',
     note: 'Responsable: Almacén. Se separan automáticamente de En preparación y Sin despacho al cumplir 3 días para revisarlos y destrabarlos rápido.',
@@ -160,19 +160,19 @@ const PENDING_SUMMARY: Array<OrderStage | 'yucas_draft' | 'yucas' | 'office_pick
 // «Pedidos» in the name: the number was read as conversations waiting for an advisor (cliente, 9-dic-2026)
 const PENDING_LABEL = 'Pedidos pendientes';
 const VENTAS_YUCAS = [
-  { key: 'yucas_draft', label: 'Yucas por confirmar', empty: 'Sin faltantes' },
-  { key: 'yucas', label: 'Yucas (sin stock)', empty: 'Sin bloqueados' },
+  { key: 'yucas_draft', label: 'Atascados por confirmar', empty: 'Sin faltantes' },
+  { key: 'yucas', label: 'Atascados (sin stock)', empty: 'Sin bloqueados' },
 ] as const;
 const TABS: { key: OrderStageFilter; label: string }[] = [
   { key: 'pending', label: PENDING_LABEL },
   { key: 'missing', label: STAGE_LABEL.missing },
   { key: 'draft', label: STAGE_LABEL.draft },
-  { key: 'yucas_draft', label: 'Yucas por confirmar' },
-  { key: 'yucas', label: 'Yucas (sin stock)' },
+  { key: 'yucas_draft', label: 'Atascados por confirmar' },
+  { key: 'yucas', label: 'Atascados (sin stock)' },
   { key: 'preparing', label: STAGE_LABEL.preparing },
   { key: 'confirmed', label: STAGE_LABEL.confirmed },
   { key: 'office_pickup', label: 'Retiro en oficina' },
-  { key: 'yucas_almacen', label: 'Yucas (+72 h)' },
+  { key: 'yucas_almacen', label: 'Atascados (+72 h)' },
   { key: 'shipped_today', label: 'Listos hoy' },
   { key: 'shipped', label: 'Enviados' },
   { key: 'notified', label: 'Con aviso MRW' },
@@ -194,7 +194,7 @@ export function PedidosView() {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 350);
   // 17-dic (PEN-15802): a search stays in the open tab; «Todas las etapas» is chosen (a cancelled order found in every
-  // stage was read as a pending Yuca). Back to the tab when the box is emptied.
+  // stage was read as a pending Atascado). Back to the tab when the box is emptied.
   const [scope, setScope] = useState<OrderSearchScope>('tab');
   const search = (v: string, where: OrderSearchScope = scope) => {
     setQ(v);
@@ -408,7 +408,7 @@ export function PedidosView() {
           <span className={`oq-sub ${late ? 'bad' : ''}`}>{late ? `${fmt(late)} con más de 48 h` : 'Ninguno con más de 48 h'}</span>
           {counts.get('stale')?.n ? <span className="oq-sub">Últimos 7 días · {fmt(counts.get('stale')!.n)} más viejos aparte</span> : null}
         </div>
-        {/* 15-dic (Gabriel): Ventas = Falta en Odoo + Por confirmar + Yucas por confirmar (0606) + Yucas (sin stock); Almacén = En preparación + Sin despacho + Yucas (+72 h) + Listos hoy */}
+        {/* 15-dic (Gabriel): Ventas = Falta en Odoo + Por confirmar + Atascados por confirmar (0606) + Atascados (sin stock); Almacén = En preparación + Sin despacho + Atascados (+72 h) + Listos hoy */}
         {(
           [
             ['ventas', 'Ventas', ['missing', 'draft']],
@@ -504,7 +504,7 @@ export function PedidosView() {
                     aria-pressed={stage === 'yucas_almacen'}
                   >
                     <span className="oq-kpi-h">
-                      <span className="k">Yucas (+72 h)</span>
+                      <span className="k">Atascados (+72 h)</span>
                       <KpiInfo id="yucas_almacen" openId={infoCard} setOpenId={setInfoCard} />
                     </span>
                     <span className={`v ${yucasAlmCount?.n ? 'bad' : ''}`}>{fmt(yucasAlmCount?.n ?? 0)}</span>
@@ -704,8 +704,8 @@ export function PedidosView() {
                           {STAGE_LABEL[r.stage]}
                         </span>
                         {r.stock_blocked ? (
-                          <span className="pill bad" title={`Yuca: sin stock reservado en Odoo (${r.stock_avail ?? 'Sin reserva'})`}>
-                            Yuca{r.stock_avail && r.stock_avail !== 'Disponible' ? ` · ${r.stock_avail}` : ''}
+                          <span className="pill bad" title={`Atascado: sin stock reservado en Odoo (${r.stock_avail ?? 'Sin reserva'})`}>
+                            Atascado{r.stock_avail && r.stock_avail !== 'Disponible' ? ` · ${r.stock_avail}` : ''}
                           </span>
                         ) : null}
                         {isDraftYuca(r) ? (
@@ -938,7 +938,7 @@ export function OrderDrawer({
                   ['Fecha de compra', row.ordered_at ? dateTime(row.ordered_at) : null],
                   ['Monto', money(row.amount, row.currency)],
                   ['En esta etapa desde', dateTime(row.stage_since)],
-                  ['Inventario (Odoo)', row.stock_blocked ? `Yuca · sin stock reservado en ONLINE${row.stock_avail ? ` (${row.stock_avail})` : ''}` : isDraftYuca(row) ? `Sin confirmar · ${row.stock_avail}` : null],
+                  ['Inventario (Odoo)', row.stock_blocked ? `Atascado · sin stock reservado en ONLINE${row.stock_avail ? ` (${row.stock_avail})` : ''}` : isDraftYuca(row) ? `Sin confirmar · ${row.stock_avail}` : null],
                   ['Asesor del lead', inConversation ? null : row.assignee_name],
                 ]}
               />
@@ -1165,7 +1165,7 @@ const xdate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-VE
 /** One row per order, with what the table shows plus the contact and shipping data. */
 function ordersSheet(rows: OrderQueueRow[]) {
   const head: Cell[] = [
-    'Pedido Odoo', 'Ref. tienda', 'Cashea', 'Marca', 'Canal', 'Etapa', 'Yuca (sin stock)', 'Entrega en Cashea', 'En la etapa desde', 'Fecha del pedido', 'Cliente', 'Cédula', 'Teléfono', 'Correo',
+    'Pedido Odoo', 'Ref. tienda', 'Cashea', 'Marca', 'Canal', 'Etapa', 'Atascado (sin stock)', 'Entrega en Cashea', 'En la etapa desde', 'Fecha del pedido', 'Cliente', 'Cédula', 'Teléfono', 'Correo',
     'Monto', 'Moneda', 'Pago (tienda)', 'Pagado', 'Despacho', 'Agencia', 'Guía', 'Estado del envío', 'Urgente', 'Dirección', 'Conversación', 'Estado conversación',
     'Asesor', 'Aviso MRW', 'Aviso enviado', 'Guía del aviso', 'Respondió el aviso',
   ];
