@@ -10,6 +10,13 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 30-dic: Nova no pide confirmar ni cambiar colores tras una compra en Cashea (0618, PEN-15897) · APLICADA y desplegada el 30-dic
+
+- **Causa (caso Pedro, 25-dic):** `motor_context` excluía `author_type = 'system'`, así que Nova nunca veía la plantilla «*Orden recibida* … Recibimos tu pedido Cashea 276039279» cuando el cliente respondió «Hola quiero escoger colores». Lo trató como venta nueva, agregó termos al carrito y luego pidió confirmar los colores de su compra y dijo haberlos anotado. Además `cambiar-pedido` (Cubitt) no aclaraba la excepción de Cashea y `ve-casio-pagos-y-compras/cashea` no mencionaba la política de color.
+- **0618:** `motor_context` incluye avisos automáticos salientes (`kind = 'template'` y `csat`) y `turn.ts`/`prompt.ts` los pasan a `<historial>` como `[aviso automático enviado al cliente]` extrayendo el número de orden sin suprimir el primer saludo. Se actualizó la KB en vivo y en repo (`ve-cubitt-pagos/cashea-app-compra`, `ve-cubitt-pedidos/cambiar-pedido`, `ve-casio-pagos-y-compras/cashea`) y `ai_profiles.settings.kb_digest` (VE Cubitt y Casio).
+- **Motor (prompt `2026-12-30.1` + `verify.ts`, `agent-turn` desplegada):** regla explícita en prompt y verificador determinista (`post_purchase_color_confirm`) que impide pedir confirmación de colores, decir que los anotó o sugerir cambio de color en compras ya realizadas.
+- **Prueba:** `deno test -A _shared/agent/` (104/104) y prueba en vivo con `scripts/probar-nova.mjs`.
+
 ### 29-dic: «Yucas» pasa a llamarse «Atascados» en pantalla (0617) · APLICADA el 29-dic
 
 - **Pedido (Gabriel):** cambiar la palabra en Pedidos. Se cambió también en la TV, el Excel, Analítica de almacén y Conexiones, para no tener dos nombres para lo mismo.

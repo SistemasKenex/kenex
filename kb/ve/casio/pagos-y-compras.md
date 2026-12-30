@@ -60,6 +60,8 @@ Según casiostore.rower.com.ve, Cashea permite llevarte el producto hoy y pagarl
 
 Beneficios como una inicial más baja o más cuotas pueden estar disponibles solo en la app de Cashea o en las tiendas físicas, no en la web: si te interesan, consúltalos ahí.
 
+- **Revisa bien el modelo y color antes de pagar:** en Cashea cada color tiene su propia publicación y el inventario se reserva al confirmar la compra. **No se realizan cambios de color ni se elige o confirma el color por chat una vez generada la compra.**
+
 ## Envíos de compras en la web: delivery en Caracas y agencias de envío nacional
 <!-- key: envio-web | tags: envio, envio nacional, agencia, agencias de envio, con que agencia envian, mrw, zoom, tealca, domesa, delivery caracas, interior del pais, codigo de oficina, costo de envio -->
 Para compras en la tienda online (casiostore.rower.com.ve o por este chat):

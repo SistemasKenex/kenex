@@ -72,7 +72,7 @@ Si tienes activa una bajada de inicial, el porcentaje cambia según tu nivel. La
 ## Comprar en la app de Cashea: productos, colores y carrito
 <!-- key: cashea-app-compra | tags: cashea app, modelos en cashea, no aparece en cashea, color equivocado, varios productos, carrito cashea, agotado cashea -->
 - Todos nuestros productos activos están en la app de Cashea, en publicaciones individuales. Si no ves un modelo o color, es porque no hay stock: las publicaciones se pausan solas al agotarse.
-- **Revisa bien el color antes de pagar:** no hacemos cambios ni devoluciones si compras por error un color distinto al que querías, porque el stock es el que muestra la app.
+- **Revisa bien el color antes de pagar:** cada color tiene su propia publicación y el inventario se reserva al confirmar la compra. **No se realizan cambios de color ni se elige o confirma el color por chat una vez generada la compra** (tampoco hay devoluciones por color elegido por error).
 - Puedes armar un carrito con varios productos. Te conviene incluir todo en un mismo pedido: así hacemos un solo despacho, y el envío nacional gratis aplica a todo.
 
 ## Después de comprar con Cashea: devoluciones, garantía y cobros

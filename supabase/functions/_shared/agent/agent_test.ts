@@ -1435,3 +1435,51 @@ Deno.test("earbuds that do not charge get the cleaning steps once, before a pers
     .runTurn(input("siguen igual, quiero hacer valida la garantia", { history: [{ author: "customer", text: "mis power buds no cargan" }, { author: "agent", text: steps }] }), ports(), PROFILE);
   assertEquals(second.handoff?.reason, "garantia_reclamo");
 });
+
+Deno.test("PEN-15897: outbound order template is visible to Nova, gives the Cashea ref and keeps first greeting", async () => {
+  const { conversationOrderRefs, isFirstMessage } = await import("./prompt.ts");
+  const tpl = "[aviso automático enviado al cliente] *Orden recibida*\n¡Hola! Recibimos tu pedido Cashea 276039279 con modalidad envío.";
+  const turn = input("Hola quiero escoger colores", { history: [{ author: "agent", text: tpl, at: "" }] });
+  assertEquals(conversationOrderRefs(turn), ["276039279"]);
+  assert(isFirstMessage(turn));
+});
+
+Deno.test("PEN-15897: verifier flags confirming/noting/changing colors after a Cashea purchase, but allows normal sales and warranties", () => {
+  const casheaCtx = {
+    channel: "whatsapp" as const,
+    evidence: [],
+    customerText: "Ya realice transacción por cashea\nCS-001715186261225020637989554",
+    priorTeamText: "[aviso automático enviado al cliente] Recibimos tu pedido Cashea 276039279",
+    now: new Date(),
+    timezone: "America/Caracas",
+  };
+  for (const bad of [
+    "También dime si esa compra incluye los dos Hydro Bottle (verde oliva y lila) que tienes en el carrito, para no duplicarlos.",
+    "También confírmame si esa compra incluye los dos Hydro Bottle (verde oliva y lila) que tienes en el carrito, para no duplicarlos.",
+    "Anoté que tu compra por Cashea incluye el Hydro Bottle verde oliva y el lila, así que no los vamos a duplicar.",
+    "Un asesor te puede ayudar a cambiar el color de tu compra.",
+  ]) {
+    assert(verifyReply(bad, casheaCtx).flags.includes("post_purchase_color_confirm"), bad);
+  }
+  assertFalse(
+    verifyReply(
+      "En Cashea cada color tiene su propia publicación y el inventario se reserva al pagar, por lo que no se realizan cambios de color ni se elige el color por chat una vez generada la compra.",
+      casheaCtx,
+    ).flags.includes("post_purchase_color_confirm"),
+  );
+  // Pre-purchase sales and warranty claims stay untouched
+  const salesCtx = { channel: "whatsapp" as const, evidence: [], customerText: "Quiero un termo Hydro Bottle", now: new Date(), timezone: "America/Caracas" };
+  assertFalse(verifyReply("¿Qué color prefieres? Lo tenemos en negro, verde oliva y lila.", salesCtx).flags.includes("post_purchase_color_confirm"));
+  const warrantyCtx = { channel: "whatsapp" as const, evidence: [], customerText: "Compré por Cashea y mi reloj no carga, quiero la garantía", now: new Date(), timezone: "America/Caracas" };
+  assertFalse(verifyReply("Para tramitar la garantía, indícame el modelo y color del producto.", warrantyCtx).flags.includes("post_purchase_color_confirm"));
+});
+
+Deno.test("PEN-15897: engine rewrites a draft that asks to confirm colors of a Cashea purchase", async () => {
+  const badDraft = "Revisé el código CS-001715186261225020637989554 y no aparece. También confírmame si esa compra incluye los dos Hydro Bottle (verde oliva y lila) que tienes en el carrito.";
+  const goodDraft = "En Cashea cada color tiene su propia publicación y el inventario se reserva al pagar, así que no se realizan cambios de color una vez generada la compra.";
+  const r = await new HaikuAgentEngine({
+    client: fakeClient([final({ text: badDraft, vertical: "pedidos", intent: "pedido.cambio" }), final({ text: goodDraft, vertical: "pedidos", intent: "pedido.cambio" })]),
+  }).runTurn(input("Ya realice transacción por cashea CS-001715186261225020637989554", { history: [{ author: "agent", text: "hola", at: "" }] }), ports(), PROFILE);
+  assert(r.guardFlags.includes("rewrite:post_purchase_color_confirm"), r.guardFlags.join());
+  assert(r.reply!.text.includes("no se realizan cambios de color"), r.reply!.text);
+});

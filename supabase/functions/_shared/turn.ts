@@ -281,11 +281,15 @@ export async function runConversationTurn(conversationId: string, dueAt: string 
     return { conversationId, outcome: saved?.outcome ?? "silent", skipped: "wait_mode", assignedTo: saved?.assigned_to ?? null };
   }
 
-  // The satisfaction survey (0448) is a system message: Nova sees it so a "9" or a comment right after makes sense.
+  // The satisfaction survey (0448) and outbound automatic templates (0618, e.g. "*Orden recibida* ... pedido Cashea 276039279")
+  // are system messages: Nova sees both so a reply like "9" or "Hola quiero escoger colores" right after makes sense.
   const isCsat = (m: any) => m.author_type === "system" && m.direction === "out" && m.payload?.type === "csat";
-  const history: HistoryItem[] = messages.filter((m) => !m.is_new && (AUTHOR[m.author_type] || isCsat(m)))
+  const isSystemTemplate = (m: any) => m.author_type === "system" && m.direction === "out" && m.kind === "template";
+  const history: HistoryItem[] = messages.filter((m) => !m.is_new && (AUTHOR[m.author_type] || isCsat(m) || isSystemTemplate(m)))
     .map((m) => isCsat(m)
       ? { author: "agent" as const, text: `[encuesta de satisfacción automática] ${m.body ?? ""}`, at: m.created_at }
+      : isSystemTemplate(m)
+      ? { author: "agent" as const, text: `[aviso automático enviado al cliente] ${m.body ?? ""}`, at: m.created_at }
       : { author: AUTHOR[m.author_type], text: messageText(m, mediaByMsg.get(m.id)), at: m.created_at });
 
   // Images go to the model only in the turn where they arrive (cost), plus the last earlier one when the customer

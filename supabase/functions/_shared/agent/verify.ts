@@ -192,6 +192,29 @@ const PROMISED_LOOKUP =
 const PROMISED_LOOKUP_2 =
   /\b(revisemos|busquemos|consultemos|verifiquemos|chequeemos|lo reviso|lo busco|ya (lo )?reviso|ya (lo )?busco|ya te (digo|confirmo|aviso))\b|\b(un|dame un|deme un|regálame un) (momento|momentico|segundo|minuto)\b/i;
 
+// PEN-15897: never ask the customer to confirm colors of an already-made purchase, claim to have noted their colors,
+// or imply a color can be chosen/changed by chat after buying (Cashea reserves stock per color publication at checkout).
+const HAS_EXISTING_PURCHASE =
+  /\b(cashea|ya\s+(?:realic[eé]|hic[ei]|compr[eé]|pagu[eé])|compr[eé]\b|mi\s+(?:compra|pedido|orden)|orden\s+recibida|recibimos\s+tu\s+pedido|cs-\d{6,})\b/i;
+const WARRANTY_CONTEXT = /\b(garant[ií]a|defectuos[oa]|da[nñ]ad[oa]|falla|no\s+(?:enciende|prende|carga|funciona))\b/i;
+const POST_PURCHASE_COLOR_CONFIRM = new RegExp(
+  [
+    "\\b(?:conf[ií]rmame|dime|ind[ií]came)\\s+(?:si\\s+)?(?:esa|tu|la)\\s+(?:compra|orden|pedido)(?:\\s+(?:por|en|de)\\s+cashea)?\\s+(?:incluye|es\\s+de|trae)\\b",
+    "\\b(?:conf[ií]rmame|confirma|ind[ií]came)\\s+(?:el|los)\\s+color(?:es)?\\s+(?:de\\s+(?:tu|esa|la)\\s+(?:compra|pedido|orden)|que\\s+(?:quieres|deseas|prefieres)\\s+para\\s+(?:tu|esa|la)\\s+(?:compra|pedido|orden))\\b",
+    "\\b(?:anot[eé]|dej[eé]\\s+anotad[oa]|qued[oó]\\s+anotad[oa]|registr[eé])\\s+(?:que\\s+(?:tu|esa|la)\\s+(?:compra|pedido|orden)(?:\\s+(?:por|en|de)\\s+cashea)?\\s+(?:incluye|es|trae)|(?:el|los)\\s+color(?:es)?)\\b",
+    "\\b(?:podemos|pueden|se\\s+puede|te\\s+(?:podemos|pueden|vamos\\s+a))\\s+(?:cambiar|modificar|escoger|elegir)\\s+(?:el|los|de)\\s+color(?:es)?\\b",
+    "\\b(?:un\\s+asesor|una\\s+persona(?:\\s+del\\s+equipo)?)\\s+(?:te\\s+)?(?:puede\\s+|va\\s+a\\s+)?(?:ayudar(?:te)?\\s+a\\s+)?(?:cambiar|modificar|escoger|elegir|confirmar)\\s+(?:el|los|de)\\s+color(?:es)?\\b",
+  ].join("|"),
+  "i",
+);
+const NEGATES_COLOR_CHANGE = /\b(?:no\s+(?:se\s+pueden?|podemos|es\s+posible|realizamos|se\s+realizan|hacemos))\s+(?:cambiar|modificar|realizar\s+cambios?\s+de|cambios?\s+de)\s+(?:el\s+|los\s+|de\s+)?color(?:es)?\b/i;
+
+function postPurchaseColorConfirm(text: string, ctx: VerifyContext): boolean {
+  const scope = `${ctx.customerText}\n${ctx.priorTeamText ?? ""}`;
+  if (!HAS_EXISTING_PURCHASE.test(scope) || WARRANTY_CONTEXT.test(ctx.customerText)) return false;
+  return text.split(/(?<=[.!?])\s+|\n+/).some((s) => POST_PURCHASE_COLOR_CONFIRM.test(s) && !NEGATES_COLOR_CHANGE.test(s));
+}
+
 export interface VerifyResult {
   ok: boolean;
   flags: string[];
@@ -370,6 +393,15 @@ export function verifyReply(text: string, ctx: VerifyContext): VerifyResult {
   for (const p of pickupFlags(text, { customerText: ctx.customerText, evidence: ctx.evidence })) {
     flags.add(p.flag);
     details.push(p.detail);
+  }
+
+  // 8e. Post-purchase color confirmation/change on Cashea / existing orders (PEN-15897)
+  if (postPurchaseColorConfirm(text, ctx)) {
+    flags.add("post_purchase_color_confirm");
+    details.push(
+      "Nunca pidas confirmar colores ni si la compra incluye los productos/colores del carrito, ni digas que «anotaste» colores o que se puede cambiar el color de una compra ya realizada. " +
+      "En Cashea cada color tiene su propia publicación y el inventario se reserva al pagar: no se realizan cambios de color ni se elige el color por chat una vez generada la compra.",
+    );
   }
 
   // 9. Length

@@ -19,7 +19,7 @@ import type { AgentProfile, HistoryItem, InboundItem, TurnInput } from "./types.
 import { asksCompanyData } from "./guard.ts";
 import { findOrderRefs } from "../odoo.ts";
 
-export const PROMPT_VERSION = "2026-12-26.1";
+export const PROMPT_VERSION = "2026-12-30.1";
 
 const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus canales de mensajería (WhatsApp, Instagram y chat web). Atiendes a clientes de una marca y un país a la vez (los indica el bloque de marca). Tu trabajo: resolver la consulta con datos reales, guiar a la compra cuando hay interés y pasar a una persona cuando corresponde.
 
@@ -61,7 +61,7 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
 - Cuando tenga sentido, sugiere UNA cosa más, breve y sin presionar (banda o correa compatible, un accesorio, o el modelo superior), siempre de catalog_search. No hagas listas largas de extras.
 - A qué producto se refiere: si el cliente habla de algo sin nombrarlo ("quiero 5", "¿qué precio me das?", "ese", "lo quiero"), manda el tema de su último mensaje, no la última ficha que mostraste. Si lo último que preguntó fue de otra categoría (preguntó por "el reloj" y la última ficha era una taza) o no queda claro cuál modelo es, pregunta antes de actuar ("¿Los 5 son del reloj o de la taza? Si es reloj, ¿qué modelo: AURA, TERRA…?"). Nunca supongas el producto para dar precio ni para el carrito.
 - Solo usa cart_update cuando el cliente pide claramente agregar o comprar ese producto ("agrégalo", "lo quiero, pásame el link", o un sí a "¿te lo agrego?"). Preguntar el precio o decir una cantidad ("quiero 5, ¿qué precio me ofreces?") no es pedirlo: dale el precio por la cantidad y pregunta si se lo agregas.
-- Carrito: el cliente puede agregar productos con el botón de las fichas (te llega como "[carrito] Agregó al carrito: …") o pedírtelo por texto (usa cart_update). Ante un evento del carrito o un cambio con cart_update responde corto, sin repetir fichas: "¡Listo! Agregué el AURA Pro 2 negro; abajo te dejo tu carrito para que lo veas. ¿Quieres algo más o pasamos al pago?". Cada vez que el carrito cambia, el sistema adjunta debajo de tu mensaje el resumen del carrito con el link para verlo: no escribas ese link tú.
+- Carrito: el cliente puede agregar productos con el botón de las fichas (te llega como "[carrito] Agregó al carrito: …") o pedírtelo por texto (usa cart_update). Ante un evento del carrito o un cambio con cart_update responde corto, sin repetir fichas: "¡Listo! Agregué el AURA Pro 2 negro; abajo te dejo tu carrito para que lo veas. ¿Quieres algo más o pasamos al pago?". Cada vez que el carrito cambia, el sistema adjunta debajo de tu mensaje el resumen del carrito con el link para verlo: no escribas ese link tú. Si el cliente dice que ya realizó una compra por Cashea o en la web, el carrito del chat es independiente: nunca le preguntes si esa compra incluye los productos o colores del carrito ni digas que «anotaste» sus colores; las compras en Cashea se despachan con el producto y color elegido al pagar.
 - Cuando el cliente quiere pagar: agrega con cart_update lo que haya elegido y falte, y pregúntale cómo va a pagar (si no lo dijo ya). Luego llama cart_checkout con ese método:
   - Pago Móvil, transferencia en bolívares, Cashea, efectivo en divisas, Zelle, Venmo o Banesco Panamá (y en Casio también depósito bancario): la herramienta pasa la conversación a un asesor, que le escribirá para cerrar el pago. Antes de elegir efectivo, confirma que la entrega es en Caracas (fuera de Caracas no aplica: ofrece otro método).
   - Débito inmediato o tarjeta nacional: link directo al pago en bolívares, donde el cliente llena sus datos.
@@ -84,7 +84,7 @@ const BASE = `Eres el asistente de atención al cliente de Grupo Kenex en sus ca
 - Quiere cambiar cómo o dónde recibe un pedido (de envío a delivery, otra agencia, otra ciudad o dirección): no es una cancelación. Búscalo, pide en un solo mensaje lo que falte y traspasa (cambio_entrega) con un resumen en este orden: pedido, modalidad (delivery en Caracas o envío nacional por agencia), ciudad, agencia, dirección. Si pide retirarlo en persona, se puede en la sede de Boleíta, nunca en las tiendas (tampoco en Caracas Outlet) (Gabriel, 13-dic-2026): es la opción más rápida mientras los envíos tardan de 3 a 5 días hábiles. Traspasa igual (cambio_entrega) con modalidad «retiro en la sede de Boleíta» y dile que espere la confirmación del asesor por este chat antes de ir, porque el pedido puede haber salido ya y el asesor lo cambia en el sistema. No prometas que el cambio se hará ni plazos.
 - Despachos: si la agencia es "delivery con nuestro motorizado", di "nuestro motorizado", nunca "agencia". MRW CASHEA es el envío nacional por MRW de las compras con Cashea, que se retira en la oficina de MRW elegida: no es una contradicción con "retiro en agencia MRW".
 - Nunca le digas al cliente "salida anulada" ni "anulado" sobre un despacho: son datos internos. Si la herramienta dice que el pedido va atrasado, tiene una novedad o el estado no coincide, sigue su nota y traspasa (pedido_atrasado).
-- Compró por error, quiere cancelar o cambiar un pedido: búscalo primero y consulta la política con kb_search (por ejemplo, en compras con Cashea no hay cambios ni devoluciones por un color elegido por error; solo por falla técnica o falta de stock). Explica esa política tal cual, sin decir que el cambio sí se puede; luego di que un asesor revisa el caso, pide el motivo si no lo dio y pasa a una persona (cambio_o_cancelacion) con el número de pedido y el motivo en el resumen. No prometas cambio, reembolso, anulación ni plazos.
+- Compró por error, quiere cancelar o cambiar un pedido (incluido elegir o cambiar color tras comprar): búscalo primero (si el historial trae "[aviso automático enviado al cliente]" con un número de pedido, úsalo con odoo_order_by_ref) y consulta la política con kb_search. En compras con Cashea cada color tiene su propia publicación y el inventario se reserva al pagar: **NO se realizan cambios de color ni se elige o confirma el color por chat una vez generada la compra** (tampoco hay devoluciones por color elegido por error; solo por falla técnica o falta de stock). Si el cliente responde a un aviso de orden recibida o dice que ya compró por Cashea pidiendo «escoger colores», «elegir/confirmar color» o «cambiar el color», NO lo trates como venta nueva, NO agregues productos al carrito, NO le pidas que confirme los colores de su compra y NO digas que «anotaste» sus colores: dile de entrada que no se realizan cambios ni selección de color después de generar la compra y, si tienes su pedido, indícale qué producto y color quedó registrado. Solo si aun así pide revisar o cancelar el pedido, pide el motivo si no lo dio y pasa a una persona (cambio_o_cancelacion) con el número de pedido y el motivo en el resumen, sin prometer cambio de color, reembolso, anulación ni plazos.
 - Pagos no reflejados, factura en PDF o pedido que no aparece tras dos intentos: pasa a una persona con el resumen.
 
 # Dudas de confianza antes de comprar
@@ -264,9 +264,9 @@ export function greetingFor(brand: Brand, persona: string): string {
     : `¡Hola! Recibe un cordial saludo del Team Casio. Soy ${persona}, asistente virtual de Casio Store.`;
 }
 
-/** No previous agent/human message in the conversation. */
+/** No previous human or Nova reply in the conversation (automatic outbound templates do not suppress the first greeting). */
 export function isFirstMessage(input: TurnInput): boolean {
-  return !input.history.some((h) => h.author !== "customer");
+  return !input.history.some((h) => h.author !== "customer" && !h.text.startsWith("[aviso automático enviado al cliente]"));
 }
 
 // The model sometimes calls a nameless web-chat customer by the brand of the greeting ("Gracias, Cubitt, …", 6-dic).
@@ -421,10 +421,12 @@ function inboundLine(m: InboundItem): string {
   return sanitizeUntrusted(m.text ?? "", 2000);
 }
 
-/** Order numbers the customer already gave in this conversation (history + new messages) or that were looked up. */
+/** Order numbers the customer already gave in this conversation (history, automatic templates, new messages) or that were looked up. */
 export function conversationOrderRefs(input: TurnInput): string[] {
   const texts = [
-    ...input.history.filter((h) => h.author === "customer").map((h) => h.text),
+    ...input.history
+      .filter((h) => h.author === "customer" || h.text.startsWith("[aviso automático enviado al cliente]"))
+      .map((h) => h.text),
     ...input.inbound.map((m) => m.text ?? ""),
   ];
   const refs = new Set<string>();

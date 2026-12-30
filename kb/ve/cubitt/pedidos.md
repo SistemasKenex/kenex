@@ -23,7 +23,9 @@ tags: [pedido, orden, cambiar pedido, factura, confirmacion, corporativo, person
 <!-- key: cambiar-pedido | tags: cambiar pedido, me equivoque, modificar pedido, corregir, antes de que lo envien, cancelar, cambiar direccion, otra direccion, direccion de envio, ya pague -->
 **Cambiar la dirección después de pagar:** sí se puede, siempre que la empresa de transporte no haya retirado el paquete. Indícanos por este chat tu número de orden y los nuevos datos de destino.
 
-**Otros cambios en el pedido:** si aún no se ha despachado, con gusto te ayudamos. Puedes pedirlo por este chat (un asesor del equipo revisa el pedido; el agente no modifica ni cancela pedidos) o escribir a **customerservice@cubittvenezuela.com**, que responde en un plazo de 1 día laborable.
+**Cambios de color en compras con Cashea:** no se realizan cambios de color ni se elige el color por chat una vez generada la compra (cada color tiene su propia publicación y el inventario se reserva al confirmar el pedido).
+
+**Otros cambios en el pedido (no aplica a cambio de color en Cashea):** si aún no se ha despachado, con gusto te ayudamos. Puedes pedirlo por este chat (un asesor del equipo revisa el pedido; el agente no modifica ni cancela pedidos) o escribir a **customerservice@cubittvenezuela.com**, que responde en un plazo de 1 día laborable.
 
 ## No me llegó el correo de confirmación del pedido
 <!-- key: sin-confirmacion | tags: confirmacion, correo, no me llego, comprobante, orden -->
