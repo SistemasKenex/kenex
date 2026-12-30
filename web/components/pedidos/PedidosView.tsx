@@ -267,27 +267,52 @@ export function PedidosView() {
   const delivery = useAsync(() => fetchOpenDeliveryChanges(s.country, brand), [s.country, brand], new Map());
   const meta = useAsync(() => fetchOrderQueueMeta(s.country), [s.country], null);
 
-  // the guardian updates order_queue_meta once per sync (every minute): refetch quietly, at most every 20 s
+  // the guardian updates order_queue_meta once per sync (every minute): spread reloads with jitter (1–6 s),
+  // at most every 20 s, and pause while the tab is hidden (PEN-15905: avoids 60 s thundering herd across open tabs)
   const last = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSync = useRef(false);
+  const runSyncRef = useRef<() => void>(() => {});
+  runSyncRef.current = () => {
+    last.current = Date.now();
+    pendingSync.current = false;
+    list.reload();
+    summary.reload();
+    delivery.reload();
+    meta.reload();
+  };
   const live = useRealtime('orders-queue', [{ table: 'order_queue_meta', event: 'UPDATE', filter: `country=eq.${s.country}` }], () => {
-    const run = () => {
-      last.current = Date.now();
-      list.reload();
-      summary.reload();
-      delivery.reload();
-      meta.reload();
-    };
-    const wait = 20_000 - (Date.now() - last.current);
+    if (typeof document !== 'undefined' && document.hidden) {
+      pendingSync.current = true;
+      return;
+    }
     if (timer.current) return;
-    if (wait <= 0) run();
-    else timer.current = setTimeout(() => {
+    const jitter = Math.round(1_000 + Math.random() * 5_000);
+    const wait = Math.max(jitter, 20_000 - (Date.now() - last.current));
+    timer.current = setTimeout(() => {
       timer.current = null;
-      run();
+      if (typeof document !== 'undefined' && document.hidden) {
+        pendingSync.current = true;
+        return;
+      }
+      runSyncRef.current();
     }, wait);
   });
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.hidden || !pendingSync.current || timer.current) return;
+      const wait = Math.max(0, 20_000 - (Date.now() - last.current));
+      if (wait <= 0) runSyncRef.current();
+      else timer.current = setTimeout(() => {
+        timer.current = null;
+        if (!document.hidden) runSyncRef.current();
+      }, wait);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      if (timer.current) clearTimeout(timer.current);
+    };
   }, []);
 
   const counts = useMemo(() => new Map((summary.data ?? []).map((c) => [c.stage, c])), [summary.data]);
