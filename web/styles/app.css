@@ -1297,7 +1297,7 @@ table.t.an-t tbody tr{cursor:default}
 .inact-in{display:flex;align-items:center;gap:6px;margin:4px 0}
 .inact-in .inp{width:90px}
 .idle-banner{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;max-width:min(640px,calc(100vw - 24px));padding:10px 12px 10px 14px;border-radius:var(--r-md);background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--text);font-size:13px;box-shadow:var(--sh-lg)}
-.idle-banner .btn{flex:none}
+.idle-banner .btn,.idle-banner .iconbtn{flex:none}
 
 /* Asistente de análisis (0465): botón flotante abajo a la derecha y panel al 40 % del ancho (pantalla completa en el teléfono) */
 .asis-fab{position:fixed;right:20px;bottom:20px;z-index:90;width:52px;height:52px;border-radius:50%;border:0;display:flex;align-items:center;justify-content:center;background:var(--ai-grad,var(--p600));color:#fff;box-shadow:var(--sh-lg);cursor:pointer;transition:transform .15s var(--ease)}

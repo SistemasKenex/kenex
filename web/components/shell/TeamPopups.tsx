@@ -7,7 +7,8 @@
 // compartido entre pestañas; mientras está abierto la lista se actualiza sola.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Notice } from '../ui';
+import { Notice, useToast } from '../ui';
+import { Icon } from '../Icon';
 import { fetchTeamPopups, type TeamPopup } from '@/lib/data/analytics';
 import { clearIdleMark, fetchMyIdleMark, type IdleMark } from '@/lib/data/admin';
 import { brandLabel } from '@/lib/labels';
@@ -17,6 +18,7 @@ import { useSession } from '@/lib/session';
 const TEAM_POPUP_EVERY_MIN = 20;
 const POLL_MS = 60_000;
 const lastShownKey = (userId: string) => `kenex.teamPopups.lastShown:${userId}`;
+const dismissedIdleKey = (userId: string) => `kenex.idleBanner.dismissed:${userId}`;
 const minutes = (iso: string) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
 const ago = (iso: string) => {
   const m = minutes(iso);
@@ -28,17 +30,30 @@ function dueToShow(userId: string): boolean {
   return Date.now() - last >= TEAM_POPUP_EVERY_MIN * 60_000;
 }
 
+function isDismissedMark(userId: string, markId: string): boolean {
+  try {
+    return localStorage.getItem(dismissedIdleKey(userId)) === markId;
+  } catch {
+    return false;
+  }
+}
+
 export function TeamPopups() {
   const s = useSession();
   const router = useRouter();
+  const toast = useToast();
   const userId = s.status === 'ready' ? s.userId : null;
   const [show, setShow] = useState<TeamPopup[]>([]);
   const [mark, setMark] = useState<IdleMark>(null);
+  const [clearing, setClearing] = useState(false);
   const open = useRef(false);
 
   const load = useCallback(() => {
     if (!userId) return;
-    fetchMyIdleMark().then(setMark, () => undefined);
+    fetchMyIdleMark().then(
+      (m) => setMark(m && !isDismissedMark(userId, m.id) ? m : null),
+      () => undefined,
+    );
     fetchTeamPopups(s.country).then(
       (rows) => {
         // while open it stays current (resolved cases leave, new ones join); closed, it waits for its turn
@@ -60,24 +75,73 @@ export function TeamPopups() {
     return () => clearInterval(t);
   }, [userId, load]);
 
+  const clearMark = async () => {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      await clearIdleMark();
+      setMark(null);
+    } catch {
+      toast('No se pudo cerrar el aviso. Intenta de nuevo.', 'err');
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const dismissBanner = () => {
+    if (!mark || !userId) return;
+    // Users not in any reparto queue (e.g. admins) clear the mark permanently in DB;
+    // queue advisors can hide the banner without re-entering reparto.
+    if (mark.in_queues === false) {
+      void clearMark();
+      return;
+    }
+    try {
+      localStorage.setItem(dismissedIdleKey(userId), mark.id);
+    } catch {
+      // ignore storage quota errors
+    }
+    setMark(null);
+  };
+
+  const inQueues = mark?.in_queues !== false;
   const banner = mark ? (
     <div className="idle-banner" role="alert" data-testid="idle-banner">
       <span>
-        {mark.minutes ? (
+        {inQueues ? (
+          mark.minutes ? (
+            <>
+              <b>Saliste del reparto por inactividad</b>: {mark.minutes} min sin escribir en ningún chat.
+            </>
+          ) : (
+            <b>Supervisión te sacó del reparto y reasignó tus conversaciones.</b>
+          )
+        ) : mark.minutes ? (
           <>
-            <b>Saliste del reparto por inactividad</b>: {mark.minutes} min sin escribir en ningún chat.
+            <b>Reasignación por inactividad</b>: {mark.minutes} min sin escribir en ningún chat.
           </>
         ) : (
-          <b>Supervisión te sacó del reparto y reasignó tus conversaciones.</b>
+          <b>Supervisión reasignó tus conversaciones.</b>
         )}
         {mark.released ? ` Tus ${mark.released} conversaciones pasaron a otras personas.` : ''}
       </span>
       <button
         type="button"
         className="btn pri"
-        onClick={() => clearIdleMark().then(() => setMark(null), () => undefined)}
+        disabled={clearing}
+        onClick={() => void clearMark()}
       >
-        Volver al reparto
+        {inQueues ? 'Volver al reparto' : 'Entendido'}
+      </button>
+      <button
+        type="button"
+        className="iconbtn"
+        disabled={clearing}
+        onClick={dismissBanner}
+        aria-label="Cerrar aviso"
+        title="Cerrar aviso"
+      >
+        <Icon name="x" size="sm" />
       </button>
     </div>
   ) : null;

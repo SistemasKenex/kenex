@@ -384,7 +384,7 @@ export async function setTeamMinutes(key: 'advisor_inactive_release_minutes' | '
   const { error } = await supabase().rpc('admin_team_settings_set' as never, { p_key: key, p_minutes: minutes } as never);
   if (error) throw error;
 }
-export type IdleMark = { id: string; country: string; since: string; minutes: number; released: number } | null;
+export type IdleMark = { id: string; country: string; since: string; minutes: number; released: number; in_queues?: boolean } | null;
 /** The signed-in user's inactivity mark (0463): out of the round robin until they write or come back. */
 export async function fetchMyIdleMark(): Promise<IdleMark> {
   const { data, error } = await supabase().rpc('my_idle_mark' as never);
