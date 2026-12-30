@@ -10,6 +10,12 @@ Este documento es el punto de partida de la próxima sesión. El detalle técnic
 3. Probar a Nova en vivo: `node scripts/probar-nova.mjs .env.local "pregunta" ["otra"…]` (chat web cubitt-ve, etiqueta `test`, resuelve al final); capturas con Playwright en `web/tests/tutoriales/out/` (gitignored).
 4. Odoo solo lectura: `python -I scripts/odoo_ro.py call <modelo> <método> '[args]' '{kwargs}'` (los args van en lista: un dominio es `'[[...]]'`). Shopify solo lectura: `python -I -X utf8 scripts/shopify_ro.py query CUBITT_VE|CASIO_VE archivo.graphql` (`first` ≤ 50).
 
+### 30-dic: «Atascados por confirmar» ya no cuenta traslados en tránsito como stock disponible (0620, PEN-15903) · APLICADA el 30-dic
+
+- **Causa (caso S83604 del 28-dic con CT-PWEP5 y SCU31670 del 30-dic con CT-PWPRO2-2):** `app.order_draft_shortage` comparaba `product_stock.forecast` (`virtual_available = on_hand + incoming - outgoing` en Odoo), que suma traslados entrantes en tránsito `(T.D)` que todavía no llegan a `(0114) ONLINE`. En Odoo, la columna `(E.D)` (`it_available_quantity`) que bloquea la confirmación es `on_hand - outgoing` (sin entrantes): el 28-dic `CT-PWEP5` tenía `(E.D) = -2`, pero un traslado de 80 uds creado el 27-dic (recibido el 29-dic) subía `forecast` a `+78` y ocultaba la orden de «Atascados por confirmar». Lo mismo ocurría en vivo con `SCU31670` (`CT-PWPRO2-2`: `on_hand = 0`, `outgoing = 0`, 4 en tránsito -> `forecast = 4`) y 42 SKUs del catálogo.
+- **0620:** `app.order_draft_shortage` compara `coalesce(ps.on_hand - ps.outgoing, ps.forecast) < cantidad` (igual a `(E.D)` de Odoo; usa `forecast` solo como respaldo si `outgoing` es nulo). Al aplicar, `SCU31670` pasó de inmediato a «Atascados por confirmar» con `Falta CT-PWPRO2-2`.
+- **Prueba:** `supabase/tests/0620_atascados_por_confirmar_sin_transito_test.sql` (rojo antes, verde con 0620) y `0606_pedidos_yucas_por_confirmar_test.sql`.
+
 ### 30-dic: Pedidos carga rápido para todos los perfiles, pestañas, búsquedas y orden por Lead (0619, PEN-15905) · APLICADA y desplegada el 30-dic
 
 - **Causa (4–8 s y 3 errores por timeout de 8 s el 28-dic):**
