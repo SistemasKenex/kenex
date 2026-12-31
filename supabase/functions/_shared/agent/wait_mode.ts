@@ -1,6 +1,7 @@
 // Wait mode (0554): a case is with a person (handed off by Nova, or taken/assigned) and the person has not written
 // yet. Nova sends the customer nothing, with one exception: out of business hours she says once per closed period
 // when the team attends. What the customer adds meanwhile may become one short PRIVATE note for the advisor.
+import { truncateGraphemes } from "../text.ts";
 import type { InboundItem } from "./types.ts";
 
 export interface WaitInput {
@@ -34,8 +35,7 @@ export function addsCaseData(item: InboundItem): boolean {
 }
 
 function oneLine(s: string, max: number): string {
-  const t = s.replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+  return truncateGraphemes(s.replace(/\s+/g, " ").trim(), max);
 }
 
 /** Short private note for the advisor from the inbound items that add case data; null when none does. */
@@ -46,7 +46,8 @@ export function waitNote(inbound: InboundItem[]): string | null {
     return oneLine(i.text ?? "", 300);
   }).filter(Boolean);
   if (!parts.length) return null;
-  return `El cliente agrega mientras espera: ${parts.join(" | ")}`.slice(0, 900);
+  // 899: the "…" of a cut note counts, so the note stays within 900
+  return truncateGraphemes(`El cliente agrega mientras espera: ${parts.join(" | ")}`, 899);
 }
 
 /** Out-of-hours text: when the team attends, no case information. */

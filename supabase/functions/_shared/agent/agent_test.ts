@@ -1483,3 +1483,78 @@ Deno.test("PEN-15897: engine rewrites a draft that asks to confirm colors of a C
   assert(r.guardFlags.includes("rewrite:post_purchase_color_confirm"), r.guardFlags.join());
   assert(r.reply!.text.includes("no se realizan cambios de color"), r.reply!.text);
 });
+
+// PEN-15940: half an emoji anywhere in the turn makes the database (or the model API) reject the whole request.
+// JSON.stringify writes a lone surrogate as \udXXX, so one look at the serialized value covers every nested text.
+const splitsEmoji = (v: unknown) => /\\ud[89a-f]/i.test(JSON.stringify(v));
+
+Deno.test("engine: long texts with emojis are cut without splitting an emoji", async () => {
+  const history: TurnInput["history"] = [{ author: "agent", text: "hola", at: "" }];
+  const run = (script: any[], text: string, over: Partial<TurnInput> = {}, bodies: any[] = []) =>
+    new HaikuAgentEngine({ client: fakeClient(script, bodies) }).runTurn(input(text, { history, ...over }), ports(), PROFILE);
+  const personReply = { text: "Claro, te paso con una persona del equipo, que te escribirá por aquí.", vertical: "info", intent: "otro", stage: "info.inquiry" };
+
+  for (const pad of ["", "x"]) {
+    const long = pad + "🤩".repeat(1200);
+
+    const byTool = await run([
+      toolUse("handoff_to_human", { reason: "pide_persona", summary: long }),
+      final({ ...personReply, handoff: { needed: true, reason: "pide_persona", summary: "x" } }),
+    ], "quiero hablar con una persona");
+    assertEquals(byTool.handoff?.reason, "pide_persona");
+    assertFalse(splitsEmoji(byTool), `handoff tool pad=${pad.length}`);
+
+    const byOutput = await run([final({ ...personReply, handoff: { needed: true, reason: "pide_persona", summary: long } })], "quiero hablar con una persona");
+    assert(byOutput.handoff!.summary.length > 1000);
+    assertFalse(splitsEmoji(byOutput), `handoff in the output pad=${pad.length}`);
+
+    const wholesale = await run([final({ ...personReply, vertical: "garantias", stage: "garantias.request", handoff: { needed: true, reason: "garantia_reclamo", summary: long } })], "soy cliente al mayor que requiere garantía");
+    assert(wholesale.handoff!.summary.startsWith("Cliente al mayor."));
+    assertFalse(splitsEmoji(wholesale), `wholesale pad=${pad.length}`);
+
+    const sales = await run([final({ ...personReply, vertical: "ventas", handoff: { needed: true, reason: "quiere_comprar", summary: long } })], "lo quiero comprar ya");
+    assert(sales.handoff!.summary.length > 1000);
+    assertFalse(splitsEmoji(sales), `sales motive pad=${pad.length}`);
+
+    const refusal = await run([{ stop_reason: "refusal", usage, content: [] }], long);
+    assertEquals(refusal.handoff?.reason, "refusal");
+    assertFalse(splitsEmoji(refusal), `refusal pad=${pad.length}`);
+
+    const failed = await new HaikuAgentEngine({ client: { messages: { create: () => Promise.reject(new Error(long)) } } as any })
+      .runTurn(input("hola"), ports(), PROFILE);
+    assertEquals(failed.outcome, "error");
+    assertFalse(splitsEmoji(failed), `error pad=${pad.length}`);
+
+    // the rejected draft goes back to the model
+    const bodies: any[] = [];
+    await run([
+      final({ text: `Lamentamos el mal servicio. ${long}`, vertical: "info", intent: "otro", stage: "info.inquiry" }),
+      final({ text: "Estoy aquí para ayudarte. ¿Qué necesitas?", vertical: "info", intent: "otro", stage: "info.inquiry" }),
+    ], "hola", {}, bodies);
+    assertEquals(bodies.length, 2);
+    assertFalse(splitsEmoji(bodies), `draft pad=${pad.length}`);
+  }
+});
+
+Deno.test("engine: tool log and assisted payment data are cut without splitting an emoji", async () => {
+  const { MemoryCartPort } = await import("./ports_memory.ts");
+  for (const pad of ["", "x"]) {
+    const kb = { search: () => Promise.resolve(["k1", "k2", "k3", "k4"].map((id) => ({ id, documentTitle: "Garantía", heading: "Cobertura", body: pad + "🤩".repeat(400), assets: [] }))) } as any;
+    const search = await new HaikuAgentEngine({
+      client: fakeClient([toolUse("kb_search", { query: "garantía" }), final({ text: "Con gusto te ayudo.", vertical: "info", intent: "otro", stage: "info.inquiry" })]),
+    }).runTurn(input("garantía"), { ...ports(), kb }, PROFILE);
+    assert(search.toolCalls[0].summary.length > 1900, JSON.stringify(search.toolCalls[0]));
+    assertFalse(splitsEmoji(search.toolCalls), `tool summary pad=${pad.length}`);
+
+    const p = { ...ports(), cart: new MemoryCartPort(STORES["VE:cubitt"], [ITEM], "conv-test") };
+    await p.cart.change("gid://shopify/ProductVariant/222", 1, "add");
+    const pay = await new HaikuAgentEngine({
+      client: fakeClient([
+        toolUse("cart_checkout", { metodo: "pago_movil", cliente: { direccion: pad + "🏠".repeat(100) } }),
+        final({ text: "¡Perfecto! Un asesor te escribirá por aquí para completar el pago con Pago Móvil.", intent: "ventas.disponibilidad", stage: "ventas.link_sent" }),
+      ]),
+    }).runTurn(input("pago móvil", { history: [{ author: "agent", text: "hola", at: "" }] }), p, PROFILE);
+    assert(pay.handoff!.summary.includes("direccion: "), pay.handoff!.summary);
+    assertFalse(splitsEmoji(pay.handoff), `customer data pad=${pad.length}`);
+  }
+});

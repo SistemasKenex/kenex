@@ -1,6 +1,7 @@
 // Structured final output of a turn. Sent as output_config.format (JSON schema, constrained decoding)
 // and parsed fail-closed: anything that does not validate becomes "no reply" — nothing reaches the customer.
 
+import { truncateGraphemes } from "../text.ts";
 import { AI_STAGES, HANDOFF_REASONS, type HandoffReason, type Intent, INTENTS, type Vertical } from "./types.ts";
 
 export const VERTICALS: Vertical[] = ["ventas", "pedidos", "garantias", "info"];
@@ -100,6 +101,6 @@ export function parseAgentOutput(raw: string): AgentOutput {
     stage: { vertical: sv as Vertical, key: sk },
     products: strArr(j.products),
     orderRefs: strArr(j.order_refs).map((r) => r.toUpperCase().replace(/[\s#-]/g, "")),
-    handoff: { needed: h.needed, reason: h.reason, summary: isStr(h.summary) ? h.summary.trim().slice(0, 1200) : "" },
+    handoff: { needed: h.needed, reason: h.reason, summary: isStr(h.summary) ? truncateGraphemes(h.summary.trim(), 1200) : "" },
   };
 }

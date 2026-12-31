@@ -46,3 +46,32 @@ Deno.test("wait note: several messages merge into one short note", () => {
   assert(n.includes("254537820") && n.includes("[imagen]") && !n.includes("gracias"));
   assert(n.length <= 900);
 });
+
+// PEN-15940: a cut in the middle of an emoji leaves half a character and the database rejects the whole turn.
+Deno.test("wait note: cutting a long text with emojis never leaves half an emoji", () => {
+  for (const kind of ["text", "image", "other"] as const) {
+    for (const pad of ["", "x"]) {
+      const n = waitNote([{ kind, text: `${pad}${"🤩".repeat(400)}` }])!;
+      assert(n.isWellFormed(), `${kind} pad=${pad.length}`);
+      assert(n.endsWith("…"));
+    }
+  }
+  // the whole note is cut too: many long messages
+  for (const pad of ["", "x"]) {
+    const n = waitNote(Array.from({ length: 6 }, () => t(`${pad}${"🤩".repeat(400)}`)))!;
+    assert(n.isWellFormed() && n.length <= 900, `note pad=${pad.length} length=${n.length}`);
+  }
+});
+
+Deno.test("wait note: a delivery form with emojis reaches the advisor with its data", () => {
+  const form = `📋 DATOS DE ENTREGA\n👤 Nombre: Cliente de Prueba\n🪪 Cédula: 00000000\n📞 Teléfono: 04120000000\n📍 Dirección: ${"Calle 1 ".repeat(20)}`;
+  for (let shift = 0; shift < 4; shift++) {
+    const n = waitNote([t(`${form}${"x".repeat(shift)}${"🏠🤩".repeat(80)}`)])!;
+    assert(n.isWellFormed(), `shift=${shift}`);
+    assert(n.includes("Cédula: 00000000") && n.includes("Teléfono: 04120000000"));
+  }
+});
+
+Deno.test("wait note: a text that fits is kept as is", () => {
+  assertEquals(waitNote([t("pedido 254537820 🤩")]), "El cliente agrega mientras espera: pedido 254537820 🤩");
+});

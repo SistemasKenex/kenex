@@ -23,6 +23,7 @@ import { SALES_INTEREST_MOTIVE } from "./types.ts";
 import { PICKUP_FLAGS, stripPickup } from "./pickup.ts";
 import { stripTeamMentions, verifyReply } from "./verify.ts";
 import { STORES } from "../shopify.ts";
+import { truncateGraphemes } from "../text.ts";
 
 export const MAX_TOOL_ROUNDS = 4;
 /** Handoff reasons that always reach a person, even if the model's final output forgets to say so. */
@@ -193,7 +194,7 @@ export class HaikuAgentEngine implements AgentEngine {
       error,
     });
 
-    const lastCustomer = input.inbound.map((m) => m.text ?? `[${m.kind}]`).join(" / ").slice(0, 400);
+    const lastCustomer = truncateGraphemes(input.inbound.map((m) => m.text ?? `[${m.kind}]`).join(" / "), 400);
 
     let output: AgentOutput;
     // Earbuds: the cleaning of the charging contacts goes first, once (Gabriel, 26-dic).
@@ -285,7 +286,7 @@ export class HaikuAgentEngine implements AgentEngine {
         guardFlags.push(...check.flags.map((f) => `rewrite:${f}`));
         const retry = withSystem(messages,
             `Tu borrador de respuesta no pasó la verificación automática:\n- ${check.details.join("\n- ")}\n` +
-            `Borrador: ${JSON.stringify(output.text).slice(0, 1500)}\n` +
+            `Borrador: ${truncateGraphemes(JSON.stringify(output.text), 1500)}\n` +
             "Corrige solo eso. Si necesitas un dato, consulta la herramienta; si no lo tienes, no lo menciones. Devuelve el JSON completo.");
         r = await loop(retry, 1);
         stopReason = r.stopReason;
@@ -372,7 +373,7 @@ export class HaikuAgentEngine implements AgentEngine {
         orderRefs: [],
         handoff: null,
         stopReason,
-        error: msg.slice(0, 500),
+        error: truncateGraphemes(msg, 500),
       };
     }
 
@@ -484,7 +485,7 @@ export class HaikuAgentEngine implements AgentEngine {
     const salesMotive = handoff ? SALES_INTEREST_MOTIVE[handoff.reason] : undefined;
     if (handoff && salesMotive && output.mode === "reply") {
       vertical = "ventas";
-      if (!handoff.summary.startsWith(`${salesMotive}:`)) handoff = { ...handoff, summary: `${salesMotive}: ${handoff.summary}`.slice(0, 1200) };
+      if (!handoff.summary.startsWith(`${salesMotive}:`)) handoff = { ...handoff, summary: truncateGraphemes(`${salesMotive}: ${handoff.summary}`, 1200) };
       if (!mentionsHandoff(replyText)) {
         replyText += "\n\nTe paso con un asesor de ventas, que te escribirá por aquí para ayudarte.";
         guardFlags.push("appended_sales_advisor");
@@ -508,7 +509,7 @@ export class HaikuAgentEngine implements AgentEngine {
     // Every reason counts (a wholesale customer with a warranty may just ask for a person); parts stay with the service team.
     const wholesale = saysWholesale && !!handoff && handoff.reason !== "repuesto_o_servicio" &&
       (vertical === "garantias" || (handoff.reason === "garantia_reclamo" && !output.intent.startsWith("pedido.")));
-    if (handoff && wholesale) handoff = { ...handoff, summary: `Cliente al mayor. ${handoff.summary}`.slice(0, 1200) };
+    if (handoff && wholesale) handoff = { ...handoff, summary: truncateGraphemes(`Cliente al mayor. ${handoff.summary}`, 1200) };
 
     const stage = output.stage ?? state.stage;
     return {

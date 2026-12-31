@@ -13,6 +13,7 @@ import { type CatalogItem, cardName, compatibilityOf, detailMatches, fitsModel, 
 import { type OrderRecord, parseOrderRef } from "../odoo.ts";
 import { CASHEA_DELIVERY_ES, CASHEA_STATUS_ES, casheaCancelledByEs, casheaChannelEs, type CasheaOrderStatus, casheaOrderStatus } from "../cashea.ts";
 import { jpegImageUrl, productLink } from "../shopify.ts";
+import { truncateGraphemes } from "../text.ts";
 import { STAGE_ENUM } from "./output.ts";
 import { agencyFromLabel } from "../dispatch_label.ts";
 import { CARRIER_RE } from "../carriers.ts";
@@ -373,7 +374,7 @@ export class ToolExecutor {
       latencyMs: Math.round(performance.now() - t0),
       // 2.000, not 300: the auditor (watchdog_audit.ts) reads this, and with 300 it never saw the dispatch data and flagged
       // ~20 correct «Enviado» answers a day as contradictions (7-dic).
-      summary: content.slice(0, 2000),
+      summary: truncateGraphemes(content, 2000),
       ...(orderLookup ? { orderLookup } : {}),
     });
     return { content, isError: !ok };
@@ -655,7 +656,7 @@ export class ToolExecutor {
     const lines = ok.map((i) => `${i.qty} × ${[i.title, i.variant_title].filter(Boolean).join(" · ")}`).join("; ");
 
     if (m.route === "asesor") {
-      const datos = Object.entries(cliente).filter(([, x]) => typeof x === "string" && x.trim()).map(([k, x]) => `${k}: ${String(x).trim().slice(0, 120)}`).join(", ");
+      const datos = Object.entries(cliente).filter(([, x]) => typeof x === "string" && x.trim()).map(([k, x]) => `${k}: ${truncateGraphemes(String(x).trim(), 120)}`).join(", ");
       const summary = `Pago asistido (${m.label}). Carrito: ${lines}. Subtotal ${v.subtotal_usd} USD${v.bs_label ? ` (${v.bs_label})` : ""}.${datos ? ` Datos del cliente: ${datos}.` : ""} ${m.advisor}`;
       const h = this.handoffTool("pago_asistido", summary);
       return { ...base, ...h, metodo: m.label, instruccion: `${m.customer} ${String(h.instruccion ?? "")}`.trim() };
@@ -1347,7 +1348,7 @@ export class ToolExecutor {
     }
     // A manual payment already handed over with the cart (pago_asistido) keeps its richer summary (PEN-15739).
     if (!(this.state.handoff?.reason === "pago_asistido" && SALES_INTEREST_MOTIVE[r])) {
-      this.state.handoff = { reason: r, summary: summary.slice(0, 1200) };
+      this.state.handoff = { reason: r, summary: truncateGraphemes(summary, 1200) };
     }
     const closed = this.input.humanAvailableNow === false && !!this.input.humanHours;
     return {

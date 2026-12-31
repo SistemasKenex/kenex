@@ -5,6 +5,7 @@ import { asyncIfAsked } from "../_shared/async_call.ts";
 import { hasInternalSecret, json } from "../_shared/http.ts";
 import { processPendingWebhooks } from "../_shared/meta.ts";
 import { rpc } from "../_shared/supa.ts";
+import { truncateGraphemes } from "../_shared/text.ts";
 import { runConversationTurn, type TurnSummary } from "../_shared/turn.ts";
 
 async function safeTurn(id: string, due: string | null): Promise<TurnSummary> {
@@ -15,7 +16,7 @@ async function safeTurn(id: string, due: string | null): Promise<TurnSummary> {
     console.error("turn failed", id, msg);
     // fail closed: nothing sent; the conversation is retried in 20 s (3 failures → a person takes it)
     await rpc("motor_save_turn", {
-      p: { conversation_id: id, due_at: due, run: { model: null, outcome: "error", error: msg.slice(0, 500), guard_flags: ["exception"] } },
+      p: { conversation_id: id, due_at: due, run: { model: null, outcome: "error", error: truncateGraphemes(msg, 500), guard_flags: ["exception"] } },
     }).catch(() => rpc("motor_release", { p_conversation_id: id, p_reason: "retry" }).catch(() => {}));
     return { conversationId: id, outcome: "error", error: msg.slice(0, 200) };
   }

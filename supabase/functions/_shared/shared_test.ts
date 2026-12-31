@@ -167,6 +167,8 @@ Deno.test("quotePrefix: a reply says what it answers (0548)", () => {
   assertEquals(quotePrefix({ reply_to: { author: "customer", kind: "image", text: "" } }), "[respondiendo a su imagen] ");
   assertEquals(quotePrefix({ reply_to: { wamid: "x" } }), "[respondiendo a un mensaje anterior] ");
   assertEquals(quotePrefix({ reply_to: { author: "ai", kind: "text", text: "a".repeat(200) } }).length < 150, true);
+  // PEN-15940: the quoted text is cut without splitting an emoji
+  for (const pad of ["", "x"]) assert(quotePrefix({ reply_to: { author: "ai", kind: "text", text: pad + "🤩".repeat(80) } }).isWellFormed());
   assertEquals(quotePrefix({}), "");
   assertEquals(quotePrefix(null), "");
 });
